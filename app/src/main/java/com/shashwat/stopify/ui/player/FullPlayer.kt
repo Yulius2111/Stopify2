@@ -142,6 +142,7 @@ fun SimpFullPlayer(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
     var showQueue by remember { mutableStateOf(false) }
+    var videoMode by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
 
@@ -157,6 +158,7 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
+    var syncing by remember(track.id) { mutableStateOf(false) }
     val collapseNow by rememberUpdatedState(onCollapse)
     // Back leaves the app (music keeps playing); pulling the record down goes to the app's home.
     BackHandler { (lyricsContext as? android.app.Activity)?.moveTaskToBack(true) }
@@ -172,6 +174,9 @@ fun SimpFullPlayer(
     val fg = Color.White
     val fgMuted = tint.copy(alpha = 0.55f)
     val isFav = isFavorite?.invoke(track) ?: isFavoriteTrack
+
+    // Before the orientation branch so the video survives rotation.
+    if (videoMode) YtVideoLayer(track, playbackQueue.firstOrNull(), onNext, onPrevious) { videoMode = false }
 
     // Landscape gets the record-player layout; portrait keeps the layout below.
     if (androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -221,7 +226,7 @@ fun SimpFullPlayer(
         }
         // dilepas: kibasan cepat menentukan arah, kalau pelan ke posisi terdekat
         fun settleSheet(velocity: Float, target: Float? = null) {
-            val to = target ?: if (velocity < -800f) 1f else if (velocity > 800f) 0f else if (sheet.value > 0.5f) 1f else 0f
+            val to = target ?: if (velocity < -250f) 1f else if (velocity > 250f) 0f else if (sheet.value > 0.5f) 1f else 0f
             scope.launch {
                 sheet.animateTo(to, spring(stiffness = Spring.StiffnessMediumLow), initialVelocity = -velocity / travelPx)
             }
@@ -234,7 +239,11 @@ fun SimpFullPlayer(
                 onDragStart = { tracker.resetTracking(); pulled = 0f; wasClosed = sheet.value == 0f },
                 onDragEnd = {
                     if (wasClosed && sheet.value == 0f && pulled > 100f) collapseNow()
-                    else settleSheet(tracker.calculateVelocity().y)
+                    else {
+                        val velocity = tracker.calculateVelocity().y
+                        // Dari tertutup, tarikan pendek (8% layar) sudah cukup untuk membuka.
+                        settleSheet(velocity, if (wasClosed && sheet.value > 0.08f && velocity <= 0f) 1f else null)
+                    }
                 },
                 onDragCancel = { settleSheet(0f) },
                 onVerticalDrag = { change, dy ->
@@ -342,7 +351,27 @@ fun SimpFullPlayer(
             }
 
             // ---- Transport ----
-            Spacer(Modifier.height(12.dp))
+            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol.
+            colorLyrics?.takeIf { it.lines.isNotEmpty() }?.let { found ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (found.syncType == "UNSYNCED") "Unsynced" else "Synced",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                    color = grey,
+                    modifier = Modifier
+                )
+                if (found.syncType == "UNSYNCED") {
+                    Text("Sync", style = MaterialTheme.typography.labelSmall, color = accent,
+                        modifier = Modifier.clickable { syncing = true }.padding(horizontal = 10.dp))
+                }
+                }
+                if (syncing) LyricsTapSync(found, { syncing = false }) {
+                    com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, it)
+                    colorLyrics = it
+                    syncing = false
+                }
+                Spacer(Modifier.height(5.dp))
+            } ?: Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -382,7 +411,7 @@ fun SimpFullPlayer(
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
                 }
                 Box(Modifier.align(Alignment.CenterEnd)) {
-                    ImmBare(PlayerIcons.QueueShuffle, "Queue", 28.dp, 44.dp, { settleSheet(0f, 1f) }, tint = Color.White.copy(alpha = 0.85f))
+                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { videoMode = true }, tint = Color.White.copy(alpha = 0.85f))
                 }
             }
             Spacer(Modifier.height(12.dp))

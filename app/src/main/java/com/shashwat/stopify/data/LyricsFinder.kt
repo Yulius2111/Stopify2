@@ -39,7 +39,11 @@ object LyricsFinder {
 
     /** Remembers the chosen lyrics for this song. */
     fun save(context: Context, trackId: String, lyrics: SpotifyColorLyrics) {
-        runCatching { write(fileFor(context, trackId), lyrics) }
+        runCatching {
+            val file = fileFor(context, trackId)
+            write(file, lyrics)
+            manual(file).createNewFile()
+        }
     }
 
     private fun fileFor(context: Context, trackId: String) =
@@ -50,13 +54,21 @@ object LyricsFinder {
     suspend fun find(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): SpotifyColorLyrics? =
         withContext(Dispatchers.IO) {
             val saved = fileFor(context, track.id)
-            read(saved) ?: run {
-                val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
-                    client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }
-                } else null
-                (spotify ?: fromLrcLib(track))?.also { runCatching { write(saved, it) } }
+            val cached = read(saved)
+            // Pilihan manual dan lirik yang sudah bergerak langsung dipakai.
+            if (cached != null && (cached.syncType != "UNSYNCED" || manual(saved).exists())) return@withContext cached
+            val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
+                client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }
+            } else null
+            // 1. Spotify (Musixmatch) yang sinkron, 2. LRCLIB yang sinkron, 3. teks biasa.
+            val found = if (spotify != null && spotify.syncType != "UNSYNCED") spotify else {
+                val other = fromLrcLib(track)
+                if (other != null && other.syncType != "UNSYNCED") other else cached ?: spotify ?: other
             }
+            found?.also { runCatching { write(saved, it) } }
         }
+
+    private fun manual(file: File) = File(file.path + ".manual")
 
     /** File names such as "YTDown.com_YouTube_Katy-Perry-Roar_Media_abc" are not song titles. */
     private fun clean(text: String): String = text

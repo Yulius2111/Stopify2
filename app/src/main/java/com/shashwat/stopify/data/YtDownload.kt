@@ -22,6 +22,26 @@ object YtDownload {
     private const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
     private const val SONGS_ONLY = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
 
+    private const val VIDEOS_ONLY = "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D"
+    private val videoCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /** Calon video, terbaik dulu: video klip lalu versi lagu (sebagian video menolak di-embed). */
+    suspend fun videoIds(track: SpotifyTrack): List<String> = videoCache[track.id] ?: withContext(Dispatchers.IO) {
+        try {
+            val query = "${track.artist} ${track.name}"
+            val ids = listOf(VIDEOS_ONLY, SONGS_ONLY).flatMap { params ->
+                search(query, params).mapNotNull { hit ->
+                    YtMatcher.score(hit, track.name, track.artist, track.durationMs)?.let { hit.videoId to it }
+                }.sortedByDescending { it.second }.take(3).map { it.first }
+            }.distinct()
+            if (ids.isNotEmpty()) videoCache[track.id] = ids
+            ids
+        } catch (e: Exception) {
+            Log.w(TAG, "Video tidak didapat", e)
+            emptyList()
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -98,6 +118,7 @@ object YtDownload {
     // langsung ke Maglev kalau terpasang; kalau tidak, tampilkan menu Bagikan
     private fun share(context: Context, url: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            .putExtra("download_type", "audio") // dibaca Maglev: langsung pilih audio
         val pm = context.packageManager
         val maglev = pm.queryIntentActivities(send, 0).firstOrNull {
             it.activityInfo.packageName.contains("maglev", ignoreCase = true) ||

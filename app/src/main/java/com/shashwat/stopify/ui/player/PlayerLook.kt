@@ -44,6 +44,7 @@ internal object PlayerIcons {
     val Pause = icon("M7.5 5.5v13M16.5 5.5v13", stroke = true, fat = 4.5f)
     val Sliders = icon("M8 3v5M8 14v7M16 3v11M16 20v1M6 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M14 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", stroke = true)
     val QueueShuffle = icon("M3 6h6M3 12h7M3 19h17M13 4l7 7M13 11l7-7M17 4h3v3M17 11h3v-3", stroke = true)
+    val Video = icon("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM10 9l5 3-5 3z", stroke = true)
     val Locate = icon("M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", stroke = true)
     val Broom = icon("M10 4a2 2 0 0 1 4 0v6h4v4H6v-4h4V4zM6 14l-1 7h14l-1-7M10 21v-3", stroke = true)
     val Handle = icon("M5 9h14M5 15h14", stroke = true)
