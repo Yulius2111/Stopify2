@@ -43,34 +43,8 @@ class StopifyDownloadManager private constructor(private val appContext: Context
         }
     }
 
-    private val privateDir = File(appContext.filesDir, DOWNLOADS_DIR_NAME)
-
-    // Download/Stopify, written directly: Android 11+ lets an app create its own files there without
-    // a permission. Older phones, or a refused folder, keep using the app's private storage.
-    private val downloadsDir: File = run {
-        val shared = if (android.os.Build.VERSION.SDK_INT >= 30) File(
-            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Stopify"
-        ) else null
-        if (shared != null && (shared.isDirectory || shared.mkdirs())) {
-            // Keeps the protected audio and covers out of the gallery and other players.
-            runCatching { File(shared, ".nomedia").createNewFile() }
-            shared
-        } else privateDir.apply { mkdirs() }
-    }
-
-    /** Moves songs saved by earlier versions; the old copy goes only after the new one is complete. */
-    private fun moveOldDownloads() {
-        if (downloadsDir == privateDir) return
-        privateDir.listFiles { f -> f.isDirectory }?.forEach { old ->
-            try {
-                val target = File(downloadsDir, old.name)
-                old.copyRecursively(target, overwrite = true)
-                old.deleteRecursively()
-                loadDownloadedTracks()
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not move download ${old.name}", e)
-            }
-        }
+    private val downloadsDir = File(appContext.filesDir, DOWNLOADS_DIR_NAME).apply {
+        if (!exists()) mkdirs()
     }
 
     private val okHttpClient = OkHttpClient.Builder()
@@ -162,7 +136,28 @@ class StopifyDownloadManager private constructor(private val appContext: Context
 
     init {
         loadDownloadedTracks()
-        managerScope.launch { moveOldDownloads() }
+        managerScope.launch { restoreFromDownloadFolder() }
+    }
+
+    /** One version kept downloads in Download/Stopify; move those back into private storage. */
+    private fun restoreFromDownloadFolder() {
+        val shared = File(
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Stopify"
+        )
+        // Only folders named by song id; readable-named copies are duplicates and are left alone.
+        shared.listFiles { f ->
+            f.isDirectory && runCatching { JSONObject(File(f, "metadata.json").readText()).optString("id") == f.name }.getOrDefault(false)
+        }?.forEach { old ->
+            try {
+                old.copyRecursively(File(downloadsDir, old.name), overwrite = true)
+                old.deleteRecursively()
+                loadDownloadedTracks()
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not restore download ${old.name}", e)
+            }
+        }
+        File(shared, ".nomedia").delete()
+        shared.delete() // only succeeds once it is empty
     }
 
     fun toggleDownload(track: SpotifyTrack, clientOverride: SpotifyWebClient? = null) {

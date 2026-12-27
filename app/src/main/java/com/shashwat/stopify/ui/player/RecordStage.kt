@@ -101,12 +101,18 @@ internal fun StageLyrics(
     positionMs: Long,
     accent: Color,
     onSeek: (Long) -> Unit,
+    onFind: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
             if (loading) CircularProgressIndicator(color = accent, modifier = Modifier.size(32.dp))
-            else Text("No lyrics for this track.", color = Color.White.copy(alpha = 0.55f), fontSize = 18.sp)
+            else Text(
+                "No lyrics · tap to search",
+                color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).background(accent.copy(alpha = 0.14f))
+                    .clickable(onClick = onFind).padding(horizontal = 20.dp, vertical = 12.dp)
+            )
         }
         return
     }
@@ -114,7 +120,7 @@ internal fun StageLyrics(
     val state = rememberLazyListState()
     LaunchedEffect(lines, active) {
         val height = state.layoutInfo.viewportSize.height
-        state.animateScrollToItem(active.coerceAtLeast(0), -(height * 0.1f).toInt())
+        state.animateScrollToItem(active.coerceAtLeast(0), -(height * 0.14f).toInt())
     }
     LazyColumn(
         state = state,
@@ -124,7 +130,7 @@ internal fun StageLyrics(
             .drawWithContent {
                 drawContent()
                 drawRect(
-                    Brush.verticalGradient(0f to Color.Transparent, 0.08f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
+                    Brush.verticalGradient(0f to Color.Transparent, 0.18f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent),
                     blendMode = BlendMode.DstIn
                 )
             }

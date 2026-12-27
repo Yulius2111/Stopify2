@@ -56,7 +56,8 @@ fun TrackOptionsMenu(
     isFavorite: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
     isDownloaded: Boolean? = null,
-    onOpenDevices: (() -> Unit)? = null
+    onOpenDevices: (() -> Unit)? = null,
+    onFindLyrics: (() -> Unit)? = null
 ) {
     if (!expanded) return
 
@@ -192,6 +193,17 @@ fun TrackOptionsMenu(
                     }
                 }
             )
+
+            if (onFindLyrics != null) {
+                TrackOptionRow(
+                    title = "Find lyrics",
+                    icon = Icons.Rounded.Lyrics,
+                    onClick = {
+                        onDismissRequest()
+                        onFindLyrics()
+                    }
+                )
+            }
 
             if (onOpenDevices != null) {
                 TrackOptionRow(

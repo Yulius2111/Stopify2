@@ -14,11 +14,42 @@ import kotlin.math.abs
 
 /** Lyrics for any song: saved copy first, then Spotify, then the open LRCLIB database (lrclib.net). */
 object LyricsFinder {
+    /** One LRCLIB entry offered in the search sheet. */
+    data class Match(val title: String, val artist: String, val seconds: Int, val synced: Boolean, val lyrics: SpotifyColorLyrics)
+
+    fun suggestedQuery(track: SpotifyTrack): String =
+        listOf(clean(track.name), track.artist.takeUnless { it == "Artis tidak dikenal" }.orEmpty())
+            .filter { it.isNotBlank() }.joinToString(" ")
+
+    /** Free text search; throws when LRCLIB cannot be reached. */
+    suspend fun search(query: String): List<Match> = withContext(Dispatchers.IO) {
+        val url = Uri.parse("https://lrclib.net/api/search").buildUpon().appendQueryParameter("q", query).build().toString()
+        val request = Request.Builder().url(url).header("User-Agent", "Stopify2 (personal player)").build()
+        val body = http.newCall(request).execute().use {
+            if (!it.isSuccessful) throw java.io.IOException("HTTP ${it.code}")
+            it.body?.string().orEmpty()
+        }
+        val results = JSONArray(body)
+        (0 until results.length()).mapNotNull { i ->
+            val o = results.getJSONObject(i)
+            val found = pick(JSONArray().put(o), o.optDouble("duration", 0.0)) ?: return@mapNotNull null
+            Match(o.optString("trackName"), o.optString("artistName"), o.optInt("duration"), found.syncType == "LINE_SYNCED", found)
+        }
+    }
+
+    /** Remembers the chosen lyrics for this song. */
+    fun save(context: Context, trackId: String, lyrics: SpotifyColorLyrics) {
+        runCatching { write(fileFor(context, trackId), lyrics) }
+    }
+
+    private fun fileFor(context: Context, trackId: String) =
+        File(File(context.filesDir, "lyrics").apply { mkdirs() }, trackId.replace('/', '_') + ".json")
+
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
     suspend fun find(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): SpotifyColorLyrics? =
         withContext(Dispatchers.IO) {
-            val saved = File(File(context.filesDir, "lyrics").apply { mkdirs() }, track.id.replace('/', '_') + ".json")
+            val saved = fileFor(context, track.id)
             read(saved) ?: run {
                 val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
                     client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }

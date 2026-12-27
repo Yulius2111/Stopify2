@@ -149,6 +149,10 @@ fun SimpFullPlayer(
         colorLyrics = try { com.shashwat.stopify.data.LyricsFinder.find(lyricsContext, client, track) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
         isLyricsLoading = false
     }
+    val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
+    var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
+    var showLyricsSearch by remember { mutableStateOf(false) }
+    val collapseNow by rememberUpdatedState(onCollapse)
     // Back leaves the app (music keeps playing); pulling the record down goes to the app's home.
     BackHandler { (lyricsContext as? android.app.Activity)?.moveTaskToBack(true) }
 
@@ -232,11 +236,24 @@ fun SimpFullPlayer(
             Spacer(Modifier.height(stageHeight))
 
             StageLyrics(
-                colorLyrics?.lines.orEmpty(), colorLyrics?.syncType == "LINE_SYNCED", isLyricsLoading, positionMs, accent, onSeekTo,
+                colorLyrics?.lines.orEmpty(), colorLyrics?.syncType == "LINE_SYNCED", isLyricsLoading,
+                positionMs + lyricsOffset, accent, { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
+                { showLyricsSearch = true },
                 Modifier.weight(1f).fillMaxWidth()
             )
 
-            FlowVisualizer(audioSessionId(), playbackState.isPlaying, accent, Modifier.fillMaxWidth().height(48.dp))
+            Column(
+                Modifier.fillMaxWidth().pointerInput(Unit) {
+                    var pulled = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { pulled = 0f },
+                        onDragEnd = { if (pulled > 100f) collapseNow() },
+                        onVerticalDrag = { _, dy -> pulled += dy }
+                    )
+                },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+            Spacer(Modifier.height(8.dp))
 
             if (playbackState.error != null) {
                 Text(
@@ -311,6 +328,7 @@ fun SimpFullPlayer(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            }
         }
 
         if (showQueuePage) BackHandler { showQueuePage = false }
@@ -348,6 +366,7 @@ fun SimpFullPlayer(
             onToggleFavorite = { onToggleFavorite(track) },
             isFavorite = isFav,
             onOpenDevices = onOpenDevices,
+            onFindLyrics = { showLyricsSearch = true },
             onViewAlbum = {
                 showOptions = false
                 val albUri = track.albumUri ?: if (track.album.isNotBlank()) "spotify:album:${track.id}" else null
@@ -360,14 +379,28 @@ fun SimpFullPlayer(
             }
         )
 
+        if (showLyricsSearch) {
+            LyricsSearchDialog(
+                track = track,
+                offsetMs = lyricsOffset,
+                onOffset = { lyricsOffset = it; offsets.edit().putLong(track.id, it).apply() },
+                onPick = {
+                    colorLyrics = it
+                    com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, it)
+                    showLyricsSearch = false
+                },
+                onDismiss = { showLyricsSearch = false }
+            )
+        }
+
         if (showLyrics) {
             BackHandler { showLyrics = false }
             FullScreenLyricsViewer(
                 track = track,
                 lyrics = colorLyrics,
                 isLoading = isLyricsLoading,
-                currentPositionMs = positionMs,
-                onSeekTo = onSeekTo,
+                currentPositionMs = positionMs + lyricsOffset,
+                onSeekTo = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
                 onClose = { showLyrics = false }
             )
         }
