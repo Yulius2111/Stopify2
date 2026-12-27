@@ -55,7 +55,8 @@ fun TrackOptionsMenu(
     onToggleFavorite: (() -> Unit)? = null,
     isFavorite: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
-    isDownloaded: Boolean? = null
+    isDownloaded: Boolean? = null,
+    onOpenDevices: (() -> Unit)? = null
 ) {
     if (!expanded) return
 
@@ -191,6 +192,17 @@ fun TrackOptionsMenu(
                     }
                 }
             )
+
+            if (onOpenDevices != null) {
+                TrackOptionRow(
+                    title = "Play on another device",
+                    icon = Icons.Rounded.Devices,
+                    onClick = {
+                        onDismissRequest()
+                        onOpenDevices()
+                    }
+                )
+            }
 
             // 5. Show Album
             if (onViewAlbum != null && track.album.isNotBlank()) {

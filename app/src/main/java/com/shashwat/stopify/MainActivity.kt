@@ -1368,6 +1368,7 @@ fun SimpMusicApp(
                     canvasEnabled = canvasEnabled,
                     deviceName = remoteDeviceName,
                     onOpenDevices = { showDevices = true },
+                    audioSessionId = { player.audioSessionId },
                     onTogglePlayPause = {
                         if (remoteNow != null) remote { if (remoteNow.isPlaying) client.connectControl.pause(it) else client.connectControl.resume(it) }
                         else if (playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)

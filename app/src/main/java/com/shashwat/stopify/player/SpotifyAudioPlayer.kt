@@ -68,6 +68,9 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
     private var exoPlayer: ExoPlayer? = null
 
+    /** For the system equalizer; read on the main thread. 0 while nothing has been loaded. */
+    val audioSessionId: Int get() = exoPlayer?.audioSessionId ?: 0
+
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
