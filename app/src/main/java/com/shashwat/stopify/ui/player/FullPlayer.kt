@@ -229,11 +229,16 @@ fun SimpFullPlayer(
         val thumb = 54.dp
         val headerH = 60.dp
         val topPad = 8.dp
-        val gap = 20.dp
+        val gap = 36.dp
         var dragX by remember { mutableFloatStateOf(0f) }
 
+        val screenHeight = maxHeight
+        val pageScroll = rememberScrollState()
+        LaunchedEffect(track.id, panel) { pageScroll.animateScrollTo(0) }
+
+        Column(Modifier.fillMaxSize().verticalScroll(pageScroll, enabled = panel == 0)) {
         Column(
-            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            modifier = Modifier.fillMaxWidth().height(screenHeight).statusBarsPadding().navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Handle: tap or drag to close
@@ -301,7 +306,6 @@ fun SimpFullPlayer(
                                 onHorizontalDrag = { _, dx -> dragX += dx }
                             )
                         }
-                        .then(closeDrag)
                         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
                             if (panel != 0) panel = 0
                         },
@@ -316,6 +320,30 @@ fun SimpFullPlayer(
                         )
                     } else {
                         Icon(Icons.Rounded.Album, null, tint = fgMuted, modifier = Modifier.size(40.dp))
+                    }
+                }
+
+                // ---- The line being sung, between cover and title ----
+                val line = colorLyrics?.lines?.lastOrNull { it.startTimeMs <= positionMs }?.words
+                if (panel == 0 && !line.isNullOrBlank()) {
+                    Row(
+                        Modifier
+                            .offset { IntOffset(left.roundToPx(), (titleTop() - 32.dp).roundToPx()) }
+                            .width(contentWidth)
+                            .height(28.dp)
+                            .clickable { showLyrics = true },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.Lyrics, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee()
+                        )
                     }
                 }
 
@@ -477,6 +505,28 @@ fun SimpFullPlayer(
             }
         }
 
+        // Scroll down: the lyrics card.
+        if (panel == 0) {
+            val words = colorLyrics
+            val cardModifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp).navigationBarsPadding()
+            if (words != null && words.lines.isNotEmpty()) {
+                SpotifyColorLyricsCard(
+                    lyrics = words,
+                    currentPositionMs = positionMs,
+                    onLineClick = onSeekTo,
+                    onExpand = { showLyrics = true },
+                    modifier = cardModifier
+                )
+            } else if (isLyricsLoading) {
+                Box(
+                    cardModifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp)) }
+            }
+        }
+        }
+
         TrackOptionsMenu(
             expanded = showOptions,
             onDismissRequest = { showOptions = false },
@@ -497,6 +547,18 @@ fun SimpFullPlayer(
                 if (artUri != null) onViewArtist(artUri, track.artist)
             }
         )
+
+        if (showLyrics) {
+            BackHandler { showLyrics = false }
+            FullScreenLyricsViewer(
+                track = track,
+                lyrics = colorLyrics,
+                isLoading = isLyricsLoading,
+                currentPositionMs = positionMs,
+                onSeekTo = onSeekTo,
+                onClose = { showLyrics = false }
+            )
+        }
     }
 }
 
@@ -650,6 +712,7 @@ fun SpotifyColorLyricsCard(
                     Text(
                         text = "Lyrics",
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = highlightColor
                     )
                     if (lyrics.syncType == "LINE_SYNCED") {
@@ -660,6 +723,7 @@ fun SpotifyColorLyricsCard(
                             Text(
                                 text = "SYNCED",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = highlightColor,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
@@ -680,7 +744,8 @@ fun SpotifyColorLyricsCard(
                         Text(
                             text = "MORE",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             ),
                             color = highlightColor
                         )
@@ -727,6 +792,7 @@ fun SpotifyColorLyricsCard(
                         Text(
                             text = line.words.ifEmpty { "♪" },
                             style = if (isCurrent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = if (isCurrent) highlightColor else if (isPast) highlightColor.copy(alpha = 0.65f) else normalTextColor,
                             modifier = Modifier.weight(1f)
                         )

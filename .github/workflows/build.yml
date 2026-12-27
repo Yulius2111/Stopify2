@@ -44,8 +44,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --stacktrace
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: stopify-release-v4
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+      # Satu APK saja, bisa diunduh langsung dari halaman Releases (bukan ZIP).
+      - name: Terbitkan Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/app-release.apk "Stopify2-v$VER.apk"
+          if gh release view "v$VER" > /dev/null 2>&1; then
+            gh release upload "v$VER" "Stopify2-v$VER.apk" --clobber
+          else
+            gh release create "v$VER" "Stopify2-v$VER.apk" --target "$GITHUB_SHA" \
+              --title "Stopify2 v$VER" --notes "APK signed untuk semua HP, termasuk Tecno Spark 30C." --latest
+          fi
