@@ -167,6 +167,28 @@ fun SimpFullPlayer(
     val fgMuted = tint.copy(alpha = 0.55f)
     val isFav = isFavorite?.invoke(track) ?: isFavoriteTrack
 
+    // Landscape gets the record-player layout; portrait keeps the layout below.
+    if (androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    ) {
+        VinylLandscapePlayer(
+            coverUrl = track.coverUrl,
+            lines = colorLyrics?.lines.orEmpty(),
+            lyricsLoading = isLyricsLoading,
+            positionMs = positionMs,
+            isPlaying = playbackState.isPlaying,
+            isFavorite = isFav,
+            onToggleFavorite = { onToggleFavorite(track) },
+            onTogglePlayPause = onTogglePlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onSeek = onSeekTo,
+            onCollapse = onCollapse,
+            modifier = modifier
+        )
+        return
+    }
+
     var panel by rememberSaveable { mutableIntStateOf(0) } // 0 none, 1 lyrics, 2 queue
     val collapse by animateFloatAsState(
         targetValue = if (panel == 0) 0f else 1f,
