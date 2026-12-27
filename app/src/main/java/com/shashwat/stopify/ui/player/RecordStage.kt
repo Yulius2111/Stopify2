@@ -25,16 +25,25 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyLyricLine
 
-/** Big record used as the player's backdrop: pushed to the right and cut off by the screen edges. */
+/** Tinggi bagian atas saat antrian terbuka, dan ukuran piringan kecil di sisi kanannya. */
+internal val MiniHeader = 120.dp
+internal val MiniDisc = 92.dp
+
+/**
+ * Big record used as the player's backdrop. [progress] 0 = besar di atas; 1 = kecil di kanan atas
+ * (antrian terbuka). Nilainya hanya dibaca saat menggambar, jadi transisinya tidak menyusun ulang layar.
+ */
 @Composable
-internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerLook) {
+internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerLook, progress: () -> Float = { 0f }) {
     val spin = remember { Animatable(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -46,30 +55,51 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
     val ripple = rememberRippleMotion(isPlaying)
     val vinyl = lerp(look.background, look.accent, 0.22f)
     val rim = lerp(look.background, look.accent, 0.46f)
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars.getTop(density)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val radius = maxWidth * 0.575f
-        val cx = maxWidth * 0.63f
-        val cy = maxHeight * 0.165f
-        val label = radius * 1.08f
-
-        Canvas(Modifier.fillMaxSize()) { drawRecord(Offset(cx.toPx(), cy.toPx()), radius.toPx(), vinyl, rim) }
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val bigRadius = w * 0.575f
+        val bigCenter = Offset(w * 0.63f, h * 0.165f)
+        val smallRadius = with(density) { MiniDisc.toPx() / 2 }
+        val smallCenter = Offset(
+            w - with(density) { 20.dp.toPx() } - smallRadius,
+            statusTop + with(density) { MiniHeader.toPx() / 2 }
+        )
+        fun center(p: Float) = androidx.compose.ui.geometry.lerp(bigCenter, smallCenter, p)
+        fun radius(p: Float) = bigRadius + (smallRadius - bigRadius) * p
+        // cover mengisi lebih banyak bagian piringan saat kecil
+        fun label(p: Float) = radius(p) * 2f * (0.54f + 0.16f * p)
+        val fullLabel = label(0f)
 
         Canvas(Modifier.fillMaxSize()) {
-            drawCoverRipple(
-                Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, lerp(look.accent, Color.White, 0.25f),
-                spin.value, ripple
-            )
+            val p = progress()
+            drawRecord(center(p), radius(p), vinyl, rim, shine = 1f - p)
         }
 
-        // requiredSize and offset from the top left: the label may hang past the screen edge.
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) }) {
+            val p = progress()
+            if (p < 0.625f) drawCoverRipple(center(p), label(p) / 2, lerp(look.accent, Color.White, 0.25f), spin.value, ripple)
+        }
+
+        // Satu gambar yang sama digeser dan diperkecil, sambil tetap berputar.
         Box(
             Modifier
-                .offset(x = cx - label / 2, y = cy - label / 2)
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .requiredSize(label)
-                .graphicsLayer { rotationZ = spin.value }
-                .clip(CircleShape)
+                .requiredSize(with(density) { fullLabel.toDp() })
+                .graphicsLayer {
+                    val p = progress()
+                    val c = center(p)
+                    translationX = c.x - fullLabel / 2
+                    translationY = c.y - fullLabel / 2
+                    scaleX = label(p) / fullLabel
+                    scaleY = scaleX
+                    rotationZ = spin.value
+                    shape = CircleShape
+                    clip = true
+                }
                 .background(look.background)
         ) {
             if (!coverUrl.isNullOrEmpty()) {
@@ -77,10 +107,9 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
             }
         }
 
-        // Tonearm, resting on the record while playing.
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val y = cy.toPx()
+        // Tonearm, resting on the record while playing; hilang lebih dulu saat piringan mengecil.
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 4f).coerceIn(0f, 1f) }) {
+            val y = bigCenter.y
             val pivot = Offset(w * 0.98f, 0f)
             rotate(arm, pivot) {
                 val path = Path().apply {

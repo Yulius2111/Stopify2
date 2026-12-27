@@ -236,13 +236,13 @@ private fun Glyph(description: String, modifier: Modifier, onClick: () -> Unit, 
     ) { draw() }
 }
 
-internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim: Color = Rim) {
+internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim: Color = Rim, shine: Float = 1f) {
     drawCircle(Color.Black.copy(alpha = 0.18f), r * 1.025f, c + Offset(0f, r * 0.02f))
     drawCircle(rim, r, c)
     drawCircle(vinyl, r * 0.955f, c)
     var g = 0.62f
     while (g < 0.94f) {
-        drawCircle(Color.White.copy(alpha = 0.04f), r * g, c, style = Stroke(r * 0.004f))
+        drawCircle(Color.White.copy(alpha = 0.04f * shine), r * g, c, style = Stroke(r * 0.004f))
         g += 0.022f
     }
     // Two soft reflections that stay put while the label spins.
@@ -251,8 +251,8 @@ internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim
         0.50f to Color.Transparent, 0.60f to Color.White.copy(alpha = 0.07f), 0.70f to Color.Transparent,
         1f to Color.Transparent, center = c
     )
-    drawCircle(sheen, r * 0.955f, c)
-    drawCircle(Color.White.copy(alpha = 0.1f), r * 0.582f, c)
+    drawCircle(sheen, r * 0.955f, c, alpha = shine)
+    drawCircle(Color.White.copy(alpha = 0.1f * shine), r * 0.582f, c)
 }
 
 private fun DrawScope.drawTonearm(u: Float, top: Float, angle: Float) {

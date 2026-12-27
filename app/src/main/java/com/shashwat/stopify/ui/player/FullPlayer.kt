@@ -49,6 +49,11 @@ import androidx.compose.animation.slideOutVertically
 import com.shashwat.stopify.ui.theme.LocalDynamicColors
 import com.shashwat.stopify.ui.theme.LocalIsDark
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -190,7 +195,10 @@ fun SimpFullPlayer(
         return
     }
 
-    var showQueuePage by rememberSaveable { mutableStateOf(false) }
+    // 0 = antrian tertutup, 1 = terbuka penuh; di antaranya mengikuti jari
+    val sheet = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
+    val scope = rememberCoroutineScope()
+    val sheetShown by remember { derivedStateOf { sheet.value > 0f } }
     val look = remember(palette) { playerLookOf(palette) }
     val bg by animateColorAsState(look.background, tween(500), label = "playerBg")
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
@@ -202,7 +210,61 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look)
+        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look) { sheet.value }
+
+        val density = LocalDensity.current
+        val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
+        val travelPx = (constraints.maxHeight - headerPx).coerceAtLeast(1f)
+        val sheetHeight = with(density) { travelPx.toDp() }
+        fun dragSheet(dy: Float) {
+            scope.launch { sheet.snapTo((sheet.value - dy / travelPx).coerceIn(0f, 1f)) }
+        }
+        // dilepas: kibasan cepat menentukan arah, kalau pelan ke posisi terdekat
+        fun settleSheet(velocity: Float, target: Float? = null) {
+            val to = target ?: if (velocity < -800f) 1f else if (velocity > 800f) 0f else if (sheet.value > 0.5f) 1f else 0f
+            scope.launch {
+                sheet.animateTo(to, spring(stiffness = Spring.StiffnessMediumLow), initialVelocity = -velocity / travelPx)
+            }
+        }
+        val sheetDrag = Modifier.pointerInput(travelPx) {
+            val tracker = VelocityTracker()
+            var pulled = 0f
+            var wasClosed = true
+            detectVerticalDragGestures(
+                onDragStart = { tracker.resetTracking(); pulled = 0f; wasClosed = sheet.value == 0f },
+                onDragEnd = {
+                    if (wasClosed && sheet.value == 0f && pulled > 100f) collapseNow()
+                    else settleSheet(tracker.calculateVelocity().y)
+                },
+                onDragCancel = { settleSheet(0f) },
+                onVerticalDrag = { change, dy ->
+                    change.consume()
+                    pulled += dy
+                    tracker.addPosition(change.uptimeMillis, Offset(0f, pulled))
+                    dragSheet(dy)
+                }
+            )
+        }
+        // daftar antrian: geser ke bawah saat sudah di paling atas ikut menurunkan lembarnya
+        val listScroll = remember(travelPx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y >= 0f || sheet.value >= 1f) return Offset.Zero
+                    dragSheet(available.y)
+                    return Offset(0f, available.y)
+                }
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    dragSheet(available.y)
+                    return Offset(0f, available.y)
+                }
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (sheet.value >= 1f) return Velocity.Zero
+                    settleSheet(available.y)
+                    return available
+                }
+            }
+        }
 
         val stageHeight = maxHeight * 0.38f
         var dragX by remember { mutableFloatStateOf(0f) }
@@ -230,7 +292,9 @@ fun SimpFullPlayer(
         )
 
         Column(
-            modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxSize()
+                .graphicsLayer { alpha = (1f - sheet.value * 2f).coerceIn(0f, 1f) }
+                .navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(stageHeight))
@@ -242,15 +306,9 @@ fun SimpFullPlayer(
                 Modifier.weight(1f).fillMaxWidth()
             )
 
+            // tarik ke atas dari area kontrol = buka antrian; tarik ke bawah = tutup player
             Column(
-                Modifier.fillMaxWidth().pointerInput(Unit) {
-                    var pulled = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { pulled = 0f },
-                        onDragEnd = { if (pulled > 100f) collapseNow() },
-                        onVerticalDrag = { _, dy -> pulled += dy }
-                    )
-                },
+                Modifier.fillMaxWidth().then(sheetDrag),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
             Spacer(Modifier.height(8.dp))
@@ -324,35 +382,60 @@ fun SimpFullPlayer(
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
                 }
                 Box(Modifier.align(Alignment.CenterEnd)) {
-                    ImmBare(PlayerIcons.QueueShuffle, "Queue", 28.dp, 44.dp, { showQueuePage = true }, tint = Color.White.copy(alpha = 0.85f))
+                    ImmBare(PlayerIcons.QueueShuffle, "Queue", 28.dp, 44.dp, { settleSheet(0f, 1f) }, tint = Color.White.copy(alpha = 0.85f))
                 }
             }
             Spacer(Modifier.height(12.dp))
             }
         }
 
-        if (showQueuePage) BackHandler { showQueuePage = false }
-        AnimatedVisibility(
-            visible = showQueuePage,
-            enter = slideInVertically(tween(320, easing = EmphasizedDecelerate)) { it / 3 } + fadeIn(tween(220)),
-            exit = slideOutVertically(tween(220, easing = EmphasizedAccelerate)) { it / 3 } + fadeOut(tween(180))
-        ) {
-            QueueScreen(
+        if (sheetShown) {
+            BackHandler { settleSheet(0f, 0f) }
+            // judul di kiri, piringan kecil (digambar oleh RecordBackdrop) di kanan
+            Row(
+                Modifier
+                    .statusBarsPadding()
+                    .fillMaxWidth()
+                    .height(MiniHeader)
+                    .graphicsLayer { alpha = (sheet.value * 2f - 1f).coerceIn(0f, 1f) }
+                    .then(sheetDrag)
+                    .clickable { settleSheet(0f, 0f) }
+                    .padding(start = 20.dp, end = MiniDisc + 28.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(track.name, color = accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, color = grey, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))) {
+                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent.copy(alpha = 0.65f)))
+                    }
+                }
+                ImmBare(
+                    if (playbackState.isPlaying) PlayerIcons.Pause else PlayerIcons.Play,
+                    "Play or pause", 28.dp, 48.dp, onTogglePlayPause
+                )
+            }
+
+            QueueSheet(
                 current = track,
                 queue = playbackQueue,
                 look = look,
-                fraction = fraction,
                 isPlaying = playbackState.isPlaying,
                 isShuffle = isShuffle,
                 isRepeat = isRepeat,
-                onClose = { showQueuePage = false },
+                onClose = { settleSheet(0f, 0f) },
                 onTogglePlayPause = onTogglePlayPause,
                 onPlay = onPlayTrackFromQueue,
                 onMove = onMoveQueueItem,
                 onRemove = onRemoveFromQueue,
                 onClear = onClearQueue,
                 onToggleShuffle = onToggleShuffle,
-                onToggleRepeat = onToggleRepeat
+                onToggleRepeat = onToggleRepeat,
+                modifier = Modifier
+                    .height(sheetHeight)
+                    .offset { IntOffset(0, (headerPx + travelPx * (1f - sheet.value)).roundToInt()) }
+                    .nestedScroll(listScroll),
+                drag = sheetDrag
             )
         }
 

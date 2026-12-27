@@ -49,13 +49,12 @@ import kotlinx.coroutines.launch
 private val RowHeight = 64.dp
 private val DeleteRed = Color(0xFFDD4F43)
 
-/** Queue page: mini player on top, then the list (swipe left to remove, drag the handle to sort). */
+/** Queue sheet: the list (swipe left to remove, drag the handle to sort). [drag] menggeser lembarnya. */
 @Composable
-internal fun QueueScreen(
+internal fun QueueSheet(
     current: SpotifyTrack,
     queue: List<SpotifyTrack>,
     look: PlayerLook,
-    fraction: Float,
     isPlaying: Boolean,
     isShuffle: Boolean,
     isRepeat: Boolean,
@@ -66,7 +65,9 @@ internal fun QueueScreen(
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onToggleRepeat: () -> Unit
+    onToggleRepeat: () -> Unit,
+    modifier: Modifier = Modifier,
+    drag: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -83,43 +84,24 @@ internal fun QueueScreen(
     }
 
     Column(
-        Modifier
+        modifier
             .fillMaxSize()
-            .background(look.background)
+            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .background(look.sheet)
             .pointerInput(Unit) { detectTapGestures { } }
-            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClose).padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Cover(current.coverUrl)
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(current.name, color = look.accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(current.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))) {
-                    Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(look.accent.copy(alpha = 0.65f)))
+            Column(drag) {
+                Box(Modifier.fillMaxWidth().height(32.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(36.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
                 }
-            }
-            RoundIcon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", look.accent, onTogglePlayPause)
-        }
-
-        Column(
-            Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(look.sheet)
-                .navigationBarsPadding()
-        ) {
-            Box(Modifier.fillMaxWidth().height(32.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(36.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Queue", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                RoundIcon(PlayerIcons.Locate, "Go to current song", Color.White.copy(alpha = 0.6f)) {
-                    scope.launch { listState.animateScrollToItem(0) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Queue", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    RoundIcon(PlayerIcons.Locate, "Go to current song", Color.White.copy(alpha = 0.6f)) {
+                        scope.launch { listState.animateScrollToItem(0) }
+                    }
+                    RoundIcon(PlayerIcons.Broom, "Clear queue", Color.White.copy(alpha = 0.6f), onClear)
                 }
-                RoundIcon(PlayerIcons.Broom, "Clear queue", Color.White.copy(alpha = 0.6f), onClear)
             }
 
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -165,7 +147,6 @@ internal fun QueueScreen(
                 Pill(PlayerIcons.RepeatOne, "Repeat this song", isRepeat, look, Modifier.weight(1f)) { onToggleRepeat() }
                 Pill(Icons.Rounded.Shuffle, "Shuffle", isShuffle, look, Modifier.weight(1f), onToggleShuffle)
             }
-        }
     }
 }
 
