@@ -1,0 +1,98 @@
+package com.shashwat.stopify.data
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+/** Lyrics for any song: saved copy first, then Spotify, then the open LRCLIB database (lrclib.net). */
+object LyricsFinder {
+    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+
+    suspend fun find(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): SpotifyColorLyrics? =
+        withContext(Dispatchers.IO) {
+            val saved = File(File(context.filesDir, "lyrics").apply { mkdirs() }, track.id.replace('/', '_') + ".json")
+            read(saved) ?: run {
+                val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
+                    client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }
+                } else null
+                (spotify ?: fromLrcLib(track))?.also { runCatching { write(saved, it) } }
+            }
+        }
+
+    /** File names such as "YTDown.com_YouTube_Katy-Perry-Roar_Media_abc" are not song titles. */
+    private fun clean(text: String): String = text
+        .replace(Regex("(?i)^YTDown(\\.com)?_YouTube_"), "")
+        .replace(Regex("(?i)_Media_.*$|\\.(mp3|m4a|flac|wav|ogg)$"), "")
+        .replace(Regex("(?i)[(\\[][^)\\]]*(official|video|audio|lyric|lirik)[^)\\]]*[)\\]]"), "")
+        .replace('_', ' ')
+        .let { if (' ' in it) it else it.replace('-', ' ') }
+        .trim()
+
+    private fun fromLrcLib(track: SpotifyTrack): SpotifyColorLyrics? {
+        val title = clean(track.name)
+        val artist = track.artist.takeUnless { it == "Artis tidak dikenal" }.orEmpty()
+        // Local files often carry "Artist - Title" in the title and a folder or channel as artist.
+        val attempts = buildList {
+            if (artist.isNotBlank() && " - " !in title) add(listOf("track_name" to title, "artist_name" to artist))
+            add(listOf("q" to title.replace(" - ", " ")))
+        }
+        for (params in attempts) {
+            try {
+                val url = Uri.parse("https://lrclib.net/api/search").buildUpon()
+                    .apply { params.forEach { appendQueryParameter(it.first, it.second) } }.build().toString()
+                val request = Request.Builder().url(url).header("User-Agent", "Stopify2 (personal player)").build()
+                val body = http.newCall(request).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: continue
+                pick(JSONArray(body), track.durationMs / 1000.0)?.let { return it }
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    private fun pick(results: JSONArray, seconds: Double): SpotifyColorLyrics? {
+        val all = (0 until results.length()).map { results.getJSONObject(it) }
+        fun gap(o: JSONObject) = if (seconds > 0) abs(o.optDouble("duration", 0.0) - seconds) else 0.0
+        fun text(o: JSONObject, key: String) = if (o.isNull(key)) "" else o.optString(key)
+
+        // Timed lyrics only when the length matches, otherwise the highlight would drift.
+        val timed = all.filter { text(it, "syncedLyrics").isNotBlank() && gap(it) <= 8 }.minByOrNull { gap(it) }
+        if (timed != null) {
+            val stamp = Regex("""\[(\d+):(\d+(?:\.\d+)?)\](.*)""")
+            val lines = text(timed, "syncedLyrics").lines().mapNotNull { row ->
+                stamp.find(row)?.destructured?.let { (m, s, words) ->
+                    SpotifyLyricLine(m.toLong() * 60_000 + (s.toDouble() * 1000).toLong(), words.trim())
+                }
+            }
+            if (lines.isNotEmpty()) return lyrics("LINE_SYNCED", lines)
+        }
+        val plain = all.filter { text(it, "plainLyrics").isNotBlank() }.minByOrNull { gap(it) } ?: return null
+        return lyrics("UNSYNCED", text(plain, "plainLyrics").lines().map { SpotifyLyricLine(0L, it.trim()) })
+    }
+
+    private fun lyrics(type: String, lines: List<SpotifyLyricLine>) =
+        SpotifyColorLyrics(type, lines, 0xFF3D2A2A.toInt(), -1, -1, "LRCLIB")
+
+    private fun write(file: File, value: SpotifyColorLyrics) {
+        val lines = JSONArray()
+        value.lines.forEach { lines.put(JSONObject().put("t", it.startTimeMs).put("w", it.words)) }
+        file.writeText(
+            JSONObject().put("type", value.syncType).put("bg", value.backgroundColor)
+                .put("by", value.providerDisplayName).put("lines", lines).toString()
+        )
+    }
+
+    private fun read(file: File): SpotifyColorLyrics? = runCatching {
+        val json = JSONObject(file.readText())
+        val rows = json.getJSONArray("lines")
+        val lines = (0 until rows.length()).map { rows.getJSONObject(it).let { r -> SpotifyLyricLine(r.getLong("t"), r.getString("w")) } }
+        SpotifyColorLyrics(json.getString("type"), lines, json.getInt("bg"), -1, -1, json.getString("by"))
+    }.getOrNull()
+}

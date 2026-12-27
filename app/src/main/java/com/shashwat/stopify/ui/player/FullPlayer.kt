@@ -143,13 +143,14 @@ fun SimpFullPlayer(
     var colorLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
     var isLyricsLoading by remember(track.id) { mutableStateOf(false) }
 
+    val lyricsContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(track.id, client) {
-        if (client != null) {
-            isLyricsLoading = true
-            colorLyrics = try { client.fetchColorLyrics(track.id, track.coverUrl).getOrNull() } catch (e: Exception) { null }
-            isLyricsLoading = false
-        }
+        isLyricsLoading = true
+        colorLyrics = try { com.shashwat.stopify.data.LyricsFinder.find(lyricsContext, client, track) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        isLyricsLoading = false
     }
+    // Back leaves the app (music keeps playing); pulling the record down goes to the app's home.
+    BackHandler { (lyricsContext as? android.app.Activity)?.moveTaskToBack(true) }
 
     val durationMs = playbackState.durationMs.takeIf { it > 0 } ?: track.durationMs
     val positionMs = if (isScrubbing) (scrubProgress * durationMs).toLong() else playbackState.currentPositionMs
@@ -191,22 +192,6 @@ fun SimpFullPlayer(
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val equalizerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { }
-    fun openEqualizer() {
-        val intent = android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
-            .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-            .putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId())
-            .putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
-        try {
-            equalizerLauncher.launch(intent)
-        } catch (e: android.content.ActivityNotFoundException) {
-            android.widget.Toast.makeText(context, "No equalizer on this phone", android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -215,7 +200,7 @@ fun SimpFullPlayer(
     ) {
         RecordBackdrop(track.coverUrl, playbackState.isPlaying, look)
 
-        val stageHeight = maxHeight * 0.40f
+        val stageHeight = maxHeight * 0.38f
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragDown by remember { mutableFloatStateOf(0f) }
 
@@ -247,33 +232,11 @@ fun SimpFullPlayer(
             Spacer(Modifier.height(stageHeight))
 
             StageLyrics(
-                colorLyrics?.lines.orEmpty(), isLyricsLoading, positionMs, accent, onSeekTo,
+                colorLyrics?.lines.orEmpty(), colorLyrics?.syncType == "LINE_SYNCED", isLyricsLoading, positionMs, accent, onSeekTo,
                 Modifier.weight(1f).fillMaxWidth()
             )
 
-            // ---- Title, love, menu ----
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(
-                    Modifier.weight(1f).padding(end = 8.dp).clickable(onClickLabel = "Open artist") {
-                        val uri = track.artistUri ?: if (track.artist.isNotBlank()) "spotify:artist:${track.artist}" else null
-                        if (uri != null) onViewArtist(uri, track.artist)
-                    }
-                ) {
-                    Text(
-                        track.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = accent, maxLines = 1, modifier = Modifier.basicMarquee()
-                    )
-                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                ImmBare(
-                    if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    if (isFav) "Remove from favourites" else "Add to favourites",
-                    28.dp, 44.dp, { onToggleFavorite(track) },
-                    tint = if (isFav) Color(0xFFFF3B4E) else grey
-                )
-                ImmBare(Icons.Rounded.MoreVert, "Track options", 28.dp, 44.dp, { showOptions = true }, tint = grey)
-            }
+            FlowVisualizer(audioSessionId(), playbackState.isPlaying, accent, Modifier.fillMaxWidth().height(48.dp))
 
             if (playbackState.error != null) {
                 Text(
@@ -285,7 +248,6 @@ fun SimpFullPlayer(
             }
 
             // ---- Progress ----
-            Spacer(Modifier.height(16.dp))
             ThinSlider(
                 value = if (isScrubbing) scrubProgress else fraction,
                 onValueChange = { isScrubbing = true; scrubProgress = it },
@@ -329,20 +291,24 @@ fun SimpFullPlayer(
                 ImmBare(PlayerIcons.Forward, "Next", 60.dp, 68.dp, onNext)
             }
 
-            // ---- Equalizer, synced + more, queue ----
+            // ---- Menu and love, more, queue ----
             Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ImmBare(PlayerIcons.Sliders, "Equalizer", 26.dp, 44.dp, { openEqualizer() }, tint = grey)
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
-                    if (!colorLyrics?.lines.isNullOrEmpty()) {
-                        if (colorLyrics?.syncType == "LINE_SYNCED") {
-                            LyricsChip("SYNCED", accent, null)
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        LyricsChip("MORE  ↗", accent) { showLyrics = true }
-                    }
+            Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                    ImmBare(Icons.Rounded.MoreVert, "Track options", 28.dp, 44.dp, { showOptions = true }, tint = grey)
+                    ImmBare(
+                        if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (isFav) "Remove from favourites" else "Add to favourites",
+                        28.dp, 44.dp, { onToggleFavorite(track) },
+                        tint = if (isFav) Color(0xFFFF3B4E) else grey
+                    )
                 }
-                ImmBare(PlayerIcons.QueueShuffle, "Queue", 28.dp, 44.dp, { showQueuePage = true }, tint = Color.White.copy(alpha = 0.85f))
+                if (!colorLyrics?.lines.isNullOrEmpty()) {
+                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
+                }
+                Box(Modifier.align(Alignment.CenterEnd)) {
+                    ImmBare(PlayerIcons.QueueShuffle, "Queue", 28.dp, 44.dp, { showQueuePage = true }, tint = Color.White.copy(alpha = 0.85f))
+                }
             }
             Spacer(Modifier.height(12.dp))
         }

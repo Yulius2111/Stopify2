@@ -43,8 +43,34 @@ class StopifyDownloadManager private constructor(private val appContext: Context
         }
     }
 
-    private val downloadsDir = File(appContext.filesDir, DOWNLOADS_DIR_NAME).apply {
-        if (!exists()) mkdirs()
+    private val privateDir = File(appContext.filesDir, DOWNLOADS_DIR_NAME)
+
+    // Download/Stopify, written directly: Android 11+ lets an app create its own files there without
+    // a permission. Older phones, or a refused folder, keep using the app's private storage.
+    private val downloadsDir: File = run {
+        val shared = if (android.os.Build.VERSION.SDK_INT >= 30) File(
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Stopify"
+        ) else null
+        if (shared != null && (shared.isDirectory || shared.mkdirs())) {
+            // Keeps the protected audio and covers out of the gallery and other players.
+            runCatching { File(shared, ".nomedia").createNewFile() }
+            shared
+        } else privateDir.apply { mkdirs() }
+    }
+
+    /** Moves songs saved by earlier versions; the old copy goes only after the new one is complete. */
+    private fun moveOldDownloads() {
+        if (downloadsDir == privateDir) return
+        privateDir.listFiles { f -> f.isDirectory }?.forEach { old ->
+            try {
+                val target = File(downloadsDir, old.name)
+                old.copyRecursively(target, overwrite = true)
+                old.deleteRecursively()
+                loadDownloadedTracks()
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not move download ${old.name}", e)
+            }
+        }
     }
 
     private val okHttpClient = OkHttpClient.Builder()
@@ -136,6 +162,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
 
     init {
         loadDownloadedTracks()
+        managerScope.launch { moveOldDownloads() }
     }
 
     fun toggleDownload(track: SpotifyTrack, clientOverride: SpotifyWebClient? = null) {

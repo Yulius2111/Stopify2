@@ -96,6 +96,7 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
 @Composable
 internal fun StageLyrics(
     lines: List<SpotifyLyricLine>,
+    synced: Boolean,
     loading: Boolean,
     positionMs: Long,
     accent: Color,
@@ -109,21 +110,21 @@ internal fun StageLyrics(
         }
         return
     }
-    val active = lines.indexOfLast { it.startTimeMs <= positionMs }
+    val active = if (synced) lines.indexOfLast { it.startTimeMs <= positionMs } else -1
     val state = rememberLazyListState()
     LaunchedEffect(lines, active) {
         val height = state.layoutInfo.viewportSize.height
-        state.animateScrollToItem(active.coerceAtLeast(0), -(height * 0.3f).toInt())
+        state.animateScrollToItem(active.coerceAtLeast(0), -(height * 0.1f).toInt())
     }
     LazyColumn(
         state = state,
-        contentPadding = PaddingValues(vertical = 40.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp),
         modifier = modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
                 drawRect(
-                    Brush.verticalGradient(0f to Color.Transparent, 0.18f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent),
+                    Brush.verticalGradient(0f to Color.Transparent, 0.08f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
                     blendMode = BlendMode.DstIn
                 )
             }
@@ -131,7 +132,7 @@ internal fun StageLyrics(
         itemsIndexed(lines) { i, line ->
             val current = i == active
             Row(
-                Modifier.fillMaxWidth().clickable { onSeek(line.startTimeMs) }.padding(vertical = 9.dp),
+                Modifier.fillMaxWidth().clickable(enabled = synced) { onSeek(line.startTimeMs) }.padding(vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (current) {
