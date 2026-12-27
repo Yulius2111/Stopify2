@@ -44,6 +44,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --stacktrace
 
+      # Artifact untuk alat pengunduh, isinya hanya satu APK.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stopify2-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
       # Satu APK saja, bisa diunduh langsung dari halaman Releases (bukan ZIP).
       - name: Terbitkan Release
         env:
