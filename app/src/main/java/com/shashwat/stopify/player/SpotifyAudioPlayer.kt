@@ -231,7 +231,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val player = ExoPlayer.Builder(appContext)
+        val player = ExoPlayer.Builder(appContext, LevelRenderersFactory(appContext))
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
@@ -294,6 +294,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 Log.d(TAG, "ExoPlayer onIsPlayingChanged: $isPlaying")
+                AudioLevels.setPlaying(isPlaying)
                 _playbackState.value = _playbackState.value.copy(
                     isPlaying = isPlaying,
                     isBuffering = false

@@ -80,6 +80,7 @@ internal fun VinylLandscapePlayer(
             spin.snapTo(spin.value % 360f)
         }
     }
+    val ripple = rememberRippleMotion(isPlaying)
     val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
 
     BoxWithConstraints(
@@ -96,6 +97,13 @@ internal fun VinylLandscapePlayer(
         val label = u * 0.55f
 
         Canvas(Modifier.fillMaxSize()) { drawRecord(Offset(cx.toPx(), cy.toPx()), (u * 0.572f).toPx()) }
+
+        Canvas(Modifier.fillMaxSize()) {
+            drawCoverRipple(
+                Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, Color(0xFFB3ABDC),
+                spin.value, ripple
+            )
+        }
 
         Box(
             Modifier

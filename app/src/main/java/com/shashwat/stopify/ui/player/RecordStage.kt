@@ -43,6 +43,7 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
         }
     }
     val arm by animateFloatAsState(if (isPlaying) 0f else -12f, tween(450), label = "arm")
+    val ripple = rememberRippleMotion(isPlaying)
     val vinyl = lerp(look.background, look.accent, 0.22f)
     val rim = lerp(look.background, look.accent, 0.46f)
 
@@ -53,6 +54,13 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
         val label = radius * 1.08f
 
         Canvas(Modifier.fillMaxSize()) { drawRecord(Offset(cx.toPx(), cy.toPx()), radius.toPx(), vinyl, rim) }
+
+        Canvas(Modifier.fillMaxSize()) {
+            drawCoverRipple(
+                Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, lerp(look.accent, Color.White, 0.25f),
+                spin.value, ripple
+            )
+        }
 
         // requiredSize and offset from the top left: the label may hang past the screen edge.
         Box(
