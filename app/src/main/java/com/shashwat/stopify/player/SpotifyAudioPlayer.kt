@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -137,7 +138,8 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             .setMediaId(track.id)
             .setUri(effectiveAudioUri)
             .setMediaMetadata(mediaMetadata)
-            .setDrmConfiguration(drmConfiguration)
+            // Files on the phone are not DRM protected.
+            .setDrmConfiguration(if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) null else drmConfiguration)
             .build()
     }
 
@@ -209,7 +211,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                 )
             )
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, httpDataSourceFactory))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(

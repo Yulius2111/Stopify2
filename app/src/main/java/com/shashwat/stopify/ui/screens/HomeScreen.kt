@@ -1,6 +1,12 @@
 package com.shashwat.stopify.ui.screens
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.platform.LocalContext
+import com.shashwat.stopify.data.LocalMusic
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -60,6 +66,7 @@ fun SimpHomeScreen(
     onMediaItemClick: (SpotifyMediaItem) -> Unit,
     recentlyPlayed: List<SpotifyTrack> = emptyList(),
     onPlayTrack: (SpotifyTrack) -> Unit = {},
+    onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> },
     userProfile: SpotifyUserProfile? = null,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
@@ -73,20 +80,15 @@ fun SimpHomeScreen(
         }
     }
     val firstName = userProfile?.displayName?.trim()?.substringBefore(' ').orEmpty()
-    var homeFilter by remember { mutableStateOf("All") }
-    fun isPodcast(i: SpotifyMediaItem) = i.type == SpotifyItemType.PODCAST || i.type == SpotifyItemType.EPISODE
-    val sections = remember(homeData, homeFilter) {
-        val all = homeData?.sections.orEmpty()
-        when (homeFilter) {
-            "Podcasts" -> all.mapNotNull { sec -> sec.items.filter { isPodcast(it) }.takeIf { it.isNotEmpty() }?.let { sec.copy(items = it) } }
-            "Music" -> all.mapNotNull { sec -> sec.items.filter { !isPodcast(it) }.takeIf { it.isNotEmpty() }?.let { sec.copy(items = it) } }
-            else -> all
-        }
+    val context = LocalContext.current
+    var allowed by remember {
+        mutableStateOf(context.checkSelfPermission(LocalMusic.permission) == PackageManager.PERMISSION_GRANTED)
     }
-    val quickPicks = remember(homeData) {
-        homeData?.sections.orEmpty().flatMap { it.items }
-            .filter { it.type != SpotifyItemType.ARTIST && !it.coverUrl.isNullOrEmpty() }
-            .distinctBy { it.uri }.take(6)
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    var rescan by remember { mutableIntStateOf(0) }
+    var localSongs by remember { mutableStateOf(LocalMusic.cached) }
+    LaunchedEffect(allowed, rescan) {
+        if (allowed) localSongs = LocalMusic.load(context) else askPermission.launch(LocalMusic.permission)
     }
 
     LazyColumn(
@@ -95,7 +97,7 @@ fun SimpHomeScreen(
             .fillMaxSize()
             .background(scheme.background),
         contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, bottom = 200.dp),
-        verticalArrangement = Arrangement.spacedBy(PrismTokens.Space.section)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Masthead: Prism's page title, light and large, with round glass actions
         item(key = "masthead") {
@@ -105,7 +107,7 @@ fun SimpHomeScreen(
                 start = 0.dp,
                 end = 0.dp
             ) {
-                RoundAction(Icons.Rounded.Refresh, "Refresh", onClick = onRefresh)
+                RoundAction(Icons.Rounded.Refresh, "Refresh", onClick = { onRefresh(); rescan++ })
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -133,29 +135,6 @@ fun SimpHomeScreen(
             }
         }
 
-        // Filter chips: music / podcasts
-        item(key = "filters") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("All", "Music", "Podcasts")) { f ->
-                    PrismChip(selected = homeFilter == f, label = f, onClick = { homeFilter = f })
-                }
-            }
-        }
-
-        // Quick picks: compact two-column tiles
-        if (homeFilter == "All" && quickPicks.size >= 4) {
-            item(key = "quick") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    quickPicks.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            pair.forEach { q -> QuickTile(q, Modifier.weight(1f)) { onMediaItemClick(q) } }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
         // Resume slab: the last thing you played
         recentlyPlayed.firstOrNull()?.let { last ->
             item(key = "resume") {
@@ -176,48 +155,24 @@ fun SimpHomeScreen(
             }
         }
 
-        // Shelves
-        if (homeData != null && sections.isNotEmpty()) {
-            items(sections) { section ->
-                val isArtistShelf = section.items.isNotEmpty() &&
-                        section.items.all { it.type == SpotifyItemType.ARTIST || it.uri.contains(":artist:") }
-                Column {
-                    SectionHeader(title = section.title, strapline = section.subtitle?.takeIf { it.isNotBlank() })
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(section.items) { item ->
-                            if (isArtistShelf || item.type == SpotifyItemType.ARTIST) {
-                                SimpArtistCircleCard(item = item, onClick = { onMediaItemClick(item) })
-                            } else {
-                                SimpSquareCard(item = item, onClick = { onMediaItemClick(item) })
-                            }
-                        }
-                    }
+        // Songs stored on the phone
+        item(key = "local") {
+            Column {
+                SectionHeader(
+                    title = "Musik di perangkat",
+                    strapline = if (allowed) "${localSongs.size} lagu" else null
+                )
+                Spacer(Modifier.height(4.dp))
+                if (!allowed) {
+                    Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
+                } else if (localSongs.isEmpty()) {
+                    Text("Belum ada file musik.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
             }
-        } else if (homeData == null) {
-            // First load only: quiet placeholders, no spinner and no text
-            items(2) {
-                Column {
-                    Box(
-                        Modifier
-                            .width(140.dp)
-                            .height(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(scheme.surfaceContainer)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(4) {
-                            Box(
-                                Modifier
-                                    .size(152.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(scheme.surfaceContainer)
-                            )
-                        }
-                    }
-                }
+        }
+        if (allowed) {
+            itemsIndexed(localSongs) { i, t ->
+                LedgerRow(index = i + 1, track = t, onClick = { onPlayLocal(localSongs, i) })
             }
         }
     }
@@ -289,7 +244,7 @@ private fun LedgerRow(index: Int, track: SpotifyTrack, onClick: () -> Unit) {
             text = index.toString(),
             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             color = scheme.ink3,
-            modifier = Modifier.width(28.dp)
+            modifier = Modifier.width(36.dp)
         )
         Cover(url = track.coverUrl, size = 48.dp, radius = 6.dp)
         Spacer(Modifier.width(12.dp))
@@ -322,6 +277,7 @@ private fun Cover(url: String?, size: androidx.compose.ui.unit.Dp, radius: andro
             .background(scheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center
     ) {
+        Icon(Icons.Rounded.Album, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(size / 2))
         if (!url.isNullOrEmpty()) {
             AsyncImage(
                 model = url,
@@ -329,31 +285,6 @@ private fun Cover(url: String?, size: androidx.compose.ui.unit.Dp, radius: andro
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
-            Icon(Icons.Rounded.Album, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(size / 2))
         }
-    }
-}
-
-@Composable
-private fun QuickTile(item: SpotifyMediaItem, modifier: Modifier, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(scheme.surfaceContainerHigh)
-            .clickable(onClickLabel = "Open ${item.name}") { onClick() },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Cover(url = item.coverUrl, size = 56.dp, radius = 0.dp)
-        Text(
-            text = item.name,
-            style = MaterialTheme.typography.labelLarge,
-            color = scheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp)
-        )
     }
 }

@@ -416,6 +416,11 @@ fun SimpMusicApp(
 
     /** Resolves (or finds offline) the audio and hands it to the player. Returns false if it could not start. */
     suspend fun startStream(track: SpotifyTrack, forceFreshToken: Boolean): Boolean {
+        if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
+            statusLog = "Playing '${track.name}'"
+            player.playTrack(track, track.uri, "", null)
+            return true
+        }
         val downloadManager = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext)
         val localAudio = downloadManager.getDownloadedAudioFile(track.id)
         if (localAudio != null && localAudio.exists()) {
@@ -481,7 +486,7 @@ fun SimpMusicApp(
                 return@launch
             }
 
-            if (addToHistory) {
+            if (addToHistory && !com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
                 launch {
                     client.reportPlaybackToApi(track, 0L, prefs)
                     client.connectService.updateConnectClusterState(
@@ -492,7 +497,7 @@ fun SimpMusicApp(
                     )
                 }
             }
-            playbackQueue.firstOrNull()?.let { nextQ -> launch { client.preResolveTrack(nextQ.uri) } }
+            playbackQueue.firstOrNull()?.takeUnless { com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) }?.let { nextQ -> launch { client.preResolveTrack(nextQ.uri) } }
 
         }
     }
@@ -507,7 +512,7 @@ fun SimpMusicApp(
             }
         } else {
             val current = playbackState.currentTrack
-            if (current != null && isAutoQueueEnabled) {
+            if (current != null && isAutoQueueEnabled && !com.shashwat.stopify.data.LocalMusic.isLocal(current.uri)) {
                 statusLog = "Autoqueue fetching next tracks for '${current.artist}'..."
                 coroutineScope.launch {
                     val autoTracks = client.fetchAutoplayQueue(current, (playbackHistory.take(30) + previousTracks.takeLast(20)).map { it.uri }.toSet())
@@ -544,7 +549,7 @@ fun SimpMusicApp(
                     playTrackInternal(completedTrack, addToHistory = false, addToPrevious = false, userChosen = false)
                     return@launch
                 }
-                launch {
+                if (!com.shashwat.stopify.data.LocalMusic.isLocal(completedTrack.uri)) launch {
                     client.reportPlaybackToApi(completedTrack, completedTrack.durationMs, prefs, isFinished = true)
                 }
                 playNextTrack()
@@ -562,7 +567,7 @@ fun SimpMusicApp(
                 var next: SpotifyTrack? = if (playbackQueue.isNotEmpty()) {
                     if (isShuffle) playbackQueue.random() else playbackQueue.first()
                 } else null
-                if (next == null && isAutoQueueEnabled) {
+                if (next == null && isAutoQueueEnabled && !com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)) {
                     val auto = client.fetchAutoplayQueue(cur, (playbackHistory.take(30) + previousTracks.takeLast(20)).map { it.uri }.toSet())
                         .filter { it.uri != cur.uri }
                     if (auto.isNotEmpty()) {
@@ -572,7 +577,8 @@ fun SimpMusicApp(
                 }
                 val n = next ?: return@launch
                 val local = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(n.id)
-                val url = if (local != null) android.net.Uri.fromFile(local).toString()
+                val url = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
+                else if (local != null) android.net.Uri.fromFile(local).toString()
                 else client.resolveTrackAudioStream(n.uri).getOrNull()
                 if (url != null && player.playbackState.value.currentTrack?.id == cur.id) {
                     val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
@@ -587,8 +593,8 @@ fun SimpMusicApp(
             if (previousTracks.size > 50) previousTracks.removeAt(0)
             recordLocalPlay(started)
             coroutineScope.launch {
-                client.reportPlaybackToApi(finished, finished.durationMs, prefs, isFinished = true)
-                client.reportPlaybackToApi(started, 0L, prefs)
+                if (!com.shashwat.stopify.data.LocalMusic.isLocal(finished.uri)) client.reportPlaybackToApi(finished, finished.durationMs, prefs, isFinished = true)
+                if (!com.shashwat.stopify.data.LocalMusic.isLocal(started.uri)) client.reportPlaybackToApi(started, 0L, prefs)
             }
         }
         // Callbacks stay registered when the activity goes away: playback must keep advancing with the screen off.
@@ -601,7 +607,7 @@ fun SimpMusicApp(
     val autoTrack = playbackState.currentTrack
     LaunchedEffect(autoTrack?.uri, playbackQueue.size, isAutoQueueEnabled) {
         val cur = autoTrack ?: return@LaunchedEffect
-        if (!isAutoQueueEnabled || cur.uri.startsWith("spotify:episode:")) return@LaunchedEffect
+        if (!isAutoQueueEnabled || cur.uri.startsWith("spotify:episode:") || com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)) return@LaunchedEffect
         if (needFreshAuto) {
             // Chosen by the user. From a group (album, playlist, own queue): keep that group's order,
             // autoplay only takes over once it runs out. Alone: make a fresh set for this song.
@@ -975,6 +981,7 @@ fun SimpMusicApp(
                     onMediaItemClick = { playMediaItem(it) },
                     recentlyPlayed = playbackHistory,
                     onPlayTrack = { playTrackInternal(it) },
+                    onPlayLocal = { list, index -> playContext(list, index, false) },
                     userProfile = userProfile
                 )
             }
