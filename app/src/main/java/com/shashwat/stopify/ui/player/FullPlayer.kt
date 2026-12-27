@@ -128,8 +128,6 @@ fun SimpFullPlayer(
     isRepeat: Boolean = false,
     onToggleShuffle: () -> Unit = {},
     onToggleRepeat: () -> Unit = {},
-    canvasUrl: String? = null,
-    canvasEnabled: Boolean = true,
     deviceName: String? = null,
     onOpenDevices: () -> Unit = {},
     audioSessionId: () -> Int = { 0 },
@@ -144,14 +142,7 @@ fun SimpFullPlayer(
 
     var colorLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
     var isLyricsLoading by remember(track.id) { mutableStateOf(false) }
-    var fetchedCanvas by remember(track.id) { mutableStateOf<String?>(null) }
-    val activeCanvasUrl = if (canvasEnabled) (canvasUrl ?: fetchedCanvas) else null
 
-    LaunchedEffect(track.id, client, canvasEnabled, canvasUrl) {
-        if (canvasEnabled && canvasUrl == null && client != null) {
-            fetchedCanvas = try { client.fetchCanvasUrl(track.id) } catch (e: Exception) { null }
-        }
-    }
     LaunchedEffect(track.id, client) {
         if (client != null) {
             isLyricsLoading = true
@@ -168,7 +159,6 @@ fun SimpFullPlayer(
     // a pale tint for secondary text, the cover collapsing into a header when a panel opens.
     val palette = rememberArtworkColors(track.coverUrl)
     val tint = remember(palette) { playerTintOf(palette) }
-    val onVideo = activeCanvasUrl != null
     val fg = Color.White
     val fgMuted = tint.copy(alpha = 0.55f)
     val isFav = isFavorite?.invoke(track) ?: isFavoriteTrack
@@ -217,110 +207,72 @@ fun SimpFullPlayer(
         }
     }
 
-    val pageScroll = rememberScrollState()
-    LaunchedEffect(track.id) { pageScroll.animateScrollTo(0) }
-
-    // Pulling down while already at the top closes the player; pushing up reveals the lyrics.
-    val collapseNow by rememberUpdatedState(onCollapse)
-    val pullToClose = remember {
-        object : NestedScrollConnection {
-            var pulled = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    pulled = if (available.y > 0f) pulled + available.y else 0f
-                }
-                return Offset.Zero
-            }
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pulled > 220f) collapseNow()
-                pulled = 0f
-                return Velocity.Zero
-            }
-        }
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        if (onVideo) {
-            CanvasVideo(url = activeCanvasUrl!!, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
-        }
+        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look)
 
-        val screenHeight = maxHeight
+        val stageHeight = maxHeight * 0.40f
         var dragX by remember { mutableFloatStateOf(0f) }
+        var dragDown by remember { mutableFloatStateOf(0f) }
 
-        Column(Modifier.fillMaxSize().nestedScroll(pullToClose).verticalScroll(pageScroll)) {
+        // Swipe the record sideways for previous / next, or down to close.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(stageHeight)
+                .pointerInput(track.id) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragX = 0f },
+                        onDragEnd = { if (dragX < -120f) onNext() else if (dragX > 120f) onPrevious() },
+                        onHorizontalDrag = { _, dx -> dragX += dx }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragDown = 0f },
+                        onDragEnd = { if (dragDown > 140f) onCollapse() },
+                        onVerticalDrag = { _, dy -> dragDown += dy }
+                    )
+                }
+        )
+
         Column(
-            modifier = Modifier.fillMaxWidth().height(screenHeight).statusBarsPadding().navigationBarsPadding()
-                .padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(stageHeight))
 
-            // ---- Cover ----
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(minOf(maxWidth, maxHeight))
-                        .graphicsLayer { alpha = if (onVideo) 0f else 1f }
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.Black.copy(alpha = 0.18f))
-                        .pointerInput(track.id) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { dragX = 0f },
-                                onDragEnd = { if (dragX < -120f) onNext() else if (dragX > 120f) onPrevious() },
-                                onHorizontalDrag = { _, dx -> dragX += dx }
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!track.coverUrl.isNullOrEmpty()) {
-                        AsyncImage(
-                            model = track.coverUrl,
-                            contentDescription = "Cover of ${track.album.ifBlank { track.name }}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(Icons.Rounded.Album, null, tint = grey, modifier = Modifier.size(64.dp))
-                    }
-                }
-            }
-
-            // ---- Title, artist, love, menu ----
-            Spacer(Modifier.height(24.dp))
-            Text(
-                track.name,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
-                color = accent,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+            StageLyrics(
+                colorLyrics?.lines.orEmpty(), isLyricsLoading, positionMs, accent, onSeekTo,
+                Modifier.weight(1f).fillMaxWidth()
             )
-            Spacer(Modifier.height(8.dp))
+
+            // ---- Title, love, menu ----
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    track.artist,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = grey,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).clickable(onClickLabel = "Open artist") {
+                Column(
+                    Modifier.weight(1f).padding(end = 8.dp).clickable(onClickLabel = "Open artist") {
                         val uri = track.artistUri ?: if (track.artist.isNotBlank()) "spotify:artist:${track.artist}" else null
                         if (uri != null) onViewArtist(uri, track.artist)
                     }
-                )
+                ) {
+                    Text(
+                        track.name,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = accent, maxLines = 1, modifier = Modifier.basicMarquee()
+                    )
+                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 ImmBare(
                     if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     if (isFav) "Remove from favourites" else "Add to favourites",
-                    26.dp, 44.dp, { onToggleFavorite(track) },
+                    28.dp, 44.dp, { onToggleFavorite(track) },
                     tint = if (isFav) Color(0xFFFF3B4E) else grey
                 )
-                ImmBare(Icons.Rounded.MoreVert, "Track options", 26.dp, 44.dp, { showOptions = true }, tint = grey)
+                ImmBare(Icons.Rounded.MoreVert, "Track options", 28.dp, 44.dp, { showOptions = true }, tint = grey)
             }
 
             if (playbackState.error != null) {
@@ -333,7 +285,7 @@ fun SimpFullPlayer(
             }
 
             // ---- Progress ----
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(16.dp))
             ThinSlider(
                 value = if (isScrubbing) scrubProgress else fraction,
                 onValueChange = { isScrubbing = true; scrubProgress = it },
@@ -342,9 +294,9 @@ fun SimpFullPlayer(
                     isScrubbing = false
                 },
                 loading = playbackState.isBuffering && !isScrubbing,
-                idleHeight = 4.dp,
-                activeHeight = 8.dp,
-                activeColor = accent.copy(alpha = 0.65f),
+                idleHeight = 5.dp,
+                activeHeight = 9.dp,
+                activeColor = accent.copy(alpha = 0.7f),
                 inactiveColor = Color.White.copy(alpha = 0.08f)
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -353,67 +305,46 @@ fun SimpFullPlayer(
             }
 
             // ---- Transport ----
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ImmBare(PlayerIcons.Rewind, "Previous", 52.dp, 64.dp, onPrevious, tint = accent)
+                ImmBare(PlayerIcons.Rewind, "Previous", 60.dp, 68.dp, onPrevious)
                 if (playbackState.isBuffering) {
-                    Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(38.dp), strokeWidth = 3.dp, color = accent)
+                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(38.dp), strokeWidth = 3.dp, color = Color.White)
                     }
                 } else {
                     ImmBare(
                         when {
                             playbackState.error != null -> Icons.Rounded.Refresh
-                            playbackState.isPlaying -> Icons.Rounded.Pause
-                            else -> Icons.Rounded.PlayArrow
+                            playbackState.isPlaying -> PlayerIcons.Pause
+                            else -> PlayerIcons.Play
                         },
-                        if (playbackState.isPlaying) "Pause" else "Play", 72.dp, 76.dp, onTogglePlayPause, tint = accent
+                        if (playbackState.isPlaying) "Pause" else "Play", 72.dp, 84.dp, onTogglePlayPause
                     )
                 }
-                ImmBare(PlayerIcons.Forward, "Next", 52.dp, 64.dp, onNext, tint = accent)
+                ImmBare(PlayerIcons.Forward, "Next", 60.dp, 68.dp, onNext)
             }
 
-            // ---- Equalizer, sung line, queue ----
-            Spacer(Modifier.height(36.dp))
+            // ---- Equalizer, synced + more, queue ----
+            Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ImmBare(PlayerIcons.Sliders, "Equalizer", 24.dp, 44.dp, { openEqualizer() }, tint = grey)
-                val line = colorLyrics?.lines?.lastOrNull { it.startTimeMs <= positionMs }?.words
-                    ?: colorLyrics?.lines?.firstOrNull()?.words
-                Text(
-                    line.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).clickable { showLyrics = true }.padding(horizontal = 12.dp, vertical = 12.dp)
-                )
-                ImmBare(PlayerIcons.QueueShuffle, "Queue", 26.dp, 44.dp, { showQueuePage = true }, tint = Color.White.copy(alpha = 0.85f))
+                ImmBare(PlayerIcons.Sliders, "Equalizer", 26.dp, 44.dp, { openEqualizer() }, tint = grey)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+                    if (!colorLyrics?.lines.isNullOrEmpty()) {
+                        if (colorLyrics?.syncType == "LINE_SYNCED") {
+                            LyricsChip("SYNCED", accent, null)
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        LyricsChip("MORE  ↗", accent) { showLyrics = true }
+                    }
+                }
+                ImmBare(PlayerIcons.QueueShuffle, "Queue", 28.dp, 44.dp, { showQueuePage = true }, tint = Color.White.copy(alpha = 0.85f))
             }
             Spacer(Modifier.height(12.dp))
-        }
-
-        // Swipe up: the lyrics card.
-        val words = colorLyrics
-        val cardModifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp).navigationBarsPadding()
-        if (words != null && words.lines.isNotEmpty()) {
-            SpotifyColorLyricsCard(
-                lyrics = words,
-                currentPositionMs = positionMs,
-                onLineClick = onSeekTo,
-                onExpand = { showLyrics = true },
-                modifier = cardModifier
-            )
-        } else {
-            Box(cardModifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                if (isLyricsLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(32.dp))
-                else Text("No lyrics for this track.", color = grey)
-            }
-        }
         }
 
         if (showQueuePage) BackHandler { showQueuePage = false }
@@ -490,6 +421,20 @@ private fun ImmBare(icon: ImageVector, description: String, iconSize: Dp, touch:
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) { MorphIcon(icon, color, Modifier.size(iconSize)) }
+}
+
+@Composable
+private fun LyricsChip(text: String, accent: Color, onClick: (() -> Unit)?) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = accent,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.14f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    )
 }
 
 @Composable

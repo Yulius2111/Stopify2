@@ -390,42 +390,6 @@ fun SimpSettingsScreen(
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
-
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Canvas",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Display looping background animations in the player",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.VideoLibrary,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        PrismSwitch(
-                            checked = canvasToggleLocal,
-                            onCheckedChange = {
-                                canvasToggleLocal = it
-                                prefs.edit().putBoolean("pref_canvas_enabled", it).apply()
-                                onCanvasToggle(it)
-                            }
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
             }
 
             // ── 4. APPEARANCE & DISPLAY ─────────────────────────────

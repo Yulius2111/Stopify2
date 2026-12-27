@@ -228,10 +228,10 @@ private fun Glyph(description: String, modifier: Modifier, onClick: () -> Unit, 
     ) { draw() }
 }
 
-private fun DrawScope.drawRecord(c: Offset, r: Float) {
+internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim: Color = Rim) {
     drawCircle(Color.Black.copy(alpha = 0.18f), r * 1.025f, c + Offset(0f, r * 0.02f))
-    drawCircle(Rim, r, c)
-    drawCircle(Vinyl, r * 0.955f, c)
+    drawCircle(rim, r, c)
+    drawCircle(vinyl, r * 0.955f, c)
     var g = 0.62f
     while (g < 0.94f) {
         drawCircle(Color.White.copy(alpha = 0.04f), r * g, c, style = Stroke(r * 0.004f))

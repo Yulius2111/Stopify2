@@ -25,20 +25,23 @@ internal fun playerLookOf(palette: MeshPalette): PlayerLook {
 }
 
 internal object PlayerIcons {
-    private fun icon(path: String, stroke: Boolean = false): ImageVector =
+    private fun icon(path: String, stroke: Boolean = false, fat: Float = 0f): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
             .addPath(
                 pathData = addPathNodes(path),
                 fill = if (stroke) null else SolidColor(Color.Black),
-                stroke = if (stroke) SolidColor(Color.Black) else null,
-                strokeLineWidth = if (stroke) 2f else 0f,
+                stroke = if (stroke || fat > 0f) SolidColor(Color.Black) else null,
+                strokeLineWidth = if (fat > 0f) fat else if (stroke) 2f else 0f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             )
             .build()
 
-    val Rewind = icon("M11 18V6l-8.5 6 8.5 6zM11.5 12l8.5 6V6l-8.5 6z")
-    val Forward = icon("M4 18l8.5-6L4 6v12zM13 6v12l8.5-6L13 6z")
+    // Thick, soft-cornered transport glyphs.
+    val Rewind = icon("M11 7.5L4.5 12l6.5 4.5zM20 7.5L13.5 12l6.5 4.5z", fat = 3.2f)
+    val Forward = icon("M4 7.5l6.5 4.5L4 16.5zM13 7.5l6.5 4.5-6.5 4.5z", fat = 3.2f)
+    val Play = icon("M8 5.5L18.5 12 8 18.5z", fat = 4f)
+    val Pause = icon("M7.5 5.5v13M16.5 5.5v13", stroke = true, fat = 4.5f)
     val Sliders = icon("M8 3v5M8 14v7M16 3v11M16 20v1M6 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M14 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", stroke = true)
     val QueueShuffle = icon("M3 6h6M3 12h7M3 19h17M13 4l7 7M13 11l7-7M17 4h3v3M17 11h3v-3", stroke = true)
     val Locate = icon("M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", stroke = true)

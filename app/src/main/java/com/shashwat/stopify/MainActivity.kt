@@ -258,11 +258,13 @@ fun SimpMusicApp(
     val hasAnySession = SpotifyWebClient.hasValidSpDc(client.customCookies) || 
             SpotifyWebClient.hasValidSpDc(prefs?.getString("spotify_cookies", null))
     var showOnboarding by remember { mutableStateOf(!hasCompletedOnboarding && !hasAnySession) }
-    var showFullPlayer by remember { mutableStateOf(false) }
+    var showFullPlayer by remember { mutableStateOf(true) }
     val playbackState by player.playbackState.collectAsState()
     val playbackQueue = remember { PlaybackQueueStore.queue }
     val previousTracks = remember { PlaybackQueueStore.previous }
-    val playbackHistory = remember { mutableStateListOf<SpotifyTrack>() }
+    val playbackHistory = remember {
+        mutableStateListOf<SpotifyTrack>().apply { prefs?.let { addAll(SpotifyHistoryManager.loadLocal(it)) } }
+    }
     var isAutoQueueEnabled by remember { mutableStateOf(true) }
     // Auto queue bookkeeping: which queue entries were picked by autoplay, and whether the song now
     // playing was chosen by the user (then autoplay starts fresh for it, unless it came from a group).
@@ -285,7 +287,7 @@ fun SimpMusicApp(
     var trackToAddToPlaylist by remember { mutableStateOf<SpotifyTrack?>(null) }
     var favoriteTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var userProfile by remember { mutableStateOf<SpotifyUserProfile?>(null) }
-    var canvasEnabled by remember { mutableStateOf(prefs?.getBoolean("pref_canvas_enabled", true) ?: true) }
+    var canvasEnabled by remember { mutableStateOf(false) } // video feature removed
 
     // History: local plays are recorded instantly and persisted; Spotify's recents are merged underneath.
     fun recordLocalPlay(track: SpotifyTrack) {
@@ -864,7 +866,7 @@ fun SimpMusicApp(
     }
 
     // Registered after the other handlers so back closes the full player first
-    BackHandler(enabled = showFullPlayer) { showFullPlayer = false }
+    BackHandler(enabled = showFullPlayer && (playbackState.currentTrack != null || playbackHistory.isNotEmpty())) { showFullPlayer = false }
 
     // ── Spotify Connect sync ──────────────────────────────────────────────────
     // Keep the Dealer socket up while signed in, mirror what other devices play, and let the user move playback.
@@ -912,7 +914,7 @@ fun SimpMusicApp(
             )
         }
     }
-    val uiTrack: SpotifyTrack? = remoteTrack ?: playbackState.currentTrack
+    val uiTrack: SpotifyTrack? = remoteTrack ?: playbackState.currentTrack ?: playbackHistory.firstOrNull()
     val uiPlayback: PlaybackState = if (remoteNow != null && remoteTrack != null) {
         PlaybackState(
             currentTrack = remoteTrack,
@@ -1316,7 +1318,7 @@ fun SimpMusicApp(
                     backdrop = backdrop,
                     onTogglePlayPause = {
                         if (remoteNow != null) remote { if (remoteNow.isPlaying) client.connectControl.pause(it) else client.connectControl.resume(it) }
-                        else if (playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)
+                        else if (playbackState.currentTrack == null || playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)
                         else player.togglePlayPause()
                     },
                     onNextTrack = { if (remoteNow != null) remote { client.connectControl.skipNext(it) } else playNextTrack() },
@@ -1364,14 +1366,12 @@ fun SimpMusicApp(
                     track = currentTrack,
                     playbackState = uiPlayback,
                     client = client,
-                    canvasUrl = if (canvasEnabled && remoteNow == null) currentCanvasUrl else null,
-                    canvasEnabled = canvasEnabled,
                     deviceName = remoteDeviceName,
                     onOpenDevices = { showDevices = true },
                     audioSessionId = { player.audioSessionId },
                     onTogglePlayPause = {
                         if (remoteNow != null) remote { if (remoteNow.isPlaying) client.connectControl.pause(it) else client.connectControl.resume(it) }
-                        else if (playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)
+                        else if (playbackState.currentTrack == null || playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)
                         else player.togglePlayPause()
                     },
                     isShuffle = remoteNow?.shuffle ?: isShuffle,
