@@ -86,9 +86,8 @@ internal fun VinylLandscapePlayer(
     // Batang mengikuti lagu: mulai di tepi luar piringan, bergeser ke tengah sampai lagu habis.
     var dragged by remember { mutableStateOf<Float?>(null) }
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val armAngle by animateFloatAsState(
-        dragged?.let { it * 16f } ?: if (isPlaying) progress * 16f else -14f, tween(450), label = "tonearm"
-    )
+    // 0 = di dalam (dekat cover), 1 = di tepi luar piringan.
+    val armPosition by animateFloatAsState(dragged ?: progress, tween(if (dragged != null) 0 else 450), label = "tonearm")
     val seek by rememberUpdatedState(onSeek)
     val now by rememberUpdatedState(progress)
     val length by rememberUpdatedState(durationMs)
@@ -128,9 +127,15 @@ internal fun VinylLandscapePlayer(
             }
         }
 
-        // Dicerminkan terhadap tengah piringan supaya batangnya datang dari kiri.
+        // Batang lurus dari kanan; ujungnya bergeser dari dalam ke luar mengikuti lagu.
         Canvas(Modifier.fillMaxSize()) {
-            scale(-1f, 1f, Offset(cx.toPx(), 0f)) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+            val unit = u.toPx()
+            val y = cy.toPx()
+            val tip = cx.toPx() + unit * (0.31f + 0.23f * armPosition)
+            drawLine(Color.White, Offset(tip, y), Offset(cx.toPx() + unit * 0.63f, y), unit * 0.019f, StrokeCap.Round)
+            val w = unit * 0.075f
+            val h = unit * 0.045f
+            drawRoundRect(Color.White, Offset(tip - w / 2, y - h / 2), Size(w, h), CornerRadius(h / 2))
         }
 
         // Swipe the record sideways for previous / next, or down to close.
@@ -159,10 +164,10 @@ internal fun VinylLandscapePlayer(
         // Geser ujung batang ke kanan/kiri untuk seek.
         Box(
             Modifier
-                .offset(x = cx - u * 0.48f, y = top + u * 0.38f)
-                .size(u * 0.3f, u * 0.2f)
+                .offset(x = cx + u * 0.27f, y = cy - u * 0.09f)
+                .size(u * 0.38f, u * 0.18f)
                 .pointerInput(u) {
-                    val travel = (u * 0.3f).toPx()
+                    val travel = (u * 0.23f).toPx()
                     detectHorizontalDragGestures(
                         onDragStart = { dragged = now },
                         onDragEnd = { dragged?.let { seek((it * length).toLong()) }; dragged = null },
@@ -285,25 +290,6 @@ internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim
     )
     drawCircle(sheen, r * 0.955f, c, alpha = shine)
     drawCircle(Color.White.copy(alpha = 0.1f * shine), r * 0.582f, c)
-}
-
-private fun DrawScope.drawTonearm(u: Float, top: Float, angle: Float) {
-    val pivot = Offset(u * 0.81f, 0f)
-    rotate(angle, pivot) {
-        val path = Path().apply {
-            moveTo(u * 0.814f, -u * 0.02f)
-            lineTo(u * 0.868f, top + u * 0.27f)
-            quadraticTo(u * 0.874f, top + u * 0.30f, u * 0.871f, top + u * 0.33f)
-            lineTo(u * 0.851f, top + u * 0.44f)
-        }
-        drawPath(path, Color.White, style = Stroke(u * 0.019f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        val head = Offset(u * 0.848f, top + u * 0.47f)
-        val w = u * 0.048f
-        val h = u * 0.092f
-        rotate(12f, head) {
-            drawRoundRect(Color.White, head - Offset(w / 2, h / 2), Size(w, h), CornerRadius(w / 2))
-        }
-    }
 }
 
 private fun DrawScope.drawHeart(filled: Boolean) {
