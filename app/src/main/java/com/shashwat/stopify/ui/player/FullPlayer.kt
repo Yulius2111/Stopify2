@@ -194,8 +194,7 @@ fun SimpFullPlayer(
             onNext = onNext,
             onSeek = onSeekTo,
             onCollapse = onCollapse,
-            modifier = modifier,
-            durationMs = durationMs
+            modifier = modifier
         )
         return
     }
@@ -215,7 +214,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look) { sheet.value }
+        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -300,6 +299,11 @@ fun SimpFullPlayer(
                 }
         )
 
+        ArmSeek(fraction, { isScrubbing = true; scrubProgress = it }) {
+            onSeekTo((scrubProgress * durationMs).toLong())
+            isScrubbing = false
+        }
+
         Column(
             modifier = Modifier.fillMaxSize()
                 .graphicsLayer { alpha = (1f - sheet.value * 2f).coerceIn(0f, 1f) }
@@ -355,11 +359,14 @@ fun SimpFullPlayer(
             colorLyrics?.takeIf { it.lines.isNotEmpty() }?.let { found ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (found.providerDisplayName == "Buatan sendiri") "Unsynced •" else if (found.syncType == "UNSYNCED") "Unsynced" else "Synced",
+                    if (found.providerDisplayName == "Buatan sendiri" || found.syncType == "UNSYNCED") "Unsynced" else "Synced",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)),
                     color = grey,
                     modifier = Modifier
                 )
+                if (found.providerDisplayName == "Buatan sendiri") {
+                    Box(Modifier.padding(start = 6.dp).size(8.dp).background(accent, CircleShape))
+                }
                 }
                 Spacer(Modifier.height(5.dp))
             } ?: Spacer(Modifier.height(12.dp))

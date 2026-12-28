@@ -1,5 +1,8 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,7 +46,7 @@ internal val MiniDisc = 92.dp
  * (antrian terbuka). Nilainya hanya dibaca saat menggambar, jadi transisinya tidak menyusun ulang layar.
  */
 @Composable
-internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerLook, progress: () -> Float = { 0f }) {
+internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, progress: () -> Float) {
     val spin = remember { Animatable(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -51,7 +54,6 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
             spin.snapTo(spin.value % 360f)
         }
     }
-    val arm by animateFloatAsState(if (isPlaying) 0f else -12f, tween(450), label = "arm")
     val ripple = rememberRippleMotion(isPlaying)
     val vinyl = lerp(look.background, look.accent, 0.22f)
     val rim = lerp(look.background, look.accent, 0.46f)
@@ -107,25 +109,54 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
             }
         }
 
-        // Tonearm, resting on the record while playing; hilang lebih dulu saat piringan mengecil.
+        // Tangkai mendatar dari kanan; turun dari dalam ke luar piringan mengikuti lagu.
+        val position by animateFloatAsState(fraction, tween(200), label = "tonearm")
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 4f).coerceIn(0f, 1f) }) {
-            val y = bigCenter.y
-            val pivot = Offset(w * 0.98f, 0f)
-            rotate(arm, pivot) {
-                val path = Path().apply {
-                    moveTo(w * 0.98f, -w * 0.02f)
-                    lineTo(w * 0.93f, y + w * 0.12f)
-                    lineTo(w * 0.82f, y + w * 0.29f)
-                }
-                drawPath(path, Color.White, style = Stroke(w * 0.016f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                val head = Offset(w * 0.805f, y + w * 0.315f)
-                val hw = w * 0.044f
-                val hh = w * 0.082f
-                rotate(34f, head) {
-                    drawRoundRect(Color.White, head - Offset(hw / 2, hh / 2), Size(hw, hh), CornerRadius(hw / 2))
-                }
+            val y = bigCenter.y + w * (0.35f + 0.18f * position)
+            val head = Offset(w * 0.525f, y)
+            val path = Path().apply {
+                moveTo(head.x, y)
+                lineTo(w * 0.715f, y + w * 0.02f)
+                lineTo(w * 1.02f, y - w * 0.045f)
+            }
+            drawPath(path, Color.White, style = Stroke(w * 0.016f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val hw = w * 0.082f
+            val hh = w * 0.044f
+            rotate(8f, head) {
+                drawRoundRect(Color.White, head - Offset(hw / 2, hh / 2), Size(hw, hh), CornerRadius(hh / 2))
             }
         }
+    }
+}
+
+/** Tarik ujung tangkai ke bawah (maju) atau ke atas (mundur). */
+@Composable
+internal fun ArmSeek(fraction: Float, onDrag: (Float) -> Unit, onDone: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = constraints.maxWidth.toFloat()
+        val top = constraints.maxHeight * 0.165f
+        val density = LocalDensity.current
+        val now by rememberUpdatedState(fraction)
+        val drag by rememberUpdatedState(onDrag)
+        val done by rememberUpdatedState(onDone)
+        Box(
+            Modifier
+                .offset { IntOffset((width * 0.43f).toInt(), (top + width * 0.31f).toInt()) }
+                .size(with(density) { (width * 0.22f).toDp() }, with(density) { (width * 0.26f).toDp() })
+                .pointerInput(width) {
+                    var value = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { value = now; drag(value) },
+                        onDragEnd = { done() },
+                        onDragCancel = { done() },
+                        onVerticalDrag = { change, dy ->
+                            change.consume()
+                            value = (value + dy / (width * 0.18f)).coerceIn(0f, 1f)
+                            drag(value)
+                        }
+                    )
+                }
+        )
     }
 }
 

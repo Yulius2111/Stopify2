@@ -70,7 +70,8 @@ enum class LibraryFilter(val label: String) {
     PODCASTS("Podcasts"),
     DOWNLOADED("Downloaded"),
     FOLDERS("Folders"),
-    LIKED("Liked Songs")
+    LIKED("Liked Songs"),
+    MANUAL_SYNC("Unsynced manual")
 }
 
 enum class LibrarySort(val label: String) {
@@ -126,6 +127,7 @@ fun SimpLibraryScreen(
     var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENTS) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.LIST) }
+    val manualTracks = remember(selectedFilter) { com.shashwat.stopify.data.LyricsFinder.manualTracks(context) }
     var showSortMenu by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -533,6 +535,31 @@ fun SimpLibraryScreen(
                 }
             }
 
+            if (selectedFilter == LibraryFilter.MANUAL_SYNC) {
+                if (manualTracks.isEmpty()) {
+                    item {
+                        EmptyLibraryState(
+                            title = "Belum ada",
+                            subtitle = "Lagu yang liriknya kamu sync sendiri muncul di sini",
+                            actionLabel = null,
+                            onAction = {}
+                        )
+                    }
+                } else {
+                    items(manualTracks, key = { "ms_" + it.id }) { t ->
+                        val isCurrent = playbackState.currentTrack?.uri == t.uri
+                        SimpTrackItem(
+                            track = t,
+                            isPlaying = isCurrent && playbackState.isPlaying,
+                            isCurrentTrack = isCurrent,
+                            onClick = { onPlayTrack(t) },
+                            onMoreClick = { selectedOptionTrack = t },
+                            showCover = true
+                        )
+                    }
+                }
+            }
+
             // ── DOWNLOADED SONGS SECTION ─────────────────────────────
             if (selectedFilter == LibraryFilter.ALL || selectedFilter == LibraryFilter.DOWNLOADED) {
                 if (filteredDownloads.isNotEmpty()) {
@@ -599,7 +626,7 @@ fun SimpLibraryScreen(
             }
 
             // ── PLAYLISTS & FOLDERS SECTION ──────────────────────────
-            if (selectedFilter != LibraryFilter.DOWNLOADED && selectedFilter != LibraryFilter.RECENTS && selectedFilter != LibraryFilter.LIKED) {
+            if (selectedFilter != LibraryFilter.DOWNLOADED && selectedFilter != LibraryFilter.RECENTS && selectedFilter != LibraryFilter.LIKED && selectedFilter != LibraryFilter.MANUAL_SYNC) {
                 if (isLoadingPlaylists) {
                     item {
                         Box(

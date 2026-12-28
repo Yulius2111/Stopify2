@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,10 +124,21 @@ internal fun YtVideoLayer(
         activity?.lifecycle?.addObserver(observer)
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, web) }
         bars?.hide(WindowInsetsCompat.Type.systemBars())
+        // Isi juga area kamera (poni / lubang kamera).
+        val window = activity?.window
+        val oldCutout = if (android.os.Build.VERSION.SDK_INT >= 28) window?.attributes?.layoutInDisplayCutoutMode else null
+        if (android.os.Build.VERSION.SDK_INT >= 28) window?.let {
+            it.attributes = it.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         // Langsung layar penuh horizontal.
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
+            if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
+                it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
+            }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             bars?.show(WindowInsetsCompat.Type.systemBars())
             web.destroy()
@@ -187,8 +200,9 @@ internal fun YtVideoLayer(
         }
     }
 
-    LaunchedEffect(showControls) {
-        if (showControls) { delay(3500); showControls = false }
+    var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(showControls, scrub == null) {
+        if (showControls && scrub == null) { delay(3500); showControls = false }
     }
 
     val spin = remember { Animatable(0f) }
@@ -229,6 +243,30 @@ internal fun YtVideoLayer(
                     else player.togglePlayPause()
                 }
                 Control(PlayerIcons.Forward, "Next", onNext)
+            }
+        }
+        AnimatedVisibility(showControls, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
+            val length = if (handed) tick.length else audio.durationMs / 1000f
+            val at = scrub ?: if (handed) tick.time else audio.currentPositionMs / 1000f
+            fun clock(t: Float) = "%d:%02d".format(t.toInt() / 60, t.toInt() % 60)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(clock(at), color = Color.White)
+                Slider(
+                    value = at.coerceIn(0f, length.coerceAtLeast(1f)),
+                    onValueChange = { scrub = it },
+                    onValueChangeFinished = {
+                        scrub?.let { if (handed) js("p.seekTo($it,true)") else player.seekTo((it * 1000).toLong()) }
+                        scrub = null
+                    },
+                    valueRange = 0f..length.coerceAtLeast(1f),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f))
+                )
+                Text(clock(length), color = Color.White)
             }
         }
     }

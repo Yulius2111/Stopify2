@@ -1,6 +1,5 @@
 package com.shashwat.stopify.ui.player
 
-import androidx.compose.ui.graphics.drawscope.scale
 import android.app.Activity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -66,8 +65,7 @@ internal fun VinylLandscapePlayer(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onCollapse: () -> Unit,
-    modifier: Modifier = Modifier,
-    durationMs: Long = 0L
+    modifier: Modifier = Modifier
 ) {
     HideSystemBars()
 
@@ -83,14 +81,7 @@ internal fun VinylLandscapePlayer(
         }
     }
     val ripple = rememberRippleMotion(isPlaying)
-    // Batang mengikuti lagu: mulai di tepi luar piringan, bergeser ke tengah sampai lagu habis.
-    var dragged by remember { mutableStateOf<Float?>(null) }
-    val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    // 0 = di dalam (dekat cover), 1 = di tepi luar piringan.
-    val armPosition by animateFloatAsState(dragged ?: progress, tween(if (dragged != null) 0 else 450), label = "tonearm")
-    val seek by rememberUpdatedState(onSeek)
-    val now by rememberUpdatedState(progress)
-    val length by rememberUpdatedState(durationMs)
+    val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
 
     BoxWithConstraints(
         modifier
@@ -127,16 +118,7 @@ internal fun VinylLandscapePlayer(
             }
         }
 
-        // Batang lurus dari kanan; ujungnya bergeser dari dalam ke luar mengikuti lagu.
-        Canvas(Modifier.fillMaxSize()) {
-            val unit = u.toPx()
-            val y = cy.toPx()
-            val tip = cx.toPx() + unit * (0.31f + 0.23f * armPosition)
-            drawLine(Color.White, Offset(tip, y), Offset(cx.toPx() + unit * 0.63f, y), unit * 0.019f, StrokeCap.Round)
-            val w = unit * 0.075f
-            val h = unit * 0.045f
-            drawRoundRect(Color.White, Offset(tip - w / 2, y - h / 2), Size(w, h), CornerRadius(h / 2))
-        }
+        Canvas(Modifier.fillMaxSize()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
 
         // Swipe the record sideways for previous / next, or down to close.
         Box(
@@ -157,25 +139,6 @@ internal fun VinylLandscapePlayer(
                         onDragStart = { total = 0f },
                         onDragEnd = { if (total > 140f) collapse() },
                         onVerticalDrag = { _, dy -> total += dy }
-                    )
-                }
-        )
-
-        // Geser ujung batang ke kanan/kiri untuk seek.
-        Box(
-            Modifier
-                .offset(x = cx + u * 0.27f, y = cy - u * 0.09f)
-                .size(u * 0.38f, u * 0.18f)
-                .pointerInput(u) {
-                    val travel = (u * 0.23f).toPx()
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragged = now },
-                        onDragEnd = { dragged?.let { seek((it * length).toLong()) }; dragged = null },
-                        onDragCancel = { dragged = null },
-                        onHorizontalDrag = { change, dx ->
-                            change.consume()
-                            dragged = ((dragged ?: now) + dx / travel).coerceIn(0f, 1f)
-                        }
                     )
                 }
         )
@@ -290,6 +253,25 @@ internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim
     )
     drawCircle(sheen, r * 0.955f, c, alpha = shine)
     drawCircle(Color.White.copy(alpha = 0.1f * shine), r * 0.582f, c)
+}
+
+private fun DrawScope.drawTonearm(u: Float, top: Float, angle: Float) {
+    val pivot = Offset(u * 0.81f, 0f)
+    rotate(angle, pivot) {
+        val path = Path().apply {
+            moveTo(u * 0.814f, -u * 0.02f)
+            lineTo(u * 0.868f, top + u * 0.27f)
+            quadraticTo(u * 0.874f, top + u * 0.30f, u * 0.871f, top + u * 0.33f)
+            lineTo(u * 0.851f, top + u * 0.44f)
+        }
+        drawPath(path, Color.White, style = Stroke(u * 0.019f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val head = Offset(u * 0.848f, top + u * 0.47f)
+        val w = u * 0.048f
+        val h = u * 0.092f
+        rotate(12f, head) {
+            drawRoundRect(Color.White, head - Offset(w / 2, h / 2), Size(w, h), CornerRadius(w / 2))
+        }
+    }
 }
 
 private fun DrawScope.drawHeart(filled: Boolean) {
