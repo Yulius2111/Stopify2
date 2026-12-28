@@ -46,6 +46,58 @@ object LyricsFinder {
         }
     }
 
+    /** Salinan per judul, supaya hasil unduhan (id-nya beda) ikut dapat waktunya. */
+    fun saveHomemade(context: Context, track: SpotifyTrack, lyrics: SpotifyColorLyrics) {
+        runCatching { remember(context, track) }
+        runCatching {
+            val name = "home~${track.durationMs / 1000}~${YtMatcher.coreTitle(track.name).take(60)}.json"
+            write(File(fileFor(context, track.id).parentFile, name), lyrics)
+        }
+    }
+
+    /** Lagu yang waktunya digeser sendiri juga masuk daftar "Unsynced manual". */
+    fun markAdjusted(context: Context, track: SpotifyTrack) {
+        runCatching { remember(context, track) }
+    }
+
+    private fun listFile(context: Context) = File(context.filesDir, "manual_tracks.json")
+
+    private fun entries(context: Context): List<JSONObject> = runCatching {
+        val array = JSONArray(listFile(context).readText())
+        (0 until array.length()).map { array.getJSONObject(it) }
+    }.getOrDefault(emptyList())
+
+    private fun remember(context: Context, track: SpotifyTrack) {
+        val entry = JSONObject().put("id", track.id).put("uri", track.uri).put("name", track.name)
+            .put("artist", track.artist).put("album", track.album).put("cover", track.coverUrl.orEmpty())
+            .put("ms", track.durationMs)
+        listFile(context).writeText(JSONArray(listOf(entry) + entries(context).filter { it.optString("id") != track.id }).toString())
+    }
+
+    /** Lagu yang waktunya masih buatan sendiri, terbaru di atas. */
+    fun manualTracks(context: Context): List<SpotifyTrack> = entries(context)
+        .filter {
+            val id = it.optString("id")
+            context.getSharedPreferences("lyrics_offset", 0).getLong(id, 0L) != 0L ||
+                read(fileFor(context, id))?.providerDisplayName == "Buatan sendiri"
+        }
+        .map {
+            SpotifyTrack(
+                it.optString("id"), it.optString("uri"), it.optString("name"), it.optString("artist"),
+                it.optString("album"), it.optString("cover").ifEmpty { null }, it.optLong("ms")
+            )
+        }
+
+    private fun homemade(context: Context, track: SpotifyTrack): SpotifyColorLyrics? {
+        val title = " ${YtMatcher.normalize(clean(track.name))} "
+        val file = fileFor(context, track.id).parentFile?.listFiles()?.firstOrNull {
+            val part = it.name.removeSuffix(".json").split("~")
+            part.size == 3 && part[0] == "home" && title.contains(" ${part[2]} ") &&
+                abs((part[1].toLongOrNull() ?: 0L) - track.durationMs / 1000) <= 8
+        } ?: return null
+        return read(file)
+    }
+
     private fun fileFor(context: Context, trackId: String) =
         File(File(context.filesDir, "lyrics").apply { mkdirs() }, trackId.replace('/', '_') + ".json")
 
@@ -55,6 +107,9 @@ object LyricsFinder {
         withContext(Dispatchers.IO) {
             val saved = fileFor(context, track.id)
             val cached = read(saved)
+            if (LocalMusic.isLocal(track.uri) && !manual(saved).exists()) {
+                homemade(context, track)?.let { return@withContext it }
+            }
             // Pilihan manual dan lirik yang sudah bergerak langsung dipakai.
             if (cached != null && (cached.syncType != "UNSYNCED" || manual(saved).exists())) return@withContext cached
             val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
