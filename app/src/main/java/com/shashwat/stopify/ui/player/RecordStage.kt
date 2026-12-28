@@ -124,21 +124,23 @@ internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boole
             if (!swapping) arm.animateTo(fraction, tween(200))
         }
 
-        // Bagian kanan diam total; hanya potongan kiri (dari siku ke ujung) yang berayun.
+        // Satu tangkai utuh, berporos tepat di tepi kanan layar: pangkalnya diam, ujungnya berayun.
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 4f).coerceIn(0f, 1f) }) {
-            val elbow = Offset(w * 0.715f, bigCenter.y + w * 0.44f)
-            val base = Offset(w * 1.02f, elbow.y - w * 0.065f)
-            drawLine(Color.White, elbow, base, strokeWidth = w * 0.016f, cap = StrokeCap.Round)
-            val head = Offset(w * 0.525f, elbow.y)
-            rotate(28.3f - 56.6f * arm.value, elbow) {
-                drawLine(Color.White, head, elbow, strokeWidth = w * 0.016f, cap = StrokeCap.Round)
+            val pivot = Offset(w, bigCenter.y + w * 0.399f)
+            val head = Offset(w * 0.525f, pivot.y + w * 0.041f)
+            rotate(10.8f - 21.8f * arm.value, pivot) {
+                val path = Path().apply {
+                    moveTo(head.x, head.y)
+                    lineTo(w * 0.715f, pivot.y + w * 0.061f)
+                    lineTo(w * 1.02f, pivot.y - w * 0.004f)
+                }
+                drawPath(path, Color.White, style = Stroke(w * 0.016f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 val hw = w * 0.082f
                 val hh = w * 0.044f
                 rotate(8f, head) {
                     drawRoundRect(Color.White, head - Offset(hw / 2, hh / 2), Size(hw, hh), CornerRadius(hh / 2))
                 }
             }
-            drawCircle(Color.White, w * 0.018f, elbow)
         }
     }
 }
