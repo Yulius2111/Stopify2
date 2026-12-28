@@ -10,6 +10,14 @@
 
 ## Catatan update (kumulatif)
 
+### 78
+- Tombol "Lainnya" di peta artis berwarna emas.
+- Lagu dengan artis tidak dikenal tidak lagi meminjam cover lagu lain.
+
+### 77
+- Semua lagu lokal (pemutar, mini player, notifikasi, Local, Recently played, Most played) memakai judul, artis, dan cover dari database.
+- Lagu tanpa cover meminjam cover artisnya. File kembar (SHA sama) ikut mendapat data yang sama setelah refresh.
+
 ### 68
 - Tab Local: tahan lagu untuk "Putar selanjutnya" atau "Masukkan ke antrean akhir".
 

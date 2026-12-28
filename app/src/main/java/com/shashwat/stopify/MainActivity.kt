@@ -293,6 +293,10 @@ fun SimpMusicApp(
     var userProfile by remember { mutableStateOf<SpotifyUserProfile?>(null) }
     var canvasEnabled by remember { mutableStateOf(false) } // video feature removed
 
+    // Judul, artis, dan cover lagu lokal selalu diambil dari database.
+    val dbContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    fun dress(track: SpotifyTrack) = com.shashwat.stopify.data.SongDb.dress(dbContext, track)
+
     // History: local plays are recorded instantly and persisted; Spotify's recents are merged underneath.
     fun recordLocalPlay(track: SpotifyTrack) {
         val merged = SpotifyHistoryManager.withPlay(playbackHistory.toList(), track)
@@ -482,7 +486,8 @@ fun SimpMusicApp(
     var playAttempt by remember { mutableIntStateOf(0) }
     var ytOffer by remember { mutableStateOf<SpotifyTrack?>(null) }
 
-    fun playTrackInternal(track: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true) {
+    fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true) {
+        val track = dress(source)
         if (userChosen) {
             // A song the user picked: the earlier autoplay picks are dropped and a fresh set is made for it.
             playbackQueue.removeAll { it.uri in autoAdded }
@@ -716,7 +721,7 @@ fun SimpMusicApp(
                     ?: client.resolveTrackAudioStream(n.uri).getOrNull()
                 if (url != null && player.playbackState.value.currentTrack?.id == cur.id) {
                     val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
-                    player.prepareNext(n, url, token, client.customClientToken)
+                    player.prepareNext(dress(n), url, token, client.customClientToken)
                 }
             }
         }
@@ -1046,7 +1051,10 @@ fun SimpMusicApp(
             )
         }
     }
-    val uiTrack: SpotifyTrack? = remoteTrack ?: playbackState.currentTrack ?: playbackHistory.firstOrNull()
+    val dbRevision = com.shashwat.stopify.data.SongDb.revision
+    val localNow = remember(playbackState.currentTrack, dbRevision) { playbackState.currentTrack?.let { dress(it) } }
+    val uiTrack: SpotifyTrack? = remoteTrack ?: localNow
+        ?: remember(playbackHistory.firstOrNull(), dbRevision) { playbackHistory.firstOrNull()?.let { dress(it) } }
     val uiPlayback: PlaybackState = if (remoteNow != null && remoteTrack != null) {
         PlaybackState(
             currentTrack = remoteTrack,
@@ -1054,7 +1062,7 @@ fun SimpMusicApp(
             currentPositionMs = remoteNow.livePositionMs(remoteTick),
             durationMs = remoteNow.durationMs
         )
-    } else playbackState
+    } else playbackState.copy(currentTrack = localNow)
     val remoteId = cluster.activeDeviceId
 
     fun remote(block: suspend (String) -> Unit) {
@@ -1372,8 +1380,8 @@ fun SimpMusicApp(
                 tracks = if (recentsIsMost) {
                     val revision = com.shashwat.stopify.data.MostPlayed.revision
                     val appContext = androidx.compose.ui.platform.LocalContext.current
-                    remember(revision) { com.shashwat.stopify.data.MostPlayed.top(appContext) }
-                } else playbackHistory.toList(),
+                    remember(revision, dbRevision) { com.shashwat.stopify.data.MostPlayed.top(appContext).map { dress(it) } }
+                } else playbackHistory.toList().map { dress(it) },
                 mostPlayed = recentsIsMost,
                 playbackState = playbackState,
                 onBack = { viewingRecents = false },

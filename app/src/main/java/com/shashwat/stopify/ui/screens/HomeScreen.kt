@@ -83,7 +83,7 @@ fun DeviceMusicList(
     }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     var localSongs by remember { mutableStateOf(LocalMusic.cached) }
-    LaunchedEffect(allowed, rescan, LocalMusic.revision, LibraryScan.running) {
+    LaunchedEffect(allowed, rescan, LocalMusic.revision, LibraryScan.running, com.shashwat.stopify.data.SongDb.revision) {
         if (!allowed) askPermission.launch(LocalMusic.permission) else localSongs = LocalMusic.load(context)
     }
 

@@ -100,16 +100,8 @@ object LocalMusic {
         allFolders = places.values.groupingBy { it }.eachCount()
         val hidden = excluded(context)
         // Judul, artis, dan cover diambil dari database bila lagunya sudah tercatat.
-        val known = SongDb.songs(context).associate { (sha, e) -> e.optString("uri") to (sha to e) }
-        cached = found.filter { places[it.uri] !in hidden }.map { track ->
-            val (sha, e) = known[track.uri] ?: return@map track
-            val cover = SongDb.cover(context, sha)
-            track.copy(
-                name = e.optString("title", track.name),
-                artist = e.optString("artist", track.artist),
-                coverUrl = if (cover.exists()) Uri.fromFile(cover).toString() else track.coverUrl
-            )
-        }.sortedBy { it.name.lowercase() }
+        cached = found.filter { places[it.uri] !in hidden }.map { SongDb.dress(context, it) }
+            .sortedBy { it.name.lowercase() }
         cached
     }
 }

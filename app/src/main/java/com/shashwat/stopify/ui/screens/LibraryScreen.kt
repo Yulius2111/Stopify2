@@ -249,8 +249,10 @@ fun SimpLibraryScreen(
         }
     }
 
-    val recentTracks = remember(spotifyRecents, playbackHistory, searchQuery) {
+    val dbRevision = com.shashwat.stopify.data.SongDb.revision
+    val recentTracks = remember(spotifyRecents, playbackHistory, searchQuery, dbRevision) {
         val merged = (playbackHistory + spotifyRecents).distinctBy { it.uri }
+            .map { com.shashwat.stopify.data.SongDb.dress(context, it) }
         if (searchQuery.isBlank()) merged else merged.filter {
             it.name.contains(searchQuery, true) || it.artist.contains(searchQuery, true)
         }

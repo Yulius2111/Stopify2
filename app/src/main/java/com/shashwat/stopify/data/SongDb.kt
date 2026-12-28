@@ -7,10 +7,14 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -28,7 +32,55 @@ object SongDb {
     fun read(context: Context): JSONObject =
         runCatching { JSONObject(file(context).readText()) }.getOrElse { JSONObject() }
 
-    private fun write(context: Context, db: JSONObject) = file(context).writeText(db.toString(2))
+    /** Naik tiap database ditulis, supaya pemutar dan daftar lagu memakai data terbaru. */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    private fun write(context: Context, db: JSONObject) {
+        file(context).writeText(db.toString(2))
+        revision++
+    }
+
+    private class Info(val artist: String, val title: String, val cover: String?)
+
+    @Volatile
+    private var index: Pair<String, Map<String, Info>>? = null
+
+    /** uri lagu -> data database. Disusun ulang hanya kalau file database berubah. */
+    private fun index(context: Context): Map<String, Info> {
+        val stamp = "${file(context).lastModified()}|${file(context).length()}"
+        index?.let { if (it.first == stamp) return it.second }
+        val db = read(context)
+        val songs = db.keys().asSequence().map { it to db.getJSONObject(it) }.toList()
+        fun artistKey(e: JSONObject) = e.optString("artist").lowercase()
+        fun own(sha: String) = cover(context, sha).takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
+        val byArtist = mutableMapOf<String, String>()
+        songs.forEach { (sha, e) ->
+            if (artistKey(e) !in setOf("tanpa artis", "unknown", "artis tidak dikenal", "<unknown>", "")) own(sha)?.let { byArtist.putIfAbsent(artistKey(e), it) }
+        }
+        val map = mutableMapOf<String, Info>()
+        songs.forEach { (sha, e) ->
+            // Tanpa cover sendiri (dan tanpa gambar di filenya): pinjam cover artisnya, seperti di peta.
+            val art = own(sha) ?: if (e.optBoolean("art")) null else byArtist[artistKey(e)]
+            val info = Info(e.optString("artist"), e.optString("title"), art)
+            map[e.optString("uri")] = info
+            // Salinan file yang isinya sama (SHA sama) ikut mendapat data yang sama.
+            e.optJSONArray("uris")?.let { all -> for (i in 0 until all.length()) map[all.getString(i)] = info }
+        }
+        index = stamp to map
+        return map
+    }
+
+    /** Melengkapi judul, artis, dan cover sebuah lagu lokal dari database, dari mana pun asalnya. */
+    fun dress(context: Context, track: SpotifyTrack): SpotifyTrack {
+        if (!LocalMusic.isLocal(track.uri)) return track
+        val info = index(context)[track.uri] ?: return track
+        return track.copy(
+            name = info.title.ifBlank { track.name },
+            artist = info.artist.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: track.artist,
+            coverUrl = info.cover ?: track.coverUrl
+        )
+    }
 
     fun songs(context: Context): List<Pair<String, JSONObject>> {
         val db = read(context)
@@ -177,6 +229,7 @@ object SongDb {
         val present = mutableSetOf<String>()
         db.keys().forEach { db.getJSONObject(it).put("here", false) }
         var added = 0
+        val copies = mutableMapOf<String, MutableList<String>>()
         for (f in found) {
             var key = known["${f.uri}|${f.size}|${f.modified}"]
             // File di folder dikecualikan hanya dibaca kalau mungkin sama dengan lagu yang sudah tersimpan.
@@ -184,6 +237,7 @@ object SongDb {
             if (key == null) key = runCatching { sha(context, f.uri) }.getOrNull() ?: continue
             present.add(key)
             if (f.excluded) continue
+            copies.getOrPut(key) { mutableListOf() }.add(f.uri.toString())
             val old = db.optJSONObject(key)
             val entry = old ?: JSONObject().also { e ->
                 added++
@@ -206,7 +260,7 @@ object SongDb {
                 e.put("title", hit?.get(1) ?: title?.takeIf { it.isNotBlank() } ?: base)
                 e.put("file", f.name).put("art", art).put("parsed", hit != null)
             }
-            entry.put("uri", f.uri.toString()).put("size", f.size).put("modified", f.modified).put("here", true)
+            entry.put("uri", f.uri.toString()).put("size", f.size).put("modified", f.modified).put("here", true).put("uris", JSONArray(copies.getValue(key)))
             db.put(key, entry)
             if (entry.optBoolean("art")) cacheCover(context, key, f.uri)
         }

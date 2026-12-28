@@ -196,8 +196,8 @@ function draw(t){
     ring(m);
     g.font='600 12px system-ui';
     hits.forEach(({s,x,y,w})=>{const pad=s.next?0:28,txt=cut(s.t,16);
-      g.fillStyle=s===now?`hsl(${m.h} 80% 70%)`:'#242b36';g.beginPath();g.roundRect(x-w/2,y-15,w,30,15);g.fill();
-      g.fillStyle=s===now?'#101318':'#fff';g.fillText(txt,x+pad/2,y);if(!s.next){g.fillStyle=`hsl(${m.h} 65% 48%)`;circle(x-w/2+15,y,13);g.fill();cover(artOf(m,s),x-w/2+15,y,13,0)}
+      g.fillStyle=s.next?'#e8b923':s===now?`hsl(${m.h} 80% 70%)`:'#242b36';g.beginPath();g.roundRect(x-w/2,y-15,w,30,15);g.fill();
+      g.fillStyle=s.next||s===now?'#101318':'#fff';g.fillText(txt,x+pad/2,y);if(!s.next){g.fillStyle=`hsl(${m.h} 65% 48%)`;circle(x-w/2+15,y,13);g.fill();cover(artOf(m,s),x-w/2+15,y,13,0)}
     });
     g.globalAlpha=1;
   }
