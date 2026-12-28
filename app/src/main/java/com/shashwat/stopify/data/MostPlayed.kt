@@ -63,6 +63,20 @@ object MostPlayed {
         revision++
     }
 
+    private const val MAP_KEY = "map_scores"
+
+    /** Tombol refresh: bekukan poin sekarang untuk susunan peta artis. */
+    fun freezeForMap(context: Context) {
+        val all = read(context)
+        val frozen = JSONObject()
+        all.keys().forEach { frozen.put(it, all.getJSONObject(it).optInt("points")) }
+        prefs(context).edit().putString(MAP_KEY, frozen.toString()).apply()
+    }
+
+    /** uri lagu -> poin yang dipakai peta, tidak berubah sampai refresh berikutnya. */
+    fun mapScores(context: Context): JSONObject =
+        runCatching { JSONObject(prefs(context).getString(MAP_KEY, "{}").orEmpty()) }.getOrDefault(JSONObject())
+
     /** 100 lagu teratas, poin terbanyak dulu (seri: yang terakhir diputar di atas). */
     fun top(context: Context): List<SpotifyTrack> {
         val all = read(context)

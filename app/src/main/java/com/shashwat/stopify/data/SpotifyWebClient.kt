@@ -1899,6 +1899,7 @@ class SpotifyWebClient {
         )
 
         if (prefs != null) {
+            PlaylistStore.hide(prefs, playlistId.substringAfterLast(":"))
             try {
                 val localJson = prefs.getString("local_user_playlists_json", "[]") ?: "[]"
                 val array = JSONArray(localJson)
@@ -2128,6 +2129,7 @@ class SpotifyWebClient {
                 }
                 conn.responseCode
                 conn.disconnect()
+                removeFromLibrary("spotify:playlist:$cleanId", token)
             } catch (e: Exception) {
                 Log.w(TAG, "Error unfollowing/deleting online playlist", e)
             }
@@ -2151,6 +2153,30 @@ class SpotifyWebClient {
         Result.success(true)
     }
 
+
+    private fun removeFromLibrary(uri: String, token: String) {
+        val conn = (URL("https://api-partner.spotify.com/pathfinder/v2/query").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("authorization", "Bearer $token")
+            setRequestProperty("client-token", customClientToken ?: CLIENT_TOKEN)
+            setRequestProperty("content-type", "application/json;charset=UTF-8")
+            setRequestProperty("app-platform", APP_PLATFORM)
+            setRequestProperty("spotify-app-version", SPOTIFY_APP_VERSION)
+            setRequestProperty("origin", "https://open.spotify.com")
+            setRequestProperty("user-agent", USER_AGENT)
+        }
+        val query = JSONObject().put("version", 1).put("sha256Hash", REMOVE_FROM_LIBRARY_HASH)
+        val body = JSONObject()
+            .put("variables", JSONObject().put("libraryItemUris", JSONArray().put(uri)))
+            .put("operationName", "removeFromLibrary")
+            .put("extensions", JSONObject().put("persistedQuery", query))
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        conn.responseCode
+        conn.disconnect()
+    }
 
     val favoriteTrackIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf<String>())
 

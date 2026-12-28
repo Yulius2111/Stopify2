@@ -107,7 +107,6 @@ fun DeviceMusicList(
 
     // Tinggi status bar + tab melayang: baris folder menempel tepat di bawahnya.
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + LibraryTabsHeight
-    val topPx = with(LocalDensity.current) { topInset.roundToPx() }
     val folderScroll = rememberScrollState()
     val folderRow: @Composable () -> Unit = {
         Row(
@@ -120,26 +119,23 @@ fun DeviceMusicList(
                     selected = path == selected,
                     onClick = {
                         folder = path
-                        if (listState.firstVisibleItemIndex >= 2) scope.launch { listState.scrollToItem(2, -topPx) }
+                        scope.launch { listState.scrollToItem(0) }
                     }
                 )
             }
         }
     }
-    val pinned by remember(listState, topPx) {
-        derivedStateOf {
-            val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tabs" }
-            if (row != null) row.offset <= topPx else listState.firstVisibleItemIndex > 2
-        }
-    }
-
     Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = PrismTokens.Space.gutter)) {
+            header()
+            if (query.isBlank() && allowed && localSongs.isNotEmpty()) folderRow()
+        }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, bottom = 200.dp)
         ) {
-            item(key = "header") { header() }
             item(key = "info") {
                 Column(Modifier.padding(top = 16.dp)) {
                     if (!allowed) {
@@ -153,16 +149,13 @@ fun DeviceMusicList(
                 }
             }
             if (allowed && localSongs.isNotEmpty()) {
-                if (query.isBlank()) item(key = "tabs") { folderRow() }
                 itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
                     SongRow(track = t, onClick = { onPlayLocal(shown, i) })
                 }
             }
         }
-        if (pinned && query.isBlank() && allowed && localSongs.isNotEmpty()) {
-            Box(Modifier.padding(top = topInset, start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter)) { folderRow() }
         }
-        DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = topInset + 8.dp, bottom = 180.dp))
+        DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = topInset + 60.dp, bottom = 180.dp))
     }
 }
 

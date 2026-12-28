@@ -1,0 +1,61 @@
+package com.shashwat.stopify.data
+
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Playlist simpanan, yang dihapus, dan urutannya. Di "stopify_prefs" agar ikut backup. */
+object PlaylistStore {
+    private const val SAVED = "saved_playlists_json"
+    private const val HIDDEN = "hidden_playlists"
+    private const val ORDER = "playlist_order"
+
+    fun saved(prefs: SharedPreferences): List<SpotifyPlaylistSummary> = runCatching {
+        val a = JSONArray(prefs.getString(SAVED, "[]"))
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            SpotifyPlaylistSummary(o.getString("id"), o.getString("uri"), o.getString("name"), o.optString("owner"),
+                o.optString("cover").ifEmpty { null }, o.optInt("count"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun write(prefs: SharedPreferences, list: List<SpotifyPlaylistSummary>) {
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("id", it.id).put("uri", it.uri).put("name", it.name).put("owner", it.ownerName)
+                .put("cover", it.coverUrl ?: "").put("count", it.trackCount))
+        }
+        prefs.edit().putString(SAVED, a.toString()).apply()
+    }
+
+    private fun hidden(prefs: SharedPreferences) = prefs.getStringSet(HIDDEN, emptySet()).orEmpty()
+
+    fun save(prefs: SharedPreferences, playlist: SpotifyPlaylistSummary) {
+        prefs.edit().putStringSet(HIDDEN, hidden(prefs) - playlist.id).apply()
+        write(prefs, listOf(playlist) + saved(prefs).filter { it.id != playlist.id })
+    }
+
+    fun remove(prefs: SharedPreferences, id: String) = write(prefs, saved(prefs).filter { it.id != id })
+
+    fun hide(prefs: SharedPreferences, id: String) {
+        prefs.edit().putStringSet(HIDDEN, hidden(prefs) + id).apply()
+        remove(prefs, id)
+    }
+
+    fun merge(prefs: SharedPreferences, online: List<SpotifyPlaylistSummary>): List<SpotifyPlaylistSummary> {
+        val gone = hidden(prefs)
+        return (online + saved(prefs)).distinctBy { it.id }.filter { it.id !in gone }
+    }
+
+    fun order(prefs: SharedPreferences): List<String> = runCatching {
+        val a = JSONArray(prefs.getString(ORDER, "[]"))
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    fun saveOrder(prefs: SharedPreferences, ids: List<String>) =
+        prefs.edit().putString(ORDER, JSONArray(ids).toString()).apply()
+
+    /** Playlist baru (belum punya urutan) tampil paling atas. */
+    fun sort(list: List<SpotifyPlaylistSummary>, order: List<String>) =
+        if (order.isEmpty()) list else list.sortedBy { order.indexOf(it.id) }
+}

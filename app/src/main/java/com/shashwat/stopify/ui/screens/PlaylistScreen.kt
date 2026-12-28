@@ -1,5 +1,8 @@
 package com.shashwat.stopify.ui.screens
 
+import androidx.compose.material.icons.rounded.Check
+import com.shashwat.stopify.data.SpotifyPlaylistSummary
+import com.shashwat.stopify.data.PlaylistStore
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,6 +79,10 @@ fun SimpPlaylistScreen(
     var coverTint by remember(playlistUri) { mutableStateOf<Color?>(null) }
 
     val isCustomPlaylist = remember(playlistUri) { playlistUri.contains("local_") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val store = remember { context.getSharedPreferences("stopify_prefs", android.content.Context.MODE_PRIVATE) }
+    val savedId = playlistUri.substringAfterLast(":")
+    var isSaved by remember(playlistUri) { mutableStateOf(PlaylistStore.saved(store).any { it.id == savedId }) }
 
     fun reloadDetails() {
         coroutineScope.launch {
@@ -335,12 +342,21 @@ fun SimpPlaylistScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                    .clickable { showAddSongsDialog = true },
+                                    .clickable {
+                                        if (isCustomPlaylist) showAddSongsDialog = true
+                                        else {
+                                            if (isSaved) PlaylistStore.remove(store, savedId)
+                                            else PlaylistStore.save(store, SpotifyPlaylistSummary(savedId, "spotify:playlist:$savedId",
+                                                playlist.name, playlist.ownerName, playlist.coverUrl, playlist.tracks.size))
+                                            isSaved = !isSaved
+                                            android.widget.Toast.makeText(context, if (isSaved) "Masuk tab Playlists" else "Dikeluarkan dari simpanan", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Add Songs",
+                                    imageVector = if (isSaved) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = if (isCustomPlaylist) "Add Songs" else "Simpan playlist",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(24.dp)
                                 )
