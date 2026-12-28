@@ -54,6 +54,25 @@ object YtDownload {
     suspend fun findId(track: SpotifyTrack, client: SpotifyWebClient?): String? =
         withContext(Dispatchers.IO) { find(track, client)?.videoId }
 
+    /** Diatur di Pengaturan: menyala = kirim link ke Maglev, mati = unduh audionya di sini. */
+    const val MAGLEV_KEY = "pref_dl_maglev"
+
+    fun choose(context: Context, track: SpotifyTrack) {
+        val maglev = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getBoolean(MAGLEV_KEY, false)
+        if (maglev) start(context, track) else saveHere(context, track)
+    }
+
+    private fun saveHere(context: Context, track: SpotifyTrack) {
+        val app = context.applicationContext
+        val manager = StopifyDownloadManager.getInstance(app)
+        if (manager.isDownloaded(track.id)) {
+            toast(app, "Lagu ini sudah tersimpan")
+            return
+        }
+        toast(app, "Mengunduh '${track.name}'…")
+        manager.enqueue(track, youtube = true)
+    }
+
     fun start(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
         val client = StopifyDownloadManager.getInstance(app).client

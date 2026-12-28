@@ -272,6 +272,20 @@ fun SimpSettingsScreen(
                         prefs.edit().putBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, it).apply()
                     })
                 }
+                var maglev by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, false)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Download YT lewat Maglev", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Mati: audio diunduh di aplikasi ini",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = maglev, onCheckedChange = {
+                        maglev = it
+                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, it).apply()
+                    })
+                }
             }
 
             SettingsSectionHeader("Yulius Backup")

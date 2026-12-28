@@ -173,13 +173,13 @@ fun TrackOptionsMenu(
                 )
             }
 
-            // 5. Download YT: cari di YouTube Music, lalu kirim link ke Maglev
+            // 5. Download YT: unduh di sini atau lewat Maglev, sesuai Pengaturan
             TrackOptionRow(
                 title = "Download YT",
                 icon = Icons.Rounded.Download,
                 onClick = {
                     onDismissRequest()
-                    YtDownload.start(context, track)
+                    YtDownload.choose(context, track)
                 }
             )
 
