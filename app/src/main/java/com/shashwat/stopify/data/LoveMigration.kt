@@ -10,26 +10,26 @@ import org.json.JSONObject
 
 /** Migrasi sekali jalan: judul-judul ini dicari di lagu HP lalu dimasukkan ke Liked Songs. */
 object LoveMigration {
-    private const val DONE = "migrasi_love_v1"
+    private const val DONE = "migrasi_love_v2"
 
     // Judul yang berakhir "..." memang terpotong, jadi dicocokkan dari awalnya.
     private val wanted = listOf(
-        "Somewhere-Only-...",
-        "Backstreet-B...",
+        "YTDown_YouTube_Somewhere-Only-...",
+        "YTDown.com_YouTube_Backstreet-B...",
         "Khalid - Young Dumb & Broke (Lyrics)...",
         "Lady Gaga - Always Remember Us Thi...",
         "NothingsGonnaChangeMyLoveForYo...",
-        "LUNGITING-A...",
+        "YTDown.com_YouTube_LUNGITING-A...",
         "LEONA ZHEN - DALAN GRONJAL | Fe...",
         "Aku Ikhlas",
         "Kau Segalanya Bagiku",
         "Northsle feat. Agiff - Tresno Liyane",
-        "Jalaraning-Tresna...",
+        "YTDown_YouTube_Jalaraning-Tresna...",
         "꽃",
-        "Rebellion-Rose-Ak...",
+        "YTDown_YouTube_Rebellion-Rose-Ak...",
         "Tresno liyane",
         "Angin Dalu",
-        "Take-Me-Ho...",
+        "YTDown.com_YouTube_Take-Me-Ho...",
         "Bukan Aku Tak Cinta",
         "Yowes Modaro",
         "Saktenane",
@@ -47,7 +47,7 @@ object LoveMigration {
         "Imagine Dragons - Thu..."
     )
 
-    /** Huruf dan angka saja, tanpa awalan YTDown. */
+    /** Huruf dan angka saja. Awalan YTDown diabaikan di kedua sisi, jadi file asli maupun yang sudah dirapikan cocok. */
     private fun plain(text: String) = text.lowercase()
         .replace(Regex("^ytdown(\\.com)?[_ -]+youtube[_ -]+"), "")
         .filter { it.isLetterOrDigit() }

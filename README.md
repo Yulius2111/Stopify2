@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 88
+- Daftar migrasi Liked Songs memakai judul YTDown persis aslinya; migrasi dijalankan ulang sekali.
+
 ### 87
 - Migrasi sekali jalan: daftar lagu dari screenshot yang ada di HP masuk ke Liked Songs.
 
