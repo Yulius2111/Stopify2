@@ -54,6 +54,15 @@ object VideoPick {
 
     fun save(context: Context, track: SpotifyTrack, videoId: String) {
         prefs(context).edit().putString(key(track), videoId).apply()
+        setLast(context, track, videoId)
+    }
+
+    /** Video terakhir yang dipakai untuk lagu ini (diputar atau dipilih), dipakai juga untuk unduhan. */
+    fun lastUsed(context: Context, track: SpotifyTrack): String? =
+        prefs(context).getString("last:" + key(track), null) ?: saved(context, track)
+
+    fun setLast(context: Context, track: SpotifyTrack, videoId: String) {
+        prefs(context).edit().putString("last:" + key(track), videoId).apply()
     }
 
     /** Sampai 9 video klip / audio resmi, yang paling cocok di depan. */

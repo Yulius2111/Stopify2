@@ -201,7 +201,7 @@ object SongDb {
                 } finally {
                     tags.release()
                 }
-                val hit = seed[norm(base)]
+                val hit = seed[norm(base)] ?: YtFiles.namesFor(context, f.name)
                 e.put("artist", hit?.get(0) ?: artist?.takeIf { it.isNotBlank() } ?: "Tanpa artis")
                 e.put("title", hit?.get(1) ?: title?.takeIf { it.isNotBlank() } ?: base)
                 e.put("file", f.name).put("art", art).put("parsed", hit != null)

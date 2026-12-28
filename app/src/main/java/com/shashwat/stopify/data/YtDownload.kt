@@ -65,7 +65,7 @@ object YtDownload {
     private fun saveHere(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
         val manager = StopifyDownloadManager.getInstance(app)
-        if (manager.isDownloaded(track.id)) {
+        if (manager.isDownloaded(track.id) || YtFiles.uriFor(app, track.id) != null) {
             toast(app, "Lagu ini sudah tersimpan")
             return
         }
@@ -75,6 +75,10 @@ object YtDownload {
 
     fun start(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
+        VideoPick.lastUsed(app, track)?.let {
+            share(app, "https://music.youtube.com/watch?v=$it")
+            return
+        }
         val client = StopifyDownloadManager.getInstance(app).client
         toast(app, "Mencari '${track.name}' di YouTube Music…")
         scope.launch {

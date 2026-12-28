@@ -111,7 +111,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
                 if (res.isSuccess) {
                     dropJob(track.id)
                     _downloadStatusMessage.value = "Downloaded '${track.name}'"
-                    if (fromYouTube) toast("'${track.name}' tersimpan")
+                    if (fromYouTube) toast("'${track.name}' tersimpan di ${YtFiles.folderName(appContext)}")
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "Unknown error"
                     setJob(track) { it.copy(state = DownloadState.FAILED, error = err) }
@@ -247,6 +247,8 @@ class StopifyDownloadManager private constructor(private val appContext: Context
         updateProgress(track.id, 0.05f)
         onProgress?.invoke(0.05f)
 
+        if (youtube) return@withContext downloadFromYouTube(track, client, onProgress)
+
         val trackDir = File(downloadsDir, track.id).apply { if (!exists()) mkdirs() }
         val tempAudioFile = File(trackDir, "audio.mp4.tmp")
         val finalAudioFile = File(trackDir, "audio.mp4")
@@ -254,72 +256,65 @@ class StopifyDownloadManager private constructor(private val appContext: Context
 
         try {
             Log.d(TAG, "Starting download for track '${track.name}' (${track.id})")
-            if (youtube) {
-                fetchFromYouTube(track, client, tempAudioFile) { part ->
-                    updateProgress(track.id, 0.15f + part * 0.80f)
-                    onProgress?.invoke(0.15f + part * 0.80f)
-                }
-            } else {
-                val streamRes = client.resolveTrackAudioStream(track.uri)
-                if (streamRes.isFailure) {
-                    val err = streamRes.exceptionOrNull() ?: Exception("Failed to resolve audio stream")
-                    Log.e(TAG, "Failed stream resolve for ${track.id}", err)
-                    cleanup(track.id, tempAudioFile)
-                    return@withContext Result.failure(err)
-                }
+            val streamRes = client.resolveTrackAudioStream(track.uri)
+            if (streamRes.isFailure) {
+                val err = streamRes.exceptionOrNull() ?: Exception("Failed to resolve audio stream")
+                Log.e(TAG, "Failed stream resolve for ${track.id}", err)
+                cleanup(track.id, tempAudioFile)
+                return@withContext Result.failure(err)
+            }
 
-                val cdnUrl = streamRes.getOrThrow()
-                updateProgress(track.id, 0.15f)
-                onProgress?.invoke(0.15f)
+            val cdnUrl = streamRes.getOrThrow()
+            updateProgress(track.id, 0.15f)
+            onProgress?.invoke(0.15f)
 
-                val req = Request.Builder()
-                    .url(cdnUrl)
-                    .header("User-Agent", SpotifyWebClient.USER_AGENT)
-                    .header("Origin", "https://open.spotify.com")
-                    .header("Referer", "https://open.spotify.com/")
-                    .header("Accept", "*/*")
-                    .header("Accept-Encoding", "identity")
-                    .build()
+            val req = Request.Builder()
+                .url(cdnUrl)
+                .header("User-Agent", SpotifyWebClient.USER_AGENT)
+                .header("Origin", "https://open.spotify.com")
+                .header("Referer", "https://open.spotify.com/")
+                .header("Accept", "*/*")
+                .header("Accept-Encoding", "identity")
+                .build()
 
-                val response = okHttpClient.newCall(req).execute()
-                Log.d(TAG, "CDN HTTP response for '${track.name}': ${response.code}")
-                if (!response.isSuccessful) {
-                    val code = response.code
-                    response.close()
-                    cleanup(track.id, tempAudioFile)
-                    Log.e(TAG, "CDN error HTTP $code downloading ${track.name}")
-                    return@withContext Result.failure(Exception("HTTP $code from Spotify CDN"))
-                }
+            val response = okHttpClient.newCall(req).execute()
+            Log.d(TAG, "CDN HTTP response for '${track.name}': ${response.code}")
+            if (!response.isSuccessful) {
+                val code = response.code
+                response.close()
+                cleanup(track.id, tempAudioFile)
+                Log.e(TAG, "CDN error HTTP $code downloading ${track.name}")
+                return@withContext Result.failure(Exception("HTTP $code from Spotify CDN"))
+            }
 
-                val body = response.body ?: run {
-                    cleanup(track.id, tempAudioFile)
-                    return@withContext Result.failure(Exception("Empty body downloading track"))
-                }
+            val body = response.body ?: run {
+                cleanup(track.id, tempAudioFile)
+                return@withContext Result.failure(Exception("Empty body downloading track"))
+            }
 
-                val totalBytes = body.contentLength()
-                var downloadedBytes = 0L
+            val totalBytes = body.contentLength()
+            var downloadedBytes = 0L
 
-                body.byteStream().use { input ->
-                    FileOutputStream(tempAudioFile).use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
-                            output.write(buffer, 0, read)
-                            downloadedBytes += read
-                            if (totalBytes > 0) {
-                                val prog = 0.15f + ((downloadedBytes.toFloat() / totalBytes) * 0.80f)
-                                updateProgress(track.id, prog)
-                                onProgress?.invoke(prog)
-                            }
+            body.byteStream().use { input ->
+                FileOutputStream(tempAudioFile).use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                        downloadedBytes += read
+                        if (totalBytes > 0) {
+                            val prog = 0.15f + ((downloadedBytes.toFloat() / totalBytes) * 0.80f)
+                            updateProgress(track.id, prog)
+                            onProgress?.invoke(prog)
                         }
-                        output.flush()
                     }
+                    output.flush()
                 }
+            }
 
-                if (totalBytes > 0 && downloadedBytes != totalBytes) {
-                    cleanup(track.id, tempAudioFile)
-                    return@withContext Result.failure(Exception("Connection dropped at ${downloadedBytes * 100 / totalBytes}%"))
-                }
+            if (totalBytes > 0 && downloadedBytes != totalBytes) {
+                cleanup(track.id, tempAudioFile)
+                return@withContext Result.failure(Exception("Connection dropped at ${downloadedBytes * 100 / totalBytes}%"))
             }
 
             if (tempAudioFile.length() == 0L) {
@@ -381,9 +376,9 @@ class StopifyDownloadManager private constructor(private val appContext: Context
     }
 
     /** Audio saja. Diambil per potongan karena YouTube melambatkan unduhan sekali tarik. */
-    private suspend fun fetchFromYouTube(track: SpotifyTrack, client: SpotifyWebClient, out: File, onPart: (Float) -> Unit) {
-        // Kalau lagu ini sudah punya default YouTube, itu yang diunduh.
-        val saved = YtDefault.get(appContext, track.id)?.id
+    private suspend fun fetchFromYouTube(track: SpotifyTrack, client: SpotifyWebClient, out: File, onPart: (Float) -> Unit): YtAudio.Found {
+        // Sudah pernah diputar atau dipilih videonya: pakai link itu, tidak perlu cari lagi.
+        val saved = VideoPick.lastUsed(appContext, track) ?: YtDefault.get(appContext, track.id)?.id
         val found = saved?.let { YtAudio.find(track, client, it) }
             ?: YtAudio.find(track, client)
             ?: throw Exception("Audio tidak ketemu di YouTube")
@@ -411,7 +406,33 @@ class StopifyDownloadManager private constructor(private val appContext: Context
                 if (total > 0) onPart((done.toFloat() / total).coerceIn(0f, 1f))
             }
         }
+        return found
     }
+
+    private suspend fun downloadFromYouTube(
+        track: SpotifyTrack, client: SpotifyWebClient, onProgress: ((Float) -> Unit)?
+    ): Result<Unit> {
+        val temp = File(appContext.cacheDir, "yt_${track.id}.tmp")
+        return try {
+            val found = fetchFromYouTube(track, client, temp) { part ->
+                updateProgress(track.id, 0.05f + part * 0.9f)
+                onProgress?.invoke(0.05f + part * 0.9f)
+            }
+            YtFiles.publish(appContext, track, temp, found.suffix, found.mime)
+            updateProgress(track.id, 1.0f)
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error downloading ${track.name} from YouTube", e)
+            Result.failure(e)
+        } finally {
+            temp.delete()
+            activeDownloads.remove(track.id)
+            _downloadProgress.value = _downloadProgress.value - track.id
+        }
+    }
+
 
     private fun toast(text: String) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {

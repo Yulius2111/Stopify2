@@ -286,6 +286,27 @@ fun SimpSettingsScreen(
                         prefs.edit().putBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, it).apply()
                     })
                 }
+                val folderContext = androidx.compose.ui.platform.LocalContext.current
+                var folder by remember { mutableStateOf(com.shashwat.stopify.data.YtFiles.folderName(folderContext)) }
+                val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+                ) { tree ->
+                    if (tree != null) {
+                        com.shashwat.stopify.data.YtFiles.setFolder(folderContext, tree)
+                        folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Folder unduhan", style = MaterialTheme.typography.titleMedium)
+                        Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { pickFolder.launch(null) }) { Text("Ubah") }
+                    if (folder != "Download/Stopify") TextButton(onClick = {
+                        com.shashwat.stopify.data.YtFiles.setFolder(folderContext, null)
+                        folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
+                    }) { Text("Bawaan") }
+                }
             }
 
             SettingsSectionHeader("Yulius Backup")

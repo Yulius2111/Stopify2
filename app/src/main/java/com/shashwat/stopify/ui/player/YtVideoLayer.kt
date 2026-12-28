@@ -237,6 +237,7 @@ internal fun YtVideoLayer(
         player.pause()
         player.setVolume(1f)
         handed = true
+        VideoPick.setLast(context, track, id) // video yang benar-benar diputar
         prefs.edit().putFloat("lead", (lead + drift * 0.6f).coerceIn(0f, 6f)).apply()
         val ms = SystemClock.elapsedRealtime() - started
         val count = prefs.getInt("count", 0) + 1

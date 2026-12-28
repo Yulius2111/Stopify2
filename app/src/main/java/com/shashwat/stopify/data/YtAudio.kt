@@ -43,7 +43,7 @@ object YtAudio {
         })
     }
 
-    data class Found(val url: String, val video: YtDefault.Saved)
+    data class Found(val url: String, val video: YtDefault.Saved, val suffix: String, val mime: String)
 
     /**
      * Alamat audio untuk lagu ini, atau null kalau tidak ketemu / YouTube menolak.
@@ -63,8 +63,12 @@ object YtAudio {
                         .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
                         // m4a didahulukan karena paling aman di semua HP, lalu bitrate tertinggi
                         .maxByOrNull { (if (it.format?.suffix == "m4a") 1_000_000 else 0) + it.averageBitrate }
-                        ?.content
-                        ?.let { Found(it, YtDefault.Saved(id, info.name.orEmpty(), info.uploaderName.orEmpty())) }
+                        ?.let { stream ->
+                            Found(
+                                stream.content, YtDefault.Saved(id, info.name.orEmpty(), info.uploaderName.orEmpty()),
+                                stream.format?.suffix ?: "m4a", stream.format?.mimeType ?: "audio/mp4"
+                            )
+                        }
                 }
                 if (found != null) return found
             } catch (e: kotlinx.coroutines.CancellationException) {

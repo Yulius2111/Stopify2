@@ -442,6 +442,12 @@ fun SimpMusicApp(
             player.playTrack(track, android.net.Uri.fromFile(localAudio).toString(), token, client.customClientToken)
             return true
         }
+        com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id)?.let { file ->
+            val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
+            statusLog = "Playing offline '${track.name}'"
+            player.playTrack(track, file.toString(), token, client.customClientToken)
+            return true
+        }
         // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.
         com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.let { saved ->
             val found = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
@@ -542,6 +548,7 @@ fun SimpMusicApp(
             val found = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                 // Default lama dicoba dulu; kalau sudah mati, cari lagi.
                 val saved = com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.id
+                    ?: com.shashwat.stopify.data.VideoPick.lastUsed(appContext, track)
                 if (videoId != null) com.shashwat.stopify.data.YtAudio.find(track, client, videoId)
                 else saved?.let { com.shashwat.stopify.data.YtAudio.find(track, client, it) }
                     ?: com.shashwat.stopify.data.YtAudio.find(track, client)
@@ -558,7 +565,10 @@ fun SimpMusicApp(
             val state = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
                 player.playbackState.first { it.currentTrack?.id == track.id && (it.error != null || (!it.isBuffering && it.durationMs > 0)) }
             }
-            if (state != null && state.error == null) com.shashwat.stopify.data.YtDefault.save(appContext, track.id, found.video)
+            if (state != null && state.error == null) {
+                com.shashwat.stopify.data.YtDefault.save(appContext, track.id, found.video)
+                com.shashwat.stopify.data.VideoPick.setLast(appContext, track, found.video.id)
+            }
         }
     }
 
@@ -580,7 +590,8 @@ fun SimpMusicApp(
                     track.uri.startsWith("spotify:episode:") || client.connectCluster.value.playingElsewhere
                 ) return@collectLatest
                 if (com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext)
-                        .getDownloadedAudioFile(track.id) != null
+                        .getDownloadedAudioFile(track.id) != null ||
+                    com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) != null
                 ) return@collectLatest
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
                 if (prefs?.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false) == true) ytOffer = track
@@ -699,7 +710,8 @@ fun SimpMusicApp(
                 val local = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(n.id)
                 val url = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
                 else if (local != null) android.net.Uri.fromFile(local).toString()
-                else com.shashwat.stopify.data.YtDefault.get(appContext, n.id)
+                else com.shashwat.stopify.data.YtFiles.uriFor(appContext, n.id)?.toString()
+                    ?: com.shashwat.stopify.data.YtDefault.get(appContext, n.id)
                     ?.let { com.shashwat.stopify.data.YtAudio.find(n, client, it.id)?.url }
                     ?: client.resolveTrackAudioStream(n.uri).getOrNull()
                 if (url != null && player.playbackState.value.currentTrack?.id == cur.id) {
