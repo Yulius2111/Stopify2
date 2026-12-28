@@ -302,9 +302,36 @@ internal object LibraryScan {
                 "${SongDb.songs(app).size} lagu, ${SongDb.pending(app).size} belum dirapikan."
             }
             Toast.makeText(app, summary, Toast.LENGTH_SHORT).show()
-            running = false
+            try {
+                if (added != null) fillCovers(app)
+            } finally {
+                running = false
+            }
             if (added != null) nextAi(app)
         }
+    }
+
+    /** Hanya kalau semua lagu sudah dinamai: cari cover untuk yang belum punya. */
+    private suspend fun fillCovers(app: Context) {
+        val targets = withContext(Dispatchers.IO) {
+            if (SongDb.pending(app).isEmpty()) SongDb.withoutCover(app) else emptyList()
+        }
+        if (targets.isEmpty()) return
+        Toast.makeText(app, "Mulai mencari cover ${targets.size} lagu…", Toast.LENGTH_SHORT).show()
+        val count = withContext(Dispatchers.IO) {
+            runCatching {
+                SongDb.fillCovers(app, targets) { artists ->
+                    withContext(Dispatchers.Main) {
+                        Peta.show(app)
+                        Toast.makeText(app, "Cover artis: $artists masuk. Lanjut per lagu…", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.getOrNull()
+        }
+        Peta.show(app)
+        val text = if (count == null) "Pencarian cover gagal."
+        else "Cover selesai: $count masuk, ${targets.size - count} tidak didapat."
+        Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     }
 }
 

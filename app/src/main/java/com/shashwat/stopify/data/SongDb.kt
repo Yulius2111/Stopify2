@@ -7,8 +7,14 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 
 /** Database pusat peta artis: kunci SHA-256 isi file; berisi artis, judul, dan nama asli. */
@@ -71,6 +77,78 @@ object SongDb {
             target.outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             image.recycle()
         }
+    }
+
+    /** Lagu yang belum punya gambar cover. */
+    fun withoutCover(context: Context) = songs(context).filter { !cover(context, it.first).exists() }
+
+    /**
+     * Cover dari internet, disimpan di database aplikasi saja; file musik tidak disentuh.
+     * Urutannya: satu pencarian iTunes per artis, lalu Deezer untuk artis yang belum dapat, lalu per lagu.
+     * [onArtists] dipanggil begitu tahap artis selesai. Mengembalikan jumlah cover yang masuk.
+     */
+    suspend fun fillCovers(context: Context, targets: List<Pair<String, JSONObject>>, onArtists: suspend (Int) -> Unit): Int {
+        fun name(e: JSONObject) = e.optString("artist").lowercase()
+        // Artis yang belum punya gambar sama sekali, diwakili satu lagunya.
+        val covered = songs(context).filter { cover(context, it.first).exists() }.map { name(it.second) }.toSet()
+        var waiting = targets.filter { name(it.second) !in covered && name(it.second) != "tanpa artis" }
+            .distinctBy { name(it.second) }
+        val done = mutableSetOf<String>()
+
+        // 1. iTunes satu per satu; begitu ditolak, sisanya langsung ke Deezer tanpa menunggu.
+        for (song in waiting) {
+            if (!AlbumCover.itunesReady) break
+            done += store(context, listOf(song), AlbumCover::itunes)
+        }
+        // 2. Artis sisanya lewat Deezer.
+        waiting = waiting.filter { it.first !in done }
+        done += store(context, waiting, AlbumCover::deezer)
+        onArtists(done.size)
+        // 3. Lagu-lagu selebihnya.
+        done += store(context, targets.filter { it.first !in done }, AlbumCover::deezer)
+        return done.size
+    }
+
+    /** Empat sekaligus; disimpan per kelompok supaya tidak hilang kalau aplikasi ditutup. */
+    private suspend fun store(
+        context: Context,
+        songs: List<Pair<String, JSONObject>>,
+        find: suspend (String, String) -> String?
+    ): List<String> {
+        val stored = mutableListOf<String>()
+        for (group in songs.chunked(4)) {
+            val done = coroutineScope {
+                group.map { (sha, e) ->
+                    async(Dispatchers.IO) {
+                        val url = find(e.optString("artist"), e.optString("title"))
+                        if (url != null && download(url, cover(context, sha))) sha to url else null
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            if (done.isEmpty()) continue
+            val db = read(context)
+            done.forEach { (sha, url) -> db.optJSONObject(sha)?.put("art", true)?.put("coverUrl", url) }
+            write(context, db)
+            stored += done.map { it.first }
+        }
+        return stored
+    }
+
+    private fun download(url: String, target: File): Boolean {
+        val temp = File(target.path + ".tmp")
+        return runCatching {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            try {
+                check(connection.responseCode in 200..299)
+                target.parentFile!!.mkdirs()
+                connection.inputStream.use { input -> temp.outputStream().use { input.copyTo(it) } }
+                temp.length() > 0 && temp.renameTo(target)
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false).also { if (!it) temp.delete() }
     }
 
     private fun sha(context: Context, uri: Uri): String {
