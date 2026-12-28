@@ -28,6 +28,7 @@
     </queries>
 
     <application
+        android:name=".StopifyApp"
         android:allowBackup="true"
         android:requestLegacyExternalStorage="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

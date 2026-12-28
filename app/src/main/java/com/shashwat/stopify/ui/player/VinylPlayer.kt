@@ -45,7 +45,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyLyricLine
 
-private val Backdrop = Color(0xFF29273F)
 private val Vinyl = Color(0xFF454067)
 private val Rim = Color(0xFF69668A)
 private val Idle = Color.White.copy(alpha = 0.18f)
@@ -54,6 +53,8 @@ private val Idle = Color.White.copy(alpha = 0.18f)
 @Composable
 internal fun VinylLandscapePlayer(
     coverUrl: String?,
+    discText: DiscText,
+    look: PlayerLook,
     lines: List<SpotifyLyricLine>,
     lyricsLoading: Boolean,
     positionMs: Long,
@@ -83,10 +84,16 @@ internal fun VinylLandscapePlayer(
     val ripple = rememberRippleMotion(isPlaying)
     val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
 
+    // Warna sama dengan tampilan tegak: diambil dari cover lagu.
+    val bg by androidx.compose.animation.animateColorAsState(look.background, tween(500), label = "landscapeBg")
+    val accent by androidx.compose.animation.animateColorAsState(look.accent, tween(500), label = "landscapeAccent")
+    val vinyl = androidx.compose.ui.graphics.lerp(bg, accent, 0.22f)
+    val rim = androidx.compose.ui.graphics.lerp(bg, accent, 0.46f)
+
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .background(Backdrop)
+            .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
         // Every size follows one unit so the proportions hold on any landscape screen.
@@ -99,12 +106,17 @@ internal fun VinylLandscapePlayer(
         Canvas(Modifier.fillMaxSize()) {
             val r = (u * 0.572f).toPx()
             val time = ripple.time.floatValue
-            drawRecord(Offset(cx.toPx(), cy.toPx()) + discWobble(time, r), r, sway = discSway(time))
+            drawRecord(Offset(cx.toPx(), cy.toPx()) + discWobble(time, r), r, vinyl, rim, sway = discSway(time))
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            val r = (u * 0.572f).toPx()
+            drawDiscText(Offset(cx.toPx(), cy.toPx()) + discWobble(ripple.time.floatValue, r), r, spin.value, discText)
         }
 
         Canvas(Modifier.fillMaxSize()) {
             drawCoverRipple(
-                Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, Color(0xFFB3ABDC),
+                Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, androidx.compose.ui.graphics.lerp(accent, Color.White, 0.25f),
                 spin.value, ripple
             )
         }
@@ -115,7 +127,7 @@ internal fun VinylLandscapePlayer(
                 .size(label)
                 .graphicsLayer { rotationZ = spin.value }
                 .clip(CircleShape)
-                .background(Backdrop)
+                .background(bg)
         ) {
             if (!coverUrl.isNullOrEmpty()) {
                 AsyncImage(coverUrl, "Album cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

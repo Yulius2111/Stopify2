@@ -888,6 +888,7 @@ fun SpotifyWebView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             WebView(ctx).apply {
+                com.shashwat.stopify.data.WifiGate.guard(this)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.userAgentString = SpotifyWebClient.USER_AGENT

@@ -187,6 +187,7 @@ private object Peta {
     @SuppressLint("SetJavaScriptEnabled")
     fun view(context: Context): WebView = web ?: WebView(context).also { view ->
         web = view
+        com.shashwat.stopify.data.WifiGate.guard(view)
         mode = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 1)
         // Tanpa ini WebView memakai tinggi "wrap content" dan kanvas peta jadi setinggi nol.
         view.layoutParams = ViewGroup.LayoutParams(
@@ -410,6 +411,7 @@ private fun AiDialog(prompt: String, attachment: Uri, onClose: () -> Unit) {
                 }
                 AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
                     WebView(c).apply {
+                com.shashwat.stopify.data.WifiGate.guard(this)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         webViewClient = WebViewClient()

@@ -390,13 +390,6 @@ fun SimpMusicApp(
         }
     }
 
-    // Tombol love di notifikasi memakai aksi favorit yang sama dengan di aplikasi.
-    SideEffect {
-        com.shashwat.stopify.player.PlaybackService.onToggleLove = {
-            player.playbackState.value.currentTrack?.let { onToggleFavoriteLambda(it) }
-        }
-    }
-
     // Lyrics background color and Spotify Canvas URL for player synchronization
     var currentTrackLyricsColor by remember { mutableStateOf<Color?>(null) }
     var currentCanvasUrl by remember { mutableStateOf<String?>(null) }
@@ -483,6 +476,11 @@ fun SimpMusicApp(
             statusLog = "Playing offline '${track.name}'"
             player.playTrack(track, file.toString(), token, client.customClientToken)
             return true
+        }
+        if (!com.shashwat.stopify.data.WifiGate.allowed) {
+            statusLog = "Tidak ada Wi-Fi (mode hanya Wi-Fi aktif)"
+            android.widget.Toast.makeText(appContext, statusLog, android.widget.Toast.LENGTH_SHORT).show()
+            return false
         }
         // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.
         com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.let { saved ->

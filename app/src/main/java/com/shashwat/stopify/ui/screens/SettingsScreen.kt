@@ -476,6 +476,31 @@ fun SimpSettingsScreen(
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
+                Hairline(Modifier.padding(horizontal = 16.dp))
+                var wifiOnly by remember { mutableStateOf(com.shashwat.stopify.data.WifiGate.isEnabled(context)) }
+                ListItem(
+                    headlineContent = { Text("Only connect on Wi-Fi", style = MaterialTheme.typography.bodyLarge) },
+                    supportingContent = {
+                        Text(
+                            "Jangan gunakan paket data. Lagu lokal dan unduhan tetap bisa diputar.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingContent = {
+                        Icon(Icons.Rounded.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    trailingContent = {
+                        PrismSwitch(
+                            checked = wifiOnly,
+                            onCheckedChange = {
+                                wifiOnly = it
+                                com.shashwat.stopify.data.WifiGate.setEnabled(it)
+                            }
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
             }
 
             // ── 4. APPEARANCE & DISPLAY ─────────────────────────────

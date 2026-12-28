@@ -71,6 +71,20 @@ object SongDb {
         return map
     }
 
+    /** Benar kalau file dengan uri ini tercatat di database (kunci SHA-256 isinya). */
+    fun has(context: Context, uri: String) = index(context).containsKey(uri)
+
+    /** Judul dan artis menurut database: cocok lewat file-nya, atau kalau tidak, lewat nama judul + artis. */
+    fun find(context: Context, track: SpotifyTrack): Pair<String, String>? {
+        val all = index(context)
+        all[track.uri]?.let { return it.title to it.artist }
+        fun key(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val title = key(track.name)
+        val artist = key(track.artist)
+        if (title.isEmpty() || artist.isEmpty()) return null
+        return all.values.firstOrNull { key(it.title) == title && key(it.artist) == artist }?.let { it.title to it.artist }
+    }
+
     /** Melengkapi judul, artis, dan cover sebuah lagu lokal dari database, dari mana pun asalnya. */
     fun dress(context: Context, track: SpotifyTrack): SpotifyTrack {
         if (!LocalMusic.isLocal(track.uri)) return track

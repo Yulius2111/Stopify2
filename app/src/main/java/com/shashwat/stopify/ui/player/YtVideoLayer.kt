@@ -97,6 +97,7 @@ internal fun YtVideoLayer(
 
     val web = remember {
         WebView(context).apply {
+                com.shashwat.stopify.data.WifiGate.guard(this)
             // Tanpa ukuran eksplisit, tinggi halaman bisa terbaca 0 dan videonya tidak tampak.
             layoutParams = android.view.ViewGroup.LayoutParams(-1, -1)
             webChromeClient = android.webkit.WebChromeClient()

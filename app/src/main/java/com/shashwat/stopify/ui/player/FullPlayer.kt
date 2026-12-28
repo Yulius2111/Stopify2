@@ -180,9 +180,24 @@ fun SimpFullPlayer(
     // a pale tint for secondary text, the cover collapsing into a header when a panel opens.
     val palette = rememberArtworkColors(track.coverUrl)
     val tint = remember(palette) { playerTintOf(palette) }
+    val look = remember(palette) { playerLookOf(palette) }
     val fg = Color.White
     val fgMuted = tint.copy(alpha = 0.55f)
     val isFav = isFavorite?.invoke(track) ?: isFavoriteTrack
+
+    // Tulisan di piringan: nama dari database kalau cocok. Ada di database atau sudah diunduh = offline.
+    val dbRevision = com.shashwat.stopify.data.SongDb.revision
+    val discText = remember(track.id, track.name, track.artist, dbRevision) {
+        val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, track)
+        val downloaded = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(lyricsContext.applicationContext)
+            .getDownloadedAudioFile(track.id)?.exists() == true ||
+            com.shashwat.stopify.data.YtFiles.uriFor(lyricsContext, track.id) != null
+        DiscText(
+            saved?.first?.takeIf { it.isNotBlank() } ?: track.name,
+            saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: track.artist,
+            saved != null || downloaded
+        )
+    }
 
     // Before the orientation branch so the video survives rotation.
     if (videoMode) YtVideoLayer(track, playbackQueue.firstOrNull(), onNext, onPrevious) { videoMode = false }
@@ -193,6 +208,8 @@ fun SimpFullPlayer(
     ) {
         VinylLandscapePlayer(
             coverUrl = track.coverUrl,
+            discText = discText,
+            look = look,
             lines = colorLyrics?.lines.orEmpty(),
             lyricsLoading = isLyricsLoading,
             positionMs = positionMs,
@@ -213,7 +230,6 @@ fun SimpFullPlayer(
     val sheet = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
     val scope = rememberCoroutineScope()
     val sheetShown by remember { derivedStateOf { sheet.value > 0f } }
-    val look = remember(palette) { playerLookOf(palette) }
     val bg by animateColorAsState(look.background, tween(500), label = "playerBg")
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
@@ -224,7 +240,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction, discText) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }

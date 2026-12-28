@@ -81,6 +81,7 @@ object SpotifyTokenManager {
             _isRefreshingState.value = showLoadingModal
 
             val webView = headlessWebView ?: WebView(appContext).also {
+                com.shashwat.stopify.data.WifiGate.guard(it)
                 it.settings.javaScriptEnabled = true
                 it.settings.domStorageEnabled = true
                 it.settings.userAgentString = SpotifyWebClient.USER_AGENT

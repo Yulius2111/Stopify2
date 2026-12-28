@@ -46,7 +46,7 @@ internal val MiniDisc = 92.dp
  * (antrian terbuka). Nilainya hanya dibaca saat menggambar, jadi transisinya tidak menyusun ulang layar.
  */
 @Composable
-internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, progress: () -> Float) {
+internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, discText: DiscText, progress: () -> Float) {
     val spin = remember { Animatable(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -87,6 +87,12 @@ internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boole
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) }) {
             val p = progress()
             if (p < 0.625f) drawCoverRipple(center(p), label(p) / 2, lerp(look.accent, Color.White, 0.25f), spin.value, ripple)
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            val p = progress()
+            val wobble = discWobble(ripple.time.floatValue, radius(p)) * (1f - p)
+            drawDiscText(center(p) + wobble, radius(p), spin.value, discText, (1f - p * 1.6f).coerceIn(0f, 1f))
         }
 
         // Satu gambar yang sama digeser dan diperkecil, sambil tetap berputar.
