@@ -1920,6 +1920,7 @@ class SpotifyWebClient {
     }
 
     suspend fun addTrackToPlaylist(playlistId: String, track: SpotifyTrack, prefs: android.content.SharedPreferences? = null): Result<Boolean> = withContext(Dispatchers.IO) {
+        prefs?.let { PlaylistRemoval.unhide(it, playlistId, track.uri) }
         val token = getAccessToken().getOrElse { customAccessToken ?: cachedAccessToken ?: FALLBACK_BEARER_TOKEN }
         val clientToken = customClientToken ?: CLIENT_TOKEN
 
@@ -4017,7 +4018,10 @@ class SpotifyWebClient {
         }
     }
 
-    suspend fun fetchPlaylistDetails(playlistUri: String, prefs: android.content.SharedPreferences? = null): Result<SpotifyPlaylistDetails> = withContext(Dispatchers.IO) {
+    suspend fun fetchPlaylistDetails(playlistUri: String, prefs: android.content.SharedPreferences? = null): Result<SpotifyPlaylistDetails> =
+        loadPlaylistDetails(playlistUri, prefs).map { PlaylistRemoval.filter(prefs, playlistUri, it) }
+
+    private suspend fun loadPlaylistDetails(playlistUri: String, prefs: android.content.SharedPreferences?): Result<SpotifyPlaylistDetails> = withContext(Dispatchers.IO) {
         if (playlistUri.contains("library:tracks") || playlistUri.contains("collection/tracks")) {
             val tracks = fetchLikedSongs(prefs).getOrDefault(emptyList())
             return@withContext Result.success(

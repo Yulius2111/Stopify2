@@ -82,7 +82,17 @@ object VideoPick {
         found.distinctBy { it.id }.sortedByDescending { it.score + near(it) }.take(9)
     }
 
-    private fun request(query: String, name: String, artist: String): List<Clip> {
+    /** Hasil untuk pilihan suara: tidak harus video resmi, urut dari durasi yang paling dekat. */
+    suspend fun searchAudio(track: SpotifyTrack): List<Clip> = withContext(Dispatchers.IO) {
+        val name = clean(track.name)
+        val artist = artistOf(track)
+        val length = (track.durationMs / 1000).toInt()
+        request("$artist $name".trim(), name, artist, strict = false)
+            .distinctBy { it.id }
+            .sortedBy { if (length <= 0) 0 else kotlin.math.abs(it.seconds - length) / 10 }
+    }
+
+    private fun request(query: String, name: String, artist: String, strict: Boolean = true): List<Clip> {
         val client = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20240101.00.00")
             .put("hl", "id").put("gl", "ID")
         // params: hanya hasil berjenis video
@@ -96,7 +106,7 @@ object VideoPick {
         return http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("YouTube HTTP ${response.code}")
             val out = mutableListOf<Clip>()
-            walk(JSONObject(response.body?.string().orEmpty())) { video -> clip(video, name, artist)?.let(out::add) }
+            walk(JSONObject(response.body?.string().orEmpty())) { video -> clip(video, name, artist, strict)?.let(out::add) }
             out
         }
     }
@@ -117,7 +127,7 @@ object VideoPick {
         return (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
     }
 
-    private fun clip(video: JSONObject, name: String, artist: String): Clip? {
+    private fun clip(video: JSONObject, name: String, artist: String, strict: Boolean): Clip? {
         val id = video.optString("videoId").ifEmpty { return null }
         val title = text(video, "title")
         val channel = text(video, "ownerText")
@@ -130,13 +140,13 @@ object VideoPick {
 
         val words = original.trim().split(" ")
         val matched = words.count { t.contains(" $it ") }
-        if (matched * 3 < words.size * 2) return null
+        if (strict && matched * 3 < words.size * 2) return null
 
         val verified = video.optJSONArray("ownerBadges")?.toString()?.contains("VERIFIED") == true
         val clipWord = CLIP_WORDS.any { t.contains(" $it ") }
         val official = t.contains(" official ")
         val topic = channel.endsWith(" - Topic") // audio resmi bergambar diam
-        if (!verified && !clipWord && !official && !topic) return null
+        if (strict && !verified && !clipWord && !official && !topic) return null
 
         val who = YtMatcher.normalize(artist)
         var score = matched * 40 / words.size

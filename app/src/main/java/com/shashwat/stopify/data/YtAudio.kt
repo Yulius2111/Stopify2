@@ -43,23 +43,30 @@ object YtAudio {
         })
     }
 
-    /** Alamat audio untuk lagu ini, atau null kalau tidak ketemu / YouTube menolak. */
-    suspend fun url(track: SpotifyTrack, client: SpotifyWebClient?): String? {
-        val ids = buildList {
+    data class Found(val url: String, val video: YtDefault.Saved)
+
+    /**
+     * Alamat audio untuk lagu ini, atau null kalau tidak ketemu / YouTube menolak.
+     * [only] diisi kalau video tertentu yang diminta; kalau kosong, dicari sendiri.
+     */
+    suspend fun find(track: SpotifyTrack, client: SpotifyWebClient?, only: String? = null): Found? {
+        val ids = if (only != null) listOf(only) else buildList {
             runCatching { YtDownload.findId(track, client) }.getOrNull()?.let { add(it) }
             addAll(YtDownload.videoIds(track))
         }.distinct().take(3)
         for (id in ids) {
             try {
-                val audio = runInterruptible(Dispatchers.IO) {
+                val found = runInterruptible(Dispatchers.IO) {
                     init
-                    StreamInfo.getInfo("https://www.youtube.com/watch?v=$id").audioStreams
+                    val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$id")
+                    info.audioStreams
                         .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
                         // m4a didahulukan karena paling aman di semua HP, lalu bitrate tertinggi
                         .maxByOrNull { (if (it.format?.suffix == "m4a") 1_000_000 else 0) + it.averageBitrate }
                         ?.content
+                        ?.let { Found(it, YtDefault.Saved(id, info.name.orEmpty(), info.uploaderName.orEmpty())) }
                 }
-                if (audio != null) return audio
+                if (found != null) return found
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

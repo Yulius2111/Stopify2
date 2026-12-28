@@ -442,6 +442,17 @@ fun SimpMusicApp(
             player.playTrack(track, android.net.Uri.fromFile(localAudio).toString(), token, client.customClientToken)
             return true
         }
+        // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.
+        com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.let { saved ->
+            val found = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                com.shashwat.stopify.data.YtAudio.find(track, client, saved.id)
+            }
+            if (found != null) {
+                statusLog = "Memutar '${track.name}' dari YouTube"
+                player.playTrack(track, found.url, "", null)
+                return true
+            }
+        }
         statusLog = "Resolving stream for '${track.name}'..."
         if (forceFreshToken) SpotifyTokenManager.awaitTokenRefresh(appContext, client)
         // First failure usually means an expired session token: renew it silently and retry once.
@@ -521,24 +532,33 @@ fun SimpMusicApp(
         }
     }
 
-    fun playFromYouTube(track: SpotifyTrack, resumeAt: Long) {
+    fun playFromYouTube(track: SpotifyTrack, resumeAt: Long, videoId: String? = null) {
         ytOffer = null
         playJobHolder[0]?.cancel()
         playJobHolder[0] = coroutineScope.launch {
             player.pause()
             player.notifyLoading(track)
             statusLog = "Mencari '${track.name}' di YouTube..."
-            val url = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                com.shashwat.stopify.data.YtAudio.url(track, client)
+            val found = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                // Default lama dicoba dulu; kalau sudah mati, cari lagi.
+                val saved = com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.id
+                if (videoId != null) com.shashwat.stopify.data.YtAudio.find(track, client, videoId)
+                else saved?.let { com.shashwat.stopify.data.YtAudio.find(track, client, it) }
+                    ?: com.shashwat.stopify.data.YtAudio.find(track, client)
             }
             if (player.playbackState.value.currentTrack?.id != track.id) return@launch
-            if (url == null) {
+            if (found == null) {
                 player.notifyFailed(track, "Audio YouTube tidak didapat. Tap play untuk coba lagi.")
                 return@launch
             }
             statusLog = "Memutar '${track.name}' dari YouTube"
-            player.playTrack(track, url, "", null)
+            player.playTrack(track, found.url, "", null)
             if (resumeAt > 0) player.seekTo(resumeAt)
+            // Baru dijadikan default kalau suaranya benar-benar bisa dimuat.
+            val state = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                player.playbackState.first { it.currentTrack?.id == track.id && (it.error != null || (!it.isBuffering && it.durationMs > 0)) }
+            }
+            if (state != null && state.error == null) com.shashwat.stopify.data.YtDefault.save(appContext, track.id, found.video)
         }
     }
 
@@ -679,7 +699,9 @@ fun SimpMusicApp(
                 val local = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(n.id)
                 val url = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
                 else if (local != null) android.net.Uri.fromFile(local).toString()
-                else client.resolveTrackAudioStream(n.uri).getOrNull()
+                else com.shashwat.stopify.data.YtDefault.get(appContext, n.id)
+                    ?.let { com.shashwat.stopify.data.YtAudio.find(n, client, it.id)?.url }
+                    ?: client.resolveTrackAudioStream(n.uri).getOrNull()
                 if (url != null && player.playbackState.value.currentTrack?.id == cur.id) {
                     val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
                     player.prepareNext(n, url, token, client.customClientToken)
@@ -1516,6 +1538,12 @@ fun SimpMusicApp(
                     onPrevious = { if (remoteNow != null) remote { client.connectControl.skipPrev(it) } else playPreviousTrack() },
                     onSeekTo = { if (remoteNow != null) remote { id -> client.connectControl.seekTo(id, it) } else player.seekTo(it) },
                     onCollapse = { showFullPlayer = false },
+                    onPlayYouTube = { t, videoId ->
+                        player.updateProgress()
+                        val at = player.playbackState.value.currentPositionMs
+                        playFromYouTube(t, at.takeIf { it < t.durationMs - 5_000L } ?: 0L, videoId)
+                    },
+                    onPlayOriginal = { t -> playTrackInternal(t, addToHistory = false, addToPrevious = false, userChosen = false) },
                     playbackQueue = playbackQueue,
                     onClearQueue = { playbackQueue.clear() },
                     onPlayTrackFromQueue = { index ->

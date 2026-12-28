@@ -136,6 +136,8 @@ fun SimpFullPlayer(
     deviceName: String? = null,
     onOpenDevices: () -> Unit = {},
     audioSessionId: () -> Int = { 0 },
+    onPlayYouTube: (SpotifyTrack, String) -> Unit = { _, _ -> },
+    onPlayOriginal: (SpotifyTrack) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -158,6 +160,9 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
+    var showYouTube by remember(track.id) { mutableStateOf(false) }
+    val ytVersion = com.shashwat.stopify.data.YtDefault.version
+    val ytDefault = remember(track.id, ytVersion) { com.shashwat.stopify.data.YtDefault.get(lyricsContext, track.id) }
     fun setOffset(value: Long) {
         lyricsOffset = value
         offsets.edit().putLong(track.id, value).apply()
@@ -361,21 +366,25 @@ fun SimpFullPlayer(
             }
 
             // ---- Transport ----
-            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol.
-            colorLyrics?.takeIf { it.lines.isNotEmpty() }?.let { found ->
+            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol. Di sebelahnya label YouTube.
+            val found = colorLyrics?.takeIf { it.lines.isNotEmpty() }
+            if (found != null || ytDefault != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (found.providerDisplayName == "Buatan sendiri" || found.syncType == "UNSYNCED") "Unsynced" else "Synced",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)),
-                    color = grey,
-                    modifier = Modifier
-                )
-                if (found.providerDisplayName == "Buatan sendiri") {
-                    Box(Modifier.padding(start = 6.dp).size(8.dp).background(accent, CircleShape))
-                }
+                    if (found != null) {
+                        Text(
+                            if (found.providerDisplayName == "Buatan sendiri" || found.syncType == "UNSYNCED") "Unsynced" else "Synced",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = grey,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                        if (found.providerDisplayName == "Buatan sendiri") {
+                            Box(Modifier.padding(end = 6.dp).size(8.dp).background(accent, CircleShape))
+                        }
+                    }
+                    if (ytDefault != null) YouTubeBadge { showYouTube = true }
                 }
                 Spacer(Modifier.height(5.dp))
-            } ?: Spacer(Modifier.height(12.dp))
+            } else Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -484,6 +493,41 @@ fun SimpFullPlayer(
             onOpenDevices = onOpenDevices,
             onFindLyrics = { showLyricsSearch = true }
         )
+
+        if (showYouTube) {
+            val context = lyricsContext
+            val prefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
+            val source = remember(track.uri) { com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, track.uri) }
+            YtDefaultDialog(
+                track = track,
+                playlistName = source?.second,
+                onPick = { showYouTube = false; onPlayYouTube(track, it) },
+                onOriginal = {
+                    showYouTube = false
+                    com.shashwat.stopify.data.YtDefault.clear(context, track.id)
+                    onPlayOriginal(track)
+                },
+                onDelete = {
+                    showYouTube = false
+                    val (playlistUri, _) = source ?: return@YtDefaultDialog
+                    if (com.shashwat.stopify.data.PlaylistRemoval.isLiked(playlistUri)) {
+                        if (isFav) onToggleFavorite(track)
+                    } else {
+                        // Disembunyikan di app dulu, supaya tetap hilang walau Spotify menolak.
+                        com.shashwat.stopify.data.PlaylistRemoval.hide(prefs, playlistUri, track.uri)
+                        client?.let { c ->
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                val id = if (playlistUri.contains("local_")) playlistUri else playlistUri.substringAfterLast(":")
+                                c.removeTrackFromPlaylist(id, track.uri, prefs)
+                            }
+                        }
+                    }
+                    playbackQueue.indices.reversed().filter { playbackQueue[it].uri == track.uri }.forEach(onRemoveFromQueue)
+                    onNext()
+                },
+                onDismiss = { showYouTube = false }
+            )
+        }
 
         if (showLyricsSearch) {
             LyricsSearchDialog(

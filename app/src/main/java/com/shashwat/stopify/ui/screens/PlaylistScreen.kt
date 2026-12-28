@@ -91,6 +91,13 @@ fun SimpPlaylistScreen(
         }
     }
 
+    fun playFrom(tracks: List<SpotifyTrack>, index: Int, shuffle: Boolean) {
+        com.shashwat.stopify.data.PlaylistRemoval.playingFrom(prefs, playlistUri, playlistDetail?.name.orEmpty(), tracks)
+        onPlayContext(tracks, index, shuffle)
+    }
+    val removalVersion = com.shashwat.stopify.data.PlaylistRemoval.version
+    LaunchedEffect(removalVersion) { if (removalVersion > 0) reloadDetails() }
+
     LaunchedEffect(playlistUri) {
         isLoading = true
         val res = client.fetchPlaylistDetails(playlistUri, prefs)
@@ -301,7 +308,7 @@ fun SimpPlaylistScreen(
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.onSurface)
                                     .clickable {
-                                        if (isThisPlaying) onTogglePlayback() else onPlayContext(playlist.tracks, 0, false)
+                                        if (isThisPlaying) onTogglePlayback() else playFrom(playlist.tracks, 0, false)
                                     },
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
@@ -325,7 +332,7 @@ fun SimpPlaylistScreen(
                                     .height(48.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
-                                    .clickable { onPlayContext(playlist.tracks, 0, true) },
+                                    .clickable { playFrom(playlist.tracks, 0, true) },
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -397,7 +404,7 @@ fun SimpPlaylistScreen(
                             index = index + 1,
                             isPlaying = isCurrent && playbackState.isPlaying,
                             isCurrentTrack = isCurrent,
-                            onClick = { onPlayContext(playlist.tracks, index, false) },
+                            onClick = { playFrom(playlist.tracks, index, false) },
                             onMoreClick = { selectedOptionTrack = track }
                         )
                     }
