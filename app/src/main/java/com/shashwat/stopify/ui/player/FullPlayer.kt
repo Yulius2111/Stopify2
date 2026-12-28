@@ -372,7 +372,7 @@ fun SimpFullPlayer(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (found != null) {
                         Text(
-                            if (found.providerDisplayName == "Buatan sendiri" || found.syncType == "UNSYNCED") "Unsynced" else "Synced",
+                            if (found.syncType == "UNSYNCED" || found.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }) "Unsynced" else "Synced",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                             color = grey,
                             modifier = Modifier.padding(end = 6.dp)
@@ -561,8 +561,18 @@ fun SimpFullPlayer(
                         // 200 ms: kira-kira jeda reaksi jari.
                         // Geseran ±0,1 dilebur ke waktu tiap baris, lalu kembali ke nol.
                         val at = (player.playbackState.value.currentPositionMs - 200).coerceAtLeast(0L)
+                        // Lirik yang sudah lengkap waktunya: baris yang diketuk dan sesudahnya ikut bergeser,
+                        // jadi jarak antarbaris tetap. Yang belum: hanya baris itu yang dicatat.
+                        val complete = old.syncType == "LINE_SYNCED" &&
+                            old.lines.none { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }
+                        val tapped = old.lines[index].startTimeMs
+                        val shift = if (complete && tapped != Long.MAX_VALUE) at - (tapped - lyricsOffset) else null
                         val lines = old.lines.mapIndexed { i, line ->
                             val time = when {
+                                shift != null && line.startTimeMs != Long.MAX_VALUE -> {
+                                    val plain = (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
+                                    if (i >= index) (plain + shift).coerceAtLeast(0L) else minOf(plain, at)
+                                }
                                 i == index -> at
                                 old.syncType == "UNSYNCED" || line.startTimeMs == Long.MAX_VALUE -> Long.MAX_VALUE
                                 else -> (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)

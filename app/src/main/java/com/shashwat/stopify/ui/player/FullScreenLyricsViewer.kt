@@ -124,9 +124,9 @@ fun FullScreenLyricsViewer(
     }
 
     val listState = rememberLazyListState()
-    val canSync = lyrics != null && (lyrics.syncType == "UNSYNCED" || lyrics.providerDisplayName == "Buatan sendiri")
+    val canSync = lyrics != null && lyrics.lines.isNotEmpty()
     // Menyala sendiri selama masih ada baris yang belum punya waktu.
-    var syncMode by remember(track.id) {
+    var syncMode by remember(track.id, canSync) {
         mutableStateOf(canSync && lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
     }
 
@@ -182,7 +182,7 @@ fun FullScreenLyricsViewer(
 
                 if (canSync) {
                     Text(
-                        if (syncMode) "Sync: ON" else "Sync",
+                        if (syncMode) "Sync: ON" else "Sync: OFF",
                         color = titleColor, fontSize = 13.sp,
                         modifier = Modifier.clickable { syncMode = !syncMode }.padding(12.dp)
                     )
@@ -203,6 +203,14 @@ fun FullScreenLyricsViewer(
                         modifier = Modifier.size(28.dp)
                     )
                 }
+            }
+
+            if (syncMode && !isLoading) {
+                Text(
+                    "Ketuk baris saat mulai dinyanyikan",
+                    color = subtitleColor, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
             }
 
             // Body: Loading, Empty, or Enhanced Lyrics List

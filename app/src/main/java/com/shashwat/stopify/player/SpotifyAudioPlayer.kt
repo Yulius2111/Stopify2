@@ -434,7 +434,30 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
     private val OUTPUT_LEVEL = 0.8f
 
+    private var fadeJob: Runnable? = null
+
+    /** Suara dinaikkan halus dari nol, mulai saat lagunya benar-benar berbunyi. */
+    fun fadeIn() {
+        val player = exoPlayer ?: return
+        fadeJob?.let(mainHandler::removeCallbacks)
+        player.volume = 0f
+        var waited = 0
+        var step = 0
+        fadeJob = object : Runnable {
+            override fun run() {
+                if (!player.isPlaying && waited < 160) {
+                    waited++
+                } else {
+                    step++
+                    player.volume = OUTPUT_LEVEL * step / 10f
+                }
+                if (step < 10) mainHandler.postDelayed(this, if (step == 0) 50L else 40L)
+            }
+        }.also(mainHandler::post)
+    }
+
     fun setVolume(volume: Float) {
+        fadeJob?.let(mainHandler::removeCallbacks)
         exoPlayer?.volume = volume.coerceIn(0f, 1f) * OUTPUT_LEVEL
     }
 

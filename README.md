@@ -10,6 +10,10 @@
 
 ## Catatan update (kumulatif)
 
+### 89
+- Perpindahan video ke audio pakai fade pendek.
+- Lirik penuh: tombol Sync selalu ada (otomatis ON untuk unsynced). Ketuk baris untuk menyetel waktunya.
+
 ### 88
 - Daftar migrasi Liked Songs memakai judul YTDown persis aslinya; migrasi dijalankan ulang sekali.
 

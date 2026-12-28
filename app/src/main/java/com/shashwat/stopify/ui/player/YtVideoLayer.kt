@@ -44,6 +44,7 @@ import com.shashwat.stopify.data.VideoPick
 import com.shashwat.stopify.data.YtDownload
 import com.shashwat.stopify.player.SpotifyAudioPlayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val ORIGIN = "https://com.shashwat.stopify"
 private const val PAGE = """<body style="margin:0;background:#000"><style>body{overflow:hidden}iframe{position:fixed;left:50%;top:50%;border:0}</style><div id="v"></div>
@@ -123,18 +124,46 @@ internal fun YtVideoLayer(
     }
     fun js(code: String) = web.evaluateJavascript("if(ready){$code}", null)
 
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     fun close() {
-        if (handed) {
-            player.seekTo((tick.time * 1000).toLong())
-            if (!paused) player.play()
+        if (closing) return
+        if (!handed) { onClose(); return }
+        closing = true
+        handed = false // supaya audio tidak dijeda lagi selama perpindahan
+        player.setVolume(0f)
+        player.seekTo((tick.time * 1000).toLong())
+        if (paused) { player.setVolume(1f); onClose(); return }
+        player.play()
+        scope.launch {
+            // Tunggu audio berbunyi, lalu silang pendek: video mengecil, audio membesar.
+            var waited = 0
+            while (!player.playbackState.value.isPlaying && waited++ < 20) delay(50)
+            for (step in 1..10) {
+                js("p.setVolume(${100 - step * 10})")
+                player.setVolume(step / 10f)
+                delay(40)
+            }
+            onClose()
         }
-        onClose()
+    }
+    /** Pindah lagu dari video: suara video dikecilkan dulu, audio lagu berikutnya masuk halus. */
+    fun leave(action: () -> Unit) {
+        if (!handed) { action(); return }
+        scope.launch {
+            for (step in 1..6) {
+                js("p.setVolume(${100 - step * 100 / 6})")
+                delay(40)
+            }
+            player.fadeIn()
+            action()
+        }
     }
     BackHandler { close() }
     BackHandler(enabled = clips != null) { clips = null }
     val closeNow by rememberUpdatedState<() -> Unit> { close() }
     fun previous() {
-        if (handed && tick.time > 3f) js("p.seekTo(0,true)") else { if (handed) player.seekTo(0L); onPrevious() }
+        if (handed && tick.time > 3f) js("p.seekTo(0,true)") else leave { if (handed) player.seekTo(0L); onPrevious() }
     }
 
     DisposableEffect(Unit) {
@@ -205,8 +234,8 @@ internal fun YtVideoLayer(
         paused = false
         ended = false
         js("p.stopVideo()")
-        player.setVolume(1f)
         player.seekTo(at)
+        player.fadeIn()
         player.play()
         candidate = 0
         ids = listOf(clip.id) + rest
@@ -258,6 +287,7 @@ internal fun YtVideoLayer(
         if (handed && !ended && clips == null && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 0.6f))) {
             ended = true
             js("p.pauseVideo()")
+            player.fadeIn()
             onNext()
         }
     }
@@ -328,7 +358,7 @@ internal fun YtVideoLayer(
                     if (handed) { paused = !paused; js(if (paused) "p.pauseVideo()" else "p.playVideo()") }
                     else player.togglePlayPause()
                 }
-                Control(PlayerIcons.Forward, "Next", onNext)
+                Control(PlayerIcons.Forward, "Next") { leave(onNext) }
             }
         }
         AnimatedVisibility(showControls, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
