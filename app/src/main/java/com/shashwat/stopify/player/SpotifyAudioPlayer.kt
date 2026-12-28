@@ -142,7 +142,11 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             .setUri(effectiveAudioUri)
             .setMediaMetadata(mediaMetadata)
             // Files on the phone are not DRM protected.
-            .setDrmConfiguration(if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) null else drmConfiguration)
+            .setDrmConfiguration(
+                if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
+                    effectiveAudioUri.host?.endsWith("googlevideo.com") == true
+                ) null else drmConfiguration
+            )
             .build()
     }
 
@@ -207,14 +211,16 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent(SpotifyWebClient.USER_AGENT)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Origin" to "https://open.spotify.com",
-                    "Referer" to "https://open.spotify.com/"
-                )
-            )
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, httpDataSourceFactory))
+        // Header Spotify hanya untuk Spotify; server audio YouTube bisa menolaknya.
+        val withHeaders = androidx.media3.datasource.ResolvingDataSource.Factory(httpDataSourceFactory) { spec ->
+            if (spec.uri.host?.endsWith("googlevideo.com") == true) spec
+            else spec.withAdditionalHeaders(
+                mapOf("Origin" to "https://open.spotify.com", "Referer" to "https://open.spotify.com/")
+            )
+        }
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, withHeaders))
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -382,6 +388,14 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                 error = e.localizedMessage ?: "Playback initialization failed"
             )
         }
+    }
+
+    /** Berhenti total, dipakai saat file yang sedang diputar dihapus dan antrean kosong. */
+    fun stopAndClear() {
+        clearPreloadedNext()
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        _playbackState.value = PlaybackState()
     }
 
     fun togglePlayPause() {

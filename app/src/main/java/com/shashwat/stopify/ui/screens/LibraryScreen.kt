@@ -64,13 +64,13 @@ import com.shashwat.stopify.ui.components.CreatePlaylistDialog
 import com.shashwat.stopify.ui.components.SimpTrackItem
 import com.shashwat.stopify.ui.components.TrackOptionsMenu
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.onFocusChanged
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
     DEVICE("Local"),
     ARTISTS("Artists"),
-    PLAYLISTS("Playlists"),
-    MANUAL_SYNC("Sync manual")
+    PLAYLISTS("Playlists")
 }
 
 enum class LibrarySort(val label: String) {
@@ -116,7 +116,7 @@ fun SimpLibraryScreen(
     onOnlineSearch: (String) -> Unit = {},
     onlineResults: @Composable (header: @Composable () -> Unit, query: String, setQuery: (String) -> Unit) -> Unit = { _, _, _ -> }
 ) {
-    var rescan by remember { mutableIntStateOf(0) }
+    val rescan = 0
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
     val coroutineScope = rememberCoroutineScope()
@@ -144,26 +144,12 @@ fun SimpLibraryScreen(
     fun closeSearch() {
         isSearchExpanded = false
         searchQuery = ""
+        focusManager.clearFocus()
         onOnlineSearch("")
     }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
     val accentGreen = MaterialTheme.colorScheme.primary
-
-    // Satu-satunya tombol refresh: scan lagu di HP, perbarui database, dan muat ulang pustaka.
-    val askScan = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { if (it) { LibraryScan.start(context); rescan++ } }
-    var turns by remember { mutableIntStateOf(0) }
-    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(turns, LibraryScan.running) {
-        if (turns == 0 && !LibraryScan.running) return@LaunchedEffect
-        do {
-            spin.snapTo(spin.value % 360f)
-            spin.animateTo(360f, androidx.compose.animation.core.tween(700, easing = androidx.compose.animation.core.LinearEasing))
-        } while (LibraryScan.running)
-        spin.snapTo(0f)
-    }
 
     fun openTab(tab: LibraryFilter) {
         val from = pager.currentPage
@@ -239,60 +225,9 @@ fun SimpLibraryScreen(
     }
 
     val top: @Composable (LibraryFilter) -> Unit = { selectedFilter ->
-        val chips = androidx.compose.foundation.lazy.rememberLazyListState((selectedFilter.ordinal - 1).coerceAtLeast(0))
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                // Di tab Artists hanya deretan tab yang tampil.
-                if (selectedFilter != LibraryFilter.ARTISTS || isSearchExpanded) ScreenHeader(title = "Library", start = 0.dp, end = 0.dp) {
-                    RoundAction(Icons.Rounded.Refresh, "Refresh", iconModifier = Modifier.rotate(spin.value)) {
-                        turns++
-                        refreshData(); onRefresh(); rescan++
-                        val permission = com.shashwat.stopify.data.LocalMusic.permission
-                        if (context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                            LibraryScan.start(context)
-                        } else askScan.launch(permission)
-                    }
-                    RoundAction(
-                        Icons.Rounded.Search,
-                        if (isSearchExpanded) "Close library search" else "Search library"
-                    ) {
-                        if (isSearchExpanded) closeSearch()
-                        else {
-                            isSearchExpanded = true
-                            focusSearch = true
-                        }
-                    }
-                    RoundAction(
-                        if (viewMode == LibraryViewMode.LIST) Icons.Rounded.GridView else Icons.Rounded.FormatListBulleted,
-                        if (viewMode == LibraryViewMode.LIST) "Show as grid" else "Show as list"
-                    ) {
-                        viewMode = if (viewMode == LibraryViewMode.LIST) LibraryViewMode.GRID else LibraryViewMode.LIST
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .border(1.dp, glassEdge(), CircleShape)
-                            .clickable(onClickLabel = "Open settings") { onOpenSettings() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!userProfile?.avatarUrl.isNullOrEmpty()) {
-                            AsyncImage(
-                                model = userProfile!!.avatarUrl,
-                                contentDescription = "Profile",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(Icons.Rounded.Person, contentDescription = "Account", tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                }
-                AnimatedVisibility(
-                    visible = isSearchExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
+                if (selectedFilter != LibraryFilter.ARTISTS || isSearchExpanded) ScreenHeader(title = "Library", start = 0.dp, end = 0.dp)
+                if (selectedFilter == LibraryFilter.ALL || isSearchExpanded) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier
@@ -341,6 +276,12 @@ fun SimpLibraryScreen(
                                     ),
                                     cursorBrush = SolidColor(accentGreen),
                                     modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+                                        .onFocusChanged {
+                                            if (it.isFocused && !isSearchExpanded) {
+                                                isSearchExpanded = true
+                                                focusSearch = true
+                                            }
+                                        }
                                 )
                                 LaunchedEffect(focusSearch) {
                                     if (focusSearch) {
@@ -371,39 +312,47 @@ fun SimpLibraryScreen(
                     )
                     }
                 }
-                if (!isSearchExpanded) LazyRow(
-                    state = chips,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp)
-                ) {
-                    items(LibraryFilter.values()) { filter ->
-                        val isSelected = selectedFilter == filter
-                        PrismChip(
-                            selected = isSelected,
-                            label = if (filter == LibraryFilter.ALL) "" else filter.label,
-                            icon = when {
-                                filter == LibraryFilter.ALL -> Icons.Rounded.Home
-                                isSelected -> Icons.Rounded.Close
-                                else -> null
-                            },
-                            onClick = {
-                                openTab(if (isSelected && filter != LibraryFilter.ALL) LibraryFilter.ALL else filter)
-                            }
-                        )
-                    }
-                }
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
     ) {
+        ScrollableTabRow(
+            selectedTabIndex = pager.currentPage,
+            edgePadding = 0.dp,
+            containerColor = MaterialTheme.colorScheme.background
+        ) {
+            LibraryFilter.values().forEach { filter ->
+                Tab(
+                    selected = selectedFilter == filter,
+                    onClick = {
+                        if (isSearchExpanded) closeSearch()
+                        openTab(filter)
+                    },
+                    text = if (filter == LibraryFilter.ALL) null else ({ Text(filter.label, maxLines = 1) }),
+                    icon = if (filter == LibraryFilter.ALL) ({ Icon(Icons.Rounded.Home, contentDescription = "Home") }) else null
+                )
+            }
+            Tab(selected = false, onClick = onOpenSettings, modifier = Modifier.height(48.dp)) {
+                if (!userProfile?.avatarUrl.isNullOrEmpty()) {
+                    AsyncImage(
+                        model = userProfile!!.avatarUrl,
+                        contentDescription = "Profile",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(28.dp).clip(CircleShape)
+                    )
+                } else {
+                    Icon(Icons.Rounded.Person, contentDescription = "Profile")
+                }
+            }
+        }
         // Tiap tab satu halaman: ikut jari, mengecil sedikit saat digeser.
-        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded, modifier = Modifier.fillMaxSize()) { page ->
+        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
             val selectedFilter = LibraryFilter.values()[page]
-            val manualTracks = remember { com.shashwat.stopify.data.LyricsFinder.manualTracks(context) }
             // Filter and sort playlists & folders
             val filteredPlaylists = remember(playlists, searchQuery, selectedSort, selectedFilter) {
                 val byFilter = when (selectedFilter) {
@@ -453,19 +402,11 @@ fun SimpLibraryScreen(
                 }
             ) {
                 if (isSearchExpanded && searchOnline) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                        onlineResults({ top(selectedFilter) }, searchQuery) { searchQuery = it }
-                    }
+                    onlineResults({ top(selectedFilter) }, searchQuery) { searchQuery = it }
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
-                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                        DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
-                    }
+                    DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
-                    // Peta memenuhi layar; tab dan mini player mengambang di atasnya.
-                    Box(Modifier.fillMaxSize()) {
-                        ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
-                        Box(Modifier.statusBarsPadding().padding(horizontal = PrismTokens.Space.gutter)) { top(selectedFilter) }
-                    }
+                    ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
                 } else LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, top = 0.dp, bottom = 200.dp),
@@ -678,31 +619,6 @@ fun SimpLibraryScreen(
                         }
                     }
 
-                    if (selectedFilter == LibraryFilter.MANUAL_SYNC) {
-                        if (manualTracks.isEmpty()) {
-                            item {
-                                EmptyLibraryState(
-                                    title = "Belum ada",
-                                    subtitle = "Lagu yang liriknya kamu sync atau geser waktunya muncul di sini",
-                                    actionLabel = null,
-                                    onAction = {}
-                                )
-                            }
-                        } else {
-                            items(manualTracks, key = { "ms_" + it.id }) { t ->
-                                val isCurrent = playbackState.currentTrack?.uri == t.uri
-                                SimpTrackItem(
-                                    track = t,
-                                    isPlaying = isCurrent && playbackState.isPlaying,
-                                    isCurrentTrack = isCurrent,
-                                    onClick = { onPlayTrack(t) },
-                                    onMoreClick = { selectedOptionTrack = t },
-                                    showCover = true
-                                )
-                            }
-                        }
-                    }
-
                     // ── PLAYLISTS & FOLDERS SECTION ──────────────────────────
                     if (selectedFilter == LibraryFilter.PLAYLISTS || selectedFilter == LibraryFilter.ARTISTS ||
                         (selectedFilter == LibraryFilter.ALL && searchQuery.isNotBlank())
@@ -782,12 +698,6 @@ fun SimpLibraryScreen(
                 onPlayNext = { onPlayNext(selectedOptionTrack!!) },
                 onAddToQueue = { onAddToQueue(selectedOptionTrack!!) },
                 onAddToPlaylist = { onAddToPlaylist(selectedOptionTrack!!) },
-                onViewAlbum = selectedOptionTrack!!.albumUri?.let { albUri ->
-                    { onViewAlbum(albUri) }
-                },
-                onViewArtist = selectedOptionTrack!!.artistUri?.let { artUri ->
-                    { onViewArtist(artUri, selectedOptionTrack!!.artist) }
-                },
                 onToggleFavorite = { onToggleFavorite(selectedOptionTrack!!) },
                 isFavorite = isFavorite(selectedOptionTrack!!)
             )

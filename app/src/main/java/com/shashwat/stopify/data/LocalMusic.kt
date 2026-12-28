@@ -51,6 +51,15 @@ object LocalMusic {
 
     fun isLocal(uri: String) = uri.startsWith("content://")
 
+    /** Dipasang MainActivity: membersihkan antrean dan pemutar setelah file dihapus. */
+    var onDeleted: ((String) -> Unit)? = null
+
+    fun forget(uri: String) {
+        cached = cached.filter { it.uri != uri }
+        revision++
+        onDeleted?.invoke(uri)
+    }
+
     suspend fun load(context: Context): List<SpotifyTrack> = withContext(Dispatchers.IO) {
         val found = mutableListOf<SpotifyTrack>()
         val places = mutableMapOf<String, String>()

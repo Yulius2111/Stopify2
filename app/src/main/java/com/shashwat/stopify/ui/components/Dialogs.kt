@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.shashwat.stopify.data.LocalMusic
 import com.shashwat.stopify.data.SpotifyPlaylistSummary
 import com.shashwat.stopify.data.SpotifyTrack
 import com.shashwat.stopify.data.SpotifyWebClient
@@ -51,8 +52,6 @@ fun TrackOptionsMenu(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onViewAlbum: (() -> Unit)? = null,
-    onViewArtist: (() -> Unit)? = null,
     onToggleFavorite: (() -> Unit)? = null,
     isFavorite: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
@@ -219,28 +218,9 @@ fun TrackOptionsMenu(
                 )
             }
 
-            // 5. Show Album
-            if (onViewAlbum != null && track.album.isNotBlank()) {
-                TrackOptionRow(
-                    title = "Show Album",
-                    icon = Icons.Rounded.Album,
-                    onClick = {
-                        onDismissRequest()
-                        onViewAlbum()
-                    }
-                )
-            }
-
-            // 6. Show Artist
-            if (onViewArtist != null && track.artist.isNotBlank()) {
-                TrackOptionRow(
-                    title = "Show Artist",
-                    icon = Icons.Rounded.Person,
-                    onClick = {
-                        onDismissRequest()
-                        onViewArtist()
-                    }
-                )
+            // Hapus file dari HP, hanya untuk lagu lokal
+            if (LocalMusic.isLocal(track.uri)) {
+                DeleteFileRow(uri = track.uri, onDeleted = onDismissRequest)
             }
         }
     }

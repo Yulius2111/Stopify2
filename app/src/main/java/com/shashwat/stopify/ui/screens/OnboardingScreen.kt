@@ -72,7 +72,7 @@ fun OnboardingScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "Stopify Logo",
+                        contentDescription = "Stopitfy Logo",
                         tint = MaterialTheme.colorScheme.background,
                         modifier = Modifier.size(40.dp)
                     )
@@ -81,7 +81,7 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = "Welcome to Stopify",
+                    text = "Welcome to Stopitfy",
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Start,

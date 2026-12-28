@@ -172,7 +172,7 @@ class SpotifyConnectService(
                     put("device_info", JSONObject().apply {
                         put("can_play", true)
                         put("volume", 65535)
-                        put("name", "Stopify Player")
+                        put("name", "Stopitfy Player")
                         put("device_id", deviceId)
                         put("device_type", "COMPUTER")
                         put("device_software_version", "1.3.5")

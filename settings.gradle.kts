@@ -19,6 +19,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipeExtractor (audio YouTube)
+        maven("https://jitpack.io") {
+            content { includeGroupByRegex("com\\.github.*") }
+        }
     }
 }
 

@@ -1871,7 +1871,7 @@ class SpotifyWebClient {
                 }
                 val body = JSONObject().apply {
                     put("name", name)
-                    put("description", description.ifEmpty { "Created with Stopify" })
+                    put("description", description.ifEmpty { "Created with Stopitfy" })
                     put("public", isPublic)
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
@@ -2795,7 +2795,7 @@ class SpotifyWebClient {
                     put("device_type", "computer")
                     put("metadata", JSONObject())
                     put("model", "web_player")
-                    put("name", "Stopify Player")
+                    put("name", "Stopitfy Player")
                     put("platform_identifier", "web_player osx 10.15.7;chrome 155.0.0.0;desktop")
                     put("is_group", false)
                     put("is_public", true)

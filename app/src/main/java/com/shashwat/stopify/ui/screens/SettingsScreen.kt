@@ -231,6 +231,52 @@ fun SimpSettingsScreen(
             SettingsSectionHeader("Local")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
                 ExcludedFoldersItem()
+                Hairline(Modifier.padding(horizontal = 16.dp))
+                var shuffleMax by remember { mutableIntStateOf(prefs.getInt(SHUFFLE_MAX, 20)) }
+                fun setMax(value: Int) {
+                    shuffleMax = value.coerceIn(5, 100)
+                    prefs.edit().putInt(SHUFFLE_MAX, shuffleMax).apply()
+                }
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Maksimal lagu acak peta", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { setMax(shuffleMax - 5) }, enabled = shuffleMax > 5) { Text("−") }
+                    Text("$shuffleMax", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { setMax(shuffleMax + 5) }, enabled = shuffleMax < 100) { Text("+") }
+                }
+            }
+
+            SettingsSectionHeader("Cadangan YouTube")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
+                var wait by remember { mutableIntStateOf(prefs.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 20)) }
+                var ask by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false)) }
+                fun setWait(value: Int) {
+                    wait = value.coerceIn(5, 120)
+                    prefs.edit().putInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, wait).apply()
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Batas loading (detik)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { setWait(wait - 5) }, enabled = wait > 5) { Text("−") }
+                    Text("$wait", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { setWait(wait + 5) }, enabled = wait < 120) { Text("+") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tawarkan YouTube dulu", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Mati: langsung putar audio YouTube",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = ask, onCheckedChange = {
+                        ask = it
+                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, it).apply()
+                    })
+                }
+            }
+
+            SettingsSectionHeader("Yulius Backup")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                YuliusBackupItem()
             }
 
             // ── 2. SESSION & TOKEN ──────────────────────────────────
@@ -649,7 +695,7 @@ fun SimpSettingsScreen(
                     headlineContent = { Text("App Version", style = MaterialTheme.typography.bodyMedium) },
                     trailingContent = {
                         Text(
-                            "Stopify 1.2.0 (Build 43)",
+                            "Stopitfy 1.2.0 (Build 43)",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

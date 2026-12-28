@@ -245,8 +245,8 @@ fun SimpFullPlayer(
                     if (wasClosed && sheet.value == 0f && pulled > 100f) collapseNow()
                     else {
                         val velocity = tracker.calculateVelocity().y
-                        // Dari tertutup, tarikan pendek (8% layar) sudah cukup untuk membuka.
-                        settleSheet(velocity, if (wasClosed && sheet.value > 0.08f && velocity <= 0f) 1f else null)
+                        // Dari tertutup, tarikan sangat pendek (3% layar) sudah cukup untuk membuka.
+                        settleSheet(velocity, if (wasClosed && sheet.value > 0.03f && velocity < 250f) 1f else null)
                     }
                 },
                 onDragCancel = { settleSheet(0f) },
@@ -254,7 +254,8 @@ fun SimpFullPlayer(
                     change.consume()
                     pulled += dy
                     tracker.addPosition(change.uptimeMillis, Offset(0f, pulled))
-                    dragSheet(dy)
+                    // Saat membuka, lembar bergerak lebih jauh daripada jari supaya terasa peka
+                    dragSheet(if (wasClosed && dy < 0f) dy * 1.8f else dy)
                 }
             )
         }
@@ -481,17 +482,7 @@ fun SimpFullPlayer(
             onToggleFavorite = { onToggleFavorite(track) },
             isFavorite = isFav,
             onOpenDevices = onOpenDevices,
-            onFindLyrics = { showLyricsSearch = true },
-            onViewAlbum = {
-                showOptions = false
-                val albUri = track.albumUri ?: if (track.album.isNotBlank()) "spotify:album:${track.id}" else null
-                if (albUri != null) onViewAlbum(albUri)
-            },
-            onViewArtist = {
-                showOptions = false
-                val artUri = track.artistUri ?: if (track.artist.isNotBlank()) "spotify:artist:${track.artist}" else null
-                if (artUri != null) onViewArtist(artUri, track.artist)
-            }
+            onFindLyrics = { showLyricsSearch = true }
         )
 
         if (showLyricsSearch) {

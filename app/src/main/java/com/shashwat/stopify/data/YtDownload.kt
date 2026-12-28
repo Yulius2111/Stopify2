@@ -50,6 +50,10 @@ object YtDownload {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    /** Video yang sama dengan yang dipakai tombol Download YT. */
+    suspend fun findId(track: SpotifyTrack, client: SpotifyWebClient?): String? =
+        withContext(Dispatchers.IO) { find(track, client)?.videoId }
+
     fun start(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
         val client = StopifyDownloadManager.getInstance(app).client

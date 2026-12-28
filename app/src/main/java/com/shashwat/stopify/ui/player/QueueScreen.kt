@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyTrack
+import com.shashwat.stopify.ui.screens.shuffleFromMap
 import kotlinx.coroutines.launch
 
 private val RowHeight = 64.dp
@@ -71,6 +72,7 @@ internal fun QueueSheet(
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val rowPx = with(LocalDensity.current) { RowHeight.toPx() }
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -97,7 +99,8 @@ internal fun QueueSheet(
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Queue", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    RoundIcon(PlayerIcons.Locate, "Go to current song", Color.White.copy(alpha = 0.6f)) {
+                    RoundIcon(PlayerIcons.Locate, "Acak dari peta artis", Color.White.copy(alpha = 0.6f)) {
+                        shuffleFromMap(context, current)
                         scope.launch { listState.animateScrollToItem(0) }
                     }
                     RoundIcon(PlayerIcons.Broom, "Clear queue", Color.White.copy(alpha = 0.6f), onClear)

@@ -385,7 +385,6 @@ fun SimpArtistScreen(
                 onPlayNext = { onPlayNext(optTrack) },
                 onAddToQueue = { onAddToQueue(optTrack) },
                 onAddToPlaylist = { onAddToPlaylist(optTrack) },
-                onViewAlbum = { optTrack.albumUri?.let { onViewAlbum(it) } },
                 onToggleFavorite = { onToggleFavorite(optTrack) },
                 isFavorite = isFavorite(optTrack)
             )

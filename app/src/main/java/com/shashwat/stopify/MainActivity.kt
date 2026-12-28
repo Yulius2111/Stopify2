@@ -32,6 +32,9 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.shashwat.stopify.data.*
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.shashwat.stopify.player.PlaybackState
 import com.shashwat.stopify.player.SpotifyAudioPlayer
 import com.shashwat.stopify.ui.components.*
@@ -456,6 +459,10 @@ fun SimpMusicApp(
         return true
     }
 
+    // Naik tiap kali sebuah lagu diminta, supaya hitungan "loading kelamaan" mulai dari nol
+    var playAttempt by remember { mutableIntStateOf(0) }
+    var ytOffer by remember { mutableStateOf<SpotifyTrack?>(null) }
+
     fun playTrackInternal(track: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true) {
         if (userChosen) {
             // A song the user picked: the earlier autoplay picks are dropped and a fresh set is made for it.
@@ -466,6 +473,8 @@ fun SimpMusicApp(
         if (addToHistory) recordLocalPlay(track)
         // Instantly notify player of loading state so buffering spinners show immediately
         player.notifyLoading(track)
+        playAttempt++
+        ytOffer = null
 
         val current = playbackState.currentTrack
         if (addToPrevious && current != null && current.uri != track.uri) {
@@ -510,6 +519,71 @@ fun SimpMusicApp(
         }
     }
 
+    fun playFromYouTube(track: SpotifyTrack, resumeAt: Long) {
+        ytOffer = null
+        playJobHolder[0]?.cancel()
+        playJobHolder[0] = coroutineScope.launch {
+            player.pause()
+            player.notifyLoading(track)
+            statusLog = "Mencari '${track.name}' di YouTube..."
+            val url = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                com.shashwat.stopify.data.YtAudio.url(track, client)
+            }
+            if (player.playbackState.value.currentTrack?.id != track.id) return@launch
+            if (url == null) {
+                player.notifyFailed(track, "Audio YouTube tidak didapat. Tap play untuk coba lagi.")
+                return@launch
+            }
+            statusLog = "Memutar '${track.name}' dari YouTube"
+            player.playTrack(track, url, "", null)
+            if (resumeAt > 0) player.seekTo(resumeAt)
+        }
+    }
+
+    // Muter terus lebih lama dari batas di Pengaturan: pindah ke audio YouTube (atau tawarkan dulu)
+    LaunchedEffect(Unit) {
+        var played: String? = null
+        player.playbackState
+            .map { s ->
+                if (s.isPlaying && !s.isBuffering) played = s.currentTrack?.id
+                Triple(s.currentTrack?.id, s.isBuffering || s.error != null, playAttempt)
+            }
+            .distinctUntilChanged()
+            .collectLatest { (id, stalled, _) ->
+                if (id == null || !stalled) return@collectLatest
+                delay((prefs?.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 20) ?: 20) * 1000L)
+                val state = player.playbackState.value
+                val track = state.currentTrack ?: return@collectLatest
+                if (track.id != id || com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
+                    track.uri.startsWith("spotify:episode:") || client.connectCluster.value.playingElsewhere
+                ) return@collectLatest
+                if (com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext)
+                        .getDownloadedAudioFile(track.id) != null
+                ) return@collectLatest
+                val resumeAt = if (played == track.id) state.currentPositionMs else 0L
+                if (prefs?.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false) == true) ytOffer = track
+                else playFromYouTube(track, resumeAt)
+            }
+    }
+
+    ytOffer?.let { offered ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { ytOffer = null },
+            title = { androidx.compose.material3.Text("Masih loading") },
+            text = { androidx.compose.material3.Text("Putar '${offered.name}' dari audio YouTube?") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val state = player.playbackState.value
+                    if (state.currentTrack?.id == offered.id) playFromYouTube(offered, state.currentPositionMs.takeIf { it < offered.durationMs } ?: 0L)
+                    else ytOffer = null
+                }) { androidx.compose.material3.Text("Putar") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { ytOffer = null }) { androidx.compose.material3.Text("Tunggu") }
+            }
+        )
+    }
+
     fun playNextTrack() {
         if (playbackQueue.isNotEmpty()) {
             val next = playbackQueue.removeAt(if (isShuffle) playbackQueue.indices.random() else 0)
@@ -547,6 +621,22 @@ fun SimpMusicApp(
         } else {
             player.seekTo(0L)
         }
+    }
+
+    // File lagu dihapus: keluarkan dari antrean dan riwayat, lanjut ke lagu berikutnya bila sedang diputar
+    DisposableEffect(player) {
+        com.shashwat.stopify.data.LocalMusic.onDeleted = { uri ->
+            playJobHolder[0]?.takeIf { player.playbackState.value.currentTrack?.uri == uri }?.cancel()
+            player.clearPreloadedNext()
+            playbackQueue.removeAll { it.uri == uri }
+            if (player.playbackState.value.currentTrack?.uri == uri) {
+                if (playbackQueue.isNotEmpty()) playNextTrack() else player.stopAndClear()
+            }
+            previousTracks.removeAll { it.uri == uri }
+            playbackHistory.removeAll { it.uri == uri }
+            prefs?.let { SpotifyHistoryManager.saveLocal(it, playbackHistory.toList()) }
+        }
+        onDispose { }
     }
 
     // Autoqueue and history scrobble on track completion hook

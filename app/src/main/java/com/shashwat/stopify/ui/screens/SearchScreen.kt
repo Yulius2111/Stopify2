@@ -432,16 +432,6 @@ fun SimpSearchScreen(
                 onPlayNext = { onPlayNext(optTrack) },
                 onAddToQueue = { onAddToQueue(optTrack) },
                 onAddToPlaylist = { onAddToPlaylist(optTrack) },
-                onViewAlbum = {
-                    val alb =
-                        optTrack.albumUri ?: if (optTrack.album.isNotBlank()) "spotify:album:${optTrack.id}" else null
-                    if (alb != null) onViewAlbum(alb)
-                },
-                onViewArtist = {
-                    val art = optTrack.artistUri
-                        ?: if (optTrack.artist.isNotBlank()) "spotify:artist:${optTrack.artist}" else null
-                    if (art != null) onViewArtist(art, optTrack.artist)
-                },
                 onToggleFavorite = { onToggleFavorite(optTrack) },
                 isFavorite = isFavorite(optTrack)
             )

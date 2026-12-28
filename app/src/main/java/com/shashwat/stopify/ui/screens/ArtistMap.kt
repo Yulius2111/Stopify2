@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.shashwat.stopify.PlaybackQueueStore
 import com.shashwat.stopify.data.LocalMusic
 import com.shashwat.stopify.data.SongDb
 import com.shashwat.stopify.data.SpotifyTrack
@@ -29,6 +30,12 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+
+/** Kunci pengaturan jumlah maksimal lagu acak dari peta. */
+internal const val SHUFFLE_MAX = "pref_shuffle_max"
+
+internal fun shuffleFromMap(context: Context, current: SpotifyTrack) =
+    Peta.shuffleQueue(context.applicationContext, current)
 
 /** WebView peta artis disimpan di sini supaya lagu tetap jalan saat pindah tab. */
 private object Peta {
@@ -54,6 +61,50 @@ private object Peta {
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /** Selesai begitu peta sudah memuat daftar lagunya. */
+    private val loaded = CompletableDeferred<Unit>()
+
+    /** Lagu-lagu di sekitar [sha] pada peta, sebanyak batas di Pengaturan. */
+    suspend fun around(context: Context, sha: String): List<SpotifyTrack> {
+        val web = view(context)
+        if (withTimeoutOrNull(8_000) { loaded.await() } == null) return emptyList()
+        val max = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt(SHUFFLE_MAX, 20)
+        val answer = CompletableDeferred<String>()
+        web.evaluateJavascript("around(${JSONObject.quote(sha)},$max)") { answer.complete(it) }
+        val shas = runCatching { JSONArray(answer.await()) }.getOrElse { return emptyList() }
+        val db = withContext(Dispatchers.IO) { SongDb.read(context) }
+        val local = LocalMusic.load(context).associateBy { it.uri }
+        return (0 until shas.length()).mapNotNull { i ->
+            db.optJSONObject(shas.getString(i))?.let { local[it.optString("uri")] }
+        }
+    }
+
+    fun playAround(context: Context, sha: String) {
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) { SongDb.read(context).optJSONObject(sha)?.optString("uri") }
+            val first = LocalMusic.load(context).firstOrNull { it.uri == uri }
+            if (first != null) onPlay(listOf(first) + around(context, sha), 0)
+            else Toast.makeText(context, "File tidak ditemukan.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Tombol acak di Queue: antrean diganti lagu di sekitar lagu yang sedang diputar. */
+    fun shuffleQueue(context: Context, current: SpotifyTrack) {
+        scope.launch {
+            view(context)
+            withTimeoutOrNull(8_000) { loaded.await() }
+            val sha = shaByUri[current.uri]
+            val tracks = sha?.let { around(context, it) }.orEmpty()
+            if (tracks.isEmpty()) {
+                Toast.makeText(context, "Lagu ini belum ada di peta artis.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            PlaybackQueueStore.queue.clear()
+            PlaybackQueueStore.queue.addAll(tracks)
+            SpotifyAudioPlayer.getInstance(context).clearPreloadedNext()
+        }
+    }
+
     fun show(context: Context) {
         scope.launch {
             val list = withContext(Dispatchers.IO) {
@@ -62,7 +113,7 @@ private object Peta {
                 list
             }
             shaByUri = (0 until list.length()).associate { list.getJSONObject(it).let { e -> e.optString("uri") to e.getString("sha") } }
-            web?.evaluateJavascript("setLibrary($list)", null)
+            web?.evaluateJavascript("setLibrary($list)") { loaded.complete(Unit) }
         }
     }
 
@@ -78,6 +129,7 @@ private object Peta {
         view.addJavascriptInterface(object {
             @JavascriptInterface fun toast(text: String) { view.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
             @JavascriptInterface fun play(shas: String, index: Int) { view.post { Peta.play(context, shas, index) } }
+            @JavascriptInterface fun playAround(sha: String) { view.post { Peta.playAround(context, sha) } }
             @JavascriptInterface fun toggle() { view.post { SpotifyAudioPlayer.getInstance(context).togglePlayPause() } }
             @JavascriptInterface fun ready() { show(context) }
         }, "Android")
@@ -100,8 +152,11 @@ private object Peta {
                     val sha = state.currentTrack?.uri?.let { shaByUri[it] }
                     val progress = if (state.durationMs > 0) state.currentPositionMs.toDouble() / state.durationMs else 0.0
                     val levels = AudioLevels.current()?.joinToString(",", "[", "]") ?: "null"
+                    // Benang: lagu sekarang + maksimal 5 lagu ke depan.
+                    val next = PlaybackQueueStore.queue.take(5).mapNotNull { shaByUri[it.uri] }
+                    val thread = JSONArray(listOfNotNull(sha) + if (sha != null) next else emptyList())
                     view.evaluateJavascript(
-                        "setNow(${sha?.let { JSONObject.quote(it) } ?: "null"},${state.isPlaying},${progress.coerceIn(0.0, 1.0)},$levels)", null
+                        "setNow(${sha?.let { JSONObject.quote(it) } ?: "null"},${state.isPlaying},${progress.coerceIn(0.0, 1.0)},$levels,$thread)", null
                     )
                 }
                 delay(if (state.isPlaying && view.isShown) 60L else 300L)

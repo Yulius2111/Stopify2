@@ -322,13 +322,6 @@ fun SimpAlbumScreen(
                 onPlayNext = { onPlayNext(optTrack) },
                 onAddToQueue = { onAddToQueue(optTrack) },
                 onAddToPlaylist = { onAddToPlaylist(optTrack) },
-                onViewAlbum = null,
-                onViewArtist = {
-                    val artUri = optTrack.artistUri
-                        ?: albumDetail?.tracks?.firstOrNull()?.artistUri
-                        ?: if (optTrack.artist.isNotBlank()) "spotify:artist:${optTrack.artist}" else null
-                    if (artUri != null) onViewArtist(artUri, optTrack.artist)
-                },
                 onToggleFavorite = { onToggleFavorite(optTrack) },
                 isFavorite = isFavorite(optTrack)
             )

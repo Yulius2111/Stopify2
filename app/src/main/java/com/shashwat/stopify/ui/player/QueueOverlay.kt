@@ -397,20 +397,6 @@ fun QueueOverlayContent(
                                             },
                                             onAddToQueue = {},
                                             onAddToPlaylist = { onAddToPlaylist(itemTrack) },
-                                            onViewAlbum = {
-                                                val alb = itemTrack.albumUri ?: if (itemTrack.album.isNotBlank()) "spotify:album:${itemTrack.id}" else null
-                                                if (alb != null) {
-                                                    onClose()
-                                                    onViewAlbum(alb)
-                                                }
-                                            },
-                                            onViewArtist = {
-                                                val art = itemTrack.artistUri ?: if (itemTrack.artist.isNotBlank()) "spotify:artist:${itemTrack.artist}" else null
-                                                if (art != null) {
-                                                    onClose()
-                                                    onViewArtist(art, itemTrack.artist)
-                                                }
-                                            },
                                             onToggleFavorite = { onToggleFavorite(itemTrack) },
                                             isFavorite = isFavorite(itemTrack)
                                         )

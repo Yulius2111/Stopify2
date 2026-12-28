@@ -218,7 +218,6 @@ fun SimpShowScreen(
                 onPlayNext = { onPlayNext(ep) },
                 onAddToQueue = { onAddToQueue(ep) },
                 onAddToPlaylist = { },
-                onViewAlbum = null,
                 onToggleFavorite = null,
                 isFavorite = false
             )
