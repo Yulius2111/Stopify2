@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 87
+- Migrasi sekali jalan: daftar lagu dari screenshot yang ada di HP masuk ke Liked Songs.
+
 ### 86
 - Volume pemutar audio 80%.
 - Layar awal kembali normal (layar kontrol ringan dari versi 80 dihapus).

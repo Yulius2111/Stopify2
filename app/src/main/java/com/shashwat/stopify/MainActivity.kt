@@ -359,6 +359,18 @@ fun SimpMusicApp(
         }
     }
 
+    // Sekali saja: masukkan daftar lagu lama ke Liked Songs.
+    LaunchedEffect(Unit) {
+        val store = prefs ?: return@LaunchedEffect
+        val result = runCatching { com.shashwat.stopify.data.LoveMigration.run(appContext, store) }.getOrNull()
+            ?: return@LaunchedEffect
+        client.loadFavoritesFromPrefs(store)
+        favoriteTrackIds = store.getStringSet("favorite_tracks_set", emptySet())?.toSet() ?: emptySet()
+        android.widget.Toast.makeText(
+            appContext, "${result.first} dari ${result.second} lagu masuk Liked Songs", android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
     LaunchedEffect(Unit) {
         val downloadManager = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext)
         downloadManager.downloadStatusMessage.collect { msg ->
