@@ -13,8 +13,8 @@ import java.security.MessageDigest
 
 /** Database pusat peta artis: kunci SHA-256 isi file; berisi artis, judul, dan nama asli. */
 object SongDb {
-    /** Jumlah lagu per sekali "Rapikan (AI)", agar alamat halaman AI tidak kepanjangan. */
-    private const val AI_BATCH = 30
+    /** Panjang maksimal permintaan AI dalam alamat halaman; sisanya otomatis menyusul di putaran berikutnya. */
+    private const val AI_URL_BUDGET = 7000
     private class Found(val uri: Uri, val name: String, val size: Long, val modified: Long, val excluded: Boolean)
 
     private fun file(context: Context) = File(context.filesDir, "peta_db.json")
@@ -148,10 +148,21 @@ object SongDb {
         return added
     }
 
-    fun prompt(context: Context): String =
-        "Rapikan nama file lagu berikut menjadi nama artis dan judul asli. Balas HANYA di dalam satu blok kode, " +
-            "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah.\n" +
-            pending(context).take(AI_BATCH).joinToString("\n") { (sha, e) -> "${sha.take(10)} = ${e.optString("file").replace('|', ' ')}" }
+    fun prompt(context: Context): String {
+        val text = StringBuilder(
+            "Rapikan nama file lagu berikut menjadi nama artis dan judul asli. Balas HANYA di dalam satu blok kode, " +
+                "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah."
+        )
+        var used = Uri.encode(text.toString()).length
+        for ((index, song) in pending(context).withIndex()) {
+            val (sha, e) = song
+            val line = "\n${sha.take(10)} = ${e.optString("file").replace('|', ' ')}"
+            used += Uri.encode(line).length
+            if (index > 0 && used > AI_URL_BUDGET) break
+            text.append(line)
+        }
+        return text.toString()
+    }
 
     /** Membaca baris KODE|Artis|Judul dari teks apa pun. Mengembalikan jumlah lagu yang masuk. */
     fun apply(context: Context, text: String): Int {

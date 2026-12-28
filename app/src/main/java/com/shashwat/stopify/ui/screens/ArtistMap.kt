@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
@@ -30,8 +31,6 @@ import java.io.FilterInputStream
 /** WebView peta artis disimpan di sini supaya lagu tetap jalan saat pindah tab. */
 private object Peta {
     var web: WebView? = null
-    var onSwipe: (Int) -> Unit = {}
-    var onAi: () -> Unit = {}
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun show(context: Context, message: String? = null) {
@@ -58,11 +57,17 @@ private object Peta {
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false
         view.addJavascriptInterface(object {
-            @JavascriptInterface fun swipe(step: Int) { view.post { onSwipe(step) } }
-            @JavascriptInterface fun openAi() { view.post { onAi() } }
             @JavascriptInterface fun ready() { show(context) }
             @JavascriptInterface fun playing() { view.post { SpotifyAudioPlayer.getInstance(context).pause() } }
         }, "Android")
+        // Geser di area peta menggerakkan peta; geser di judul atau teks bawah pindah tab.
+        view.setOnTouchListener { v, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val inMap = event.y < v.height - 50 * v.resources.displayMetrics.density
+                v.parent?.requestDisallowInterceptTouchEvent(inMap)
+            }
+            false
+        }
         view.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? =
                 if (request.url.host == "peta.local") serve(context, request) else null
@@ -127,6 +132,22 @@ internal object LibraryScan {
     var running by mutableStateOf(false)
         private set
 
+    /** Permintaan AI yang sedang dibuka: teks dan lampirannya. */
+    var ai by mutableStateOf<Pair<String, Uri>?>(null)
+
+    /** Membuka putaran berikutnya selama masih ada lagu yang belum dirapikan. */
+    fun nextAi(context: Context) {
+        val app = context.applicationContext
+        Peta.scope.launch {
+            ai = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (SongDb.pending(app).isEmpty()) null
+                    else SongDb.prompt(app).let { it to saveList(app, it) }
+                }.getOrNull()
+            }
+        }
+    }
+
     fun start(context: Context) {
         val app = context.applicationContext
         if (running) return
@@ -136,6 +157,7 @@ internal object LibraryScan {
             val added = withContext(Dispatchers.IO) { runCatching { SongDb.scan(app) }.getOrNull() }
             Peta.show(app, if (added == null) "Gagal memindai lagu." else null)
             running = false
+            if (added != null) nextAi(app)
         }
     }
 }
@@ -156,31 +178,20 @@ private fun saveList(context: Context, text: String): Uri {
 }
 
 @Composable
-fun ArtistMap(modifier: Modifier = Modifier, onSwipe: (Int) -> Unit = {}) {
-    val context = LocalContext.current
-    val app = context.applicationContext
-    var ai by remember { mutableStateOf<Pair<String, Uri>?>(null) }
-
-    fun openAi() {
-        if (SongDb.pending(app).isEmpty()) {
-            Toast.makeText(app, "Tidak ada lagu baru untuk dirapikan", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val prompt = SongDb.prompt(app)
-        ai = prompt to saveList(app, prompt)
-    }
-
-    SideEffect {
-        Peta.onSwipe = onSwipe
-        Peta.onAi = { openAi() }
-    }
-
+fun ArtistMap(modifier: Modifier = Modifier) {
+    val app = LocalContext.current.applicationContext
     AndroidView(
         factory = { Peta.view(app).also { (it.parent as? ViewGroup)?.removeView(it) } },
         modifier = modifier
     )
+}
 
-    ai?.let { (prompt, attachment) -> AiDialog(prompt, attachment) { ai = null } }
+/** Tampil setelah scan bila ada lagu yang perlu dirapikan. */
+@Composable
+internal fun LibraryAiDialog() {
+    LibraryScan.ai?.let { (prompt, attachment) ->
+        key(prompt) { AiDialog(prompt, attachment) { LibraryScan.ai = null } }
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -201,6 +212,7 @@ private fun AiDialog(prompt: String, attachment: Uri, onClose: () -> Unit) {
                 Peta.show(context.applicationContext)
                 Toast.makeText(context, "$count lagu masuk database", Toast.LENGTH_SHORT).show()
                 onClose()
+                LibraryScan.nextAi(context)
             } else Toast.makeText(context, "Hasil belum terbaca. Salin jawaban AI lalu tekan lagi.", Toast.LENGTH_LONG).show()
         }
     }
