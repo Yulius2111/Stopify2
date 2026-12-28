@@ -53,6 +53,10 @@ private object Peta {
     @SuppressLint("SetJavaScriptEnabled")
     fun view(context: Context): WebView = web ?: WebView(context).also { view ->
         web = view
+        // Tanpa ini WebView memakai tinggi "wrap content" dan kanvas peta jadi setinggi nol.
+        view.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false

@@ -160,7 +160,7 @@ c.onpointerup=e=>{if(!drag)return;const b=c.getBoundingClientRect(),x=e.clientX-
   if(h){if(h.s.next)page=(page+1)%h.s.next;else play(sel,h.s)}
   else{const i=A.findIndex(a=>Math.hypot(x-a.x,y-a.y)<a.r+10);if(i>=0)goal=P[i]}};
 c.onpointercancel=()=>{drag=null;goal=P[near()[1]]};
-addEventListener('resize',size);size();P=spots(A.length);sel=A[0];requestAnimationFrame(draw);Android.ready();
+new ResizeObserver(size).observe(c);size();P=spots(A.length);sel=A[0];requestAnimationFrame(draw);Android.ready();
 </script>
 </body>
 </html>
