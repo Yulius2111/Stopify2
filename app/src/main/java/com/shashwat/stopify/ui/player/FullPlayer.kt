@@ -158,6 +158,12 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
+    var startSync by remember(track.id) { mutableStateOf(false) }
+    fun setOffset(value: Long) {
+        lyricsOffset = value
+        offsets.edit().putLong(track.id, value).apply()
+        if (value != 0L) com.shashwat.stopify.data.LyricsFinder.markAdjusted(lyricsContext, track)
+    }
     val collapseNow by rememberUpdatedState(onCollapse)
     // Back leaves the app (music keeps playing); pulling the record down goes to the app's home.
     BackHandler { (lyricsContext as? android.app.Activity)?.moveTaskToBack(true) }
@@ -214,7 +220,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -406,7 +412,7 @@ fun SimpFullPlayer(
                     )
                 }
                 if (!colorLyrics?.lines.isNullOrEmpty()) {
-                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
+                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { startSync = false; showLyrics = true } }
                 }
                 Box(Modifier.align(Alignment.CenterEnd)) {
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { videoMode = true }, tint = Color.White.copy(alpha = 0.85f))
@@ -477,6 +483,14 @@ fun SimpFullPlayer(
             isFavorite = isFav,
             onOpenDevices = onOpenDevices,
             onFindLyrics = { showLyricsSearch = true },
+            lyricsTiming = if (colorLyrics?.syncType == "LINE_SYNCED") {
+                {
+                    LyricsTimingRow(
+                        lyricsOffset, { setOffset(it) }, MaterialTheme.colorScheme.onSurface,
+                        onSelfSync = { showOptions = false; startSync = true; showLyrics = true }
+                    )
+                }
+            } else null,
             onViewAlbum = {
                 showOptions = false
                 val albUri = track.albumUri ?: if (track.album.isNotBlank()) "spotify:album:${track.id}" else null
@@ -493,7 +507,7 @@ fun SimpFullPlayer(
             LyricsSearchDialog(
                 track = track,
                 offsetMs = lyricsOffset,
-                onOffset = { lyricsOffset = it; offsets.edit().putLong(track.id, it).apply() },
+                onOffset = { setOffset(it) },
                 onPick = {
                     colorLyrics = it
                     com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, it)
@@ -512,18 +526,27 @@ fun SimpFullPlayer(
                 currentPositionMs = positionMs + lyricsOffset,
                 onSeekTo = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
                 onClose = { showLyrics = false },
+                offsetMs = lyricsOffset,
+                onOffset = { setOffset(it) },
+                startSync = startSync,
                 onStamp = { index ->
                     colorLyrics?.let { old ->
                         val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
                         player.updateProgress()
                         // 200 ms: kira-kira jeda reaksi jari.
-                        val at = (player.playbackState.value.currentPositionMs + lyricsOffset - 200).coerceAtLeast(0L)
+                        // Geseran ±0,1 dilebur ke waktu tiap baris, lalu kembali ke nol.
+                        val at = (player.playbackState.value.currentPositionMs - 200).coerceAtLeast(0L)
                         val lines = old.lines.mapIndexed { i, line ->
-                            val time = if (i == index) at else if (old.syncType == "UNSYNCED") Long.MAX_VALUE else line.startTimeMs
+                            val time = when {
+                                i == index -> at
+                                old.syncType == "UNSYNCED" || line.startTimeMs == Long.MAX_VALUE -> Long.MAX_VALUE
+                                else -> (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
+                            }
                             line.copy(startTimeMs = time)
                         }
                         val made = old.copy(syncType = "LINE_SYNCED", lines = lines, providerDisplayName = "Buatan sendiri")
                         colorLyrics = made
+                        setOffset(0L)
                         com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
                         com.shashwat.stopify.data.LyricsFinder.saveHomemade(lyricsContext, track, made)
                     }

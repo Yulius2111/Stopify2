@@ -89,6 +89,9 @@ fun FullScreenLyricsViewer(
     onSeekTo: (Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    offsetMs: Long = 0L,
+    onOffset: (Long) -> Unit = {},
+    startSync: Boolean = false,
     onStamp: (Int) -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -122,10 +125,11 @@ fun FullScreenLyricsViewer(
     }
 
     val listState = rememberLazyListState()
-    val canSync = lyrics != null && (lyrics.syncType == "UNSYNCED" || lyrics.providerDisplayName == "Buatan sendiri")
+    var selfSync by remember(track.id) { mutableStateOf(startSync) }
+    val canSync = lyrics != null && (selfSync || lyrics.syncType == "UNSYNCED" || lyrics.providerDisplayName == "Buatan sendiri")
     // Menyala sendiri selama masih ada baris yang belum punya waktu.
     var syncMode by remember(track.id) {
-        mutableStateOf(canSync && lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
+        mutableStateOf(canSync && lyrics!!.let { l -> startSync || l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
     }
 
     LaunchedEffect(activeIndex) {
@@ -233,7 +237,7 @@ fun FullScreenLyricsViewer(
                     val isSynced = lyrics.syncType == "LINE_SYNCED"
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(22.dp)
                     ) {
@@ -297,6 +301,12 @@ fun FullScreenLyricsViewer(
                                 )
                             }
                         }
+                    }
+                    if (isSynced) {
+                        LyricsTimingRow(
+                            offsetMs, onOffset, titleColor, Modifier.padding(vertical = 6.dp),
+                            onSelfSync = if (syncMode) null else ({ selfSync = true; syncMode = true })
+                        )
                     }
                 }
             }

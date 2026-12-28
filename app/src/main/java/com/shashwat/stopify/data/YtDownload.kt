@@ -1,7 +1,9 @@
 package com.shashwat.stopify.data
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +57,7 @@ object YtDownload {
         scope.launch {
             try {
                 val hit = withContext(Dispatchers.IO) { find(track, client) }
-                if (hit == null) toast(app, "Tidak ada versi yang cocok di YouTube Music.")
+                if (hit == null) searchOnYouTube(app, track)
                 else share(app, "https://music.youtube.com/watch?v=${hit.videoId}")
             } catch (e: Exception) {
                 Log.e(TAG, "Pencarian gagal", e)
@@ -112,6 +114,22 @@ object YtDownload {
         return http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("YouTube Music HTTP ${response.code}")
             YtMatcher.parse(JSONObject(response.body?.string().orEmpty()))
+        }
+    }
+
+    // Tidak ketemu: buka aplikasi YouTube langsung di halaman hasil pencarian.
+    private fun searchOnYouTube(context: Context, track: SpotifyTrack) {
+        val artist = track.artist.takeUnless { it == "Artis tidak dikenal" }.orEmpty()
+        val url = Uri.parse("https://www.youtube.com/results").buildUpon()
+            .appendQueryParameter("search_query", "$artist ${track.name}".trim()).build()
+        val view = Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        toast(context, "Tidak ketemu, mencari di YouTube…")
+        try {
+            context.startActivity(Intent(view).setPackage("com.google.android.youtube"))
+        } catch (e: ActivityNotFoundException) {
+            // Aplikasi YouTube tidak ada: buka lewat browser atau aplikasi lain yang bisa.
+            runCatching { context.startActivity(view) }
+                .onFailure { toast(context, "Tidak ada aplikasi untuk membuka YouTube.") }
         }
     }
 

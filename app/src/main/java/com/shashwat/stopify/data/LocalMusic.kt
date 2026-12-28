@@ -20,10 +20,15 @@ object LocalMusic {
     var cached: List<SpotifyTrack> = emptyList()
         private set
 
+    /** Folder (path lengkap) tiap lagu, diisi saat scan. Kuncinya uri lagu. */
+    var folders: Map<String, String> = emptyMap()
+        private set
+
     fun isLocal(uri: String) = uri.startsWith("content://")
 
     suspend fun load(context: Context): List<SpotifyTrack> = withContext(Dispatchers.IO) {
         val found = mutableListOf<SpotifyTrack>()
+        val places = mutableMapOf<String, String>()
         try {
             val media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             val columns = arrayOf(
@@ -32,7 +37,8 @@ object LocalMusic {
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.ALBUM_ID,
-                MediaStore.Audio.Media.DURATION
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.DATA
             )
             context.contentResolver.query(
                 media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
@@ -50,11 +56,13 @@ object LocalMusic {
                         coverUrl = art.toString(),
                         durationMs = c.getLong(5)
                     )
+                    c.getString(6)?.let { path -> places[found.last().uri] = path.substringBeforeLast('/') }
                 }
             }
         } catch (e: Exception) {
             Log.w("LocalMusic", "Could not read local music", e)
         }
+        folders = places
         cached = found
         found
     }

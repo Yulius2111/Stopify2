@@ -55,6 +55,11 @@ object LyricsFinder {
         }
     }
 
+    /** Lagu yang waktunya digeser sendiri juga masuk daftar "Unsynced manual". */
+    fun markAdjusted(context: Context, track: SpotifyTrack) {
+        runCatching { remember(context, track) }
+    }
+
     private fun listFile(context: Context) = File(context.filesDir, "manual_tracks.json")
 
     private fun entries(context: Context): List<JSONObject> = runCatching {
@@ -71,7 +76,11 @@ object LyricsFinder {
 
     /** Lagu yang waktunya masih buatan sendiri, terbaru di atas. */
     fun manualTracks(context: Context): List<SpotifyTrack> = entries(context)
-        .filter { read(fileFor(context, it.optString("id")))?.providerDisplayName == "Buatan sendiri" }
+        .filter {
+            val id = it.optString("id")
+            context.getSharedPreferences("lyrics_offset", 0).getLong(id, 0L) != 0L ||
+                read(fileFor(context, id))?.providerDisplayName == "Buatan sendiri"
+        }
         .map {
             SpotifyTrack(
                 it.optString("id"), it.optString("uri"), it.optString("name"), it.optString("artist"),

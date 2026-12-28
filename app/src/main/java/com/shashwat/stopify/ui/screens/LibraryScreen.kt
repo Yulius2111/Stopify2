@@ -540,7 +540,7 @@ fun SimpLibraryScreen(
                     item {
                         EmptyLibraryState(
                             title = "Belum ada",
-                            subtitle = "Lagu yang liriknya kamu sync sendiri muncul di sini",
+                            subtitle = "Lagu yang liriknya kamu sync atau geser sendiri muncul di sini",
                             actionLabel = null,
                             onAction = {}
                         )

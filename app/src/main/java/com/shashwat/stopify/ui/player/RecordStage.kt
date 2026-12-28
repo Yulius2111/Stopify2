@@ -46,7 +46,7 @@ internal val MiniDisc = 92.dp
  * (antrian terbuka). Nilainya hanya dibaca saat menggambar, jadi transisinya tidak menyusun ulang layar.
  */
 @Composable
-internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, progress: () -> Float) {
+internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, progress: () -> Float) {
     val spin = remember { Animatable(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -109,22 +109,36 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
             }
         }
 
-        // Tangkai mendatar dari kanan; turun dari dalam ke luar piringan mengikuti lagu.
-        val position by animateFloatAsState(fraction, tween(200), label = "tonearm")
+        // Ganti lagu: ujung tangkai keluar dulu dari piringan, baru masuk lagi ke awal.
+        val arm = remember { Animatable(fraction) }
+        var settledTrack by remember { mutableStateOf(trackId) }
+        val swapping = trackId != settledTrack
+        LaunchedEffect(trackId) {
+            if (trackId != settledTrack) {
+                arm.animateTo(1.35f, tween(350))
+                arm.animateTo(0f, tween(500))
+                settledTrack = trackId
+            }
+        }
+        LaunchedEffect(fraction, swapping) {
+            if (!swapping) arm.animateTo(fraction, tween(200))
+        }
+
+        // Bagian kanan diam total; hanya potongan kiri (dari siku ke ujung) yang berayun.
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 4f).coerceIn(0f, 1f) }) {
-            val y = bigCenter.y + w * (0.35f + 0.18f * position)
-            val head = Offset(w * 0.525f, y)
-            val path = Path().apply {
-                moveTo(head.x, y)
-                lineTo(w * 0.715f, y + w * 0.02f)
-                lineTo(w * 1.02f, y - w * 0.045f)
+            val elbow = Offset(w * 0.715f, bigCenter.y + w * 0.44f)
+            val base = Offset(w * 1.02f, elbow.y - w * 0.065f)
+            drawLine(Color.White, elbow, base, strokeWidth = w * 0.016f, cap = StrokeCap.Round)
+            val head = Offset(w * 0.525f, elbow.y)
+            rotate(28.3f - 56.6f * arm.value, elbow) {
+                drawLine(Color.White, head, elbow, strokeWidth = w * 0.016f, cap = StrokeCap.Round)
+                val hw = w * 0.082f
+                val hh = w * 0.044f
+                rotate(8f, head) {
+                    drawRoundRect(Color.White, head - Offset(hw / 2, hh / 2), Size(hw, hh), CornerRadius(hh / 2))
+                }
             }
-            drawPath(path, Color.White, style = Stroke(w * 0.016f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            val hw = w * 0.082f
-            val hh = w * 0.044f
-            rotate(8f, head) {
-                drawRoundRect(Color.White, head - Offset(hw / 2, hh / 2), Size(hw, hh), CornerRadius(hh / 2))
-            }
+            drawCircle(Color.White, w * 0.018f, elbow)
         }
     }
 }

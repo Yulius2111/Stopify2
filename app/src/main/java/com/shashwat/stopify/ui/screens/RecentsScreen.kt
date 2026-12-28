@@ -49,7 +49,8 @@ fun SimpRecentsScreen(
     val rows = remember(tracks, now) {
         val out = mutableListOf<RecentRow>()
         var last: String? = null
-        tracks.forEach { t ->
+        // Diurutkan dulu supaya tiap hari hanya punya satu judul; judul kembar = key kembar = aplikasi crash.
+        tracks.distinctBy { it.uri }.sortedByDescending { it.playedAt }.forEach { t ->
             val label = dayLabel(t.playedAt, now)
             if (label != last) { out.add(RecentRow.Header(label)); last = label }
             out.add(RecentRow.Song(t))

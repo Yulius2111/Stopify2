@@ -3,7 +3,20 @@ package com.shashwat.stopify.ui.screens
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.platform.LocalContext
 import com.shashwat.stopify.data.LocalMusic
@@ -56,6 +69,7 @@ import java.util.Calendar
  * shelves appear when they arrive, and a background refresh swaps data in place.
  * Songs play on tap; albums and playlists open their own screen (decided by the caller).
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SimpHomeScreen(
     homeData: SpotifyHomeData?,
@@ -87,19 +101,51 @@ fun SimpHomeScreen(
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     var rescan by remember { mutableIntStateOf(0) }
     var localSongs by remember { mutableStateOf(LocalMusic.cached) }
+    var scanning by remember { mutableStateOf(false) }
+    val spin = remember { Animatable(0f) }
     LaunchedEffect(allowed, rescan) {
-        if (allowed) localSongs = LocalMusic.load(context) else askPermission.launch(LocalMusic.permission)
+        if (!allowed) {
+            askPermission.launch(LocalMusic.permission)
+            return@LaunchedEffect
+        }
+        scanning = true
+        try {
+            val started = System.currentTimeMillis()
+            localSongs = LocalMusic.load(context)
+            // Scan biasanya sekejap; tahan minimal satu putaran supaya kelihatan.
+            delay((800L - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
+        } finally {
+            scanning = false
+        }
+    }
+    LaunchedEffect(scanning) {
+        while (scanning) {
+            spin.animateTo(spin.value + 360f, tween(800, easing = LinearEasing))
+        }
+        spin.snapTo(0f)
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .background(scheme.background),
-        contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, bottom = 200.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Masthead: Prism's page title, light and large, with round glass actions
+    // "" = All (selalu ada); selain itu path folder.
+    var folder by rememberSaveable { mutableStateOf("") }
+    val folders = remember(localSongs) {
+        localSongs.mapNotNull { LocalMusic.folders[it.uri] }.distinct()
+            .sortedBy { it.substringAfterLast('/').lowercase() }
+    }
+    val selected = folder.takeIf { it in folders }.orEmpty()
+    val shown = remember(localSongs, selected) {
+        if (selected.isEmpty()) localSongs else localSongs.filter { LocalMusic.folders[it.uri] == selected }
+    }
+    val scope = rememberCoroutineScope()
+    // Posisi baris tab di dalam daftar: header, (recent), judul musik, lalu tab.
+    val tabsIndex = if (recentlyPlayed.isNotEmpty()) 3 else 2
+
+    Box(modifier.fillMaxSize().background(scheme.background).statusBarsPadding()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, bottom = 200.dp)
+        ) {
+            // Masthead: Prism's page title, light and large, with round glass actions
         item(key = "masthead") {
             ScreenHeader(
                 title = if (firstName.isNotEmpty()) firstName else "Your music",
@@ -107,7 +153,7 @@ fun SimpHomeScreen(
                 start = 0.dp,
                 end = 0.dp
             ) {
-                RoundAction(Icons.Rounded.Refresh, "Refresh", onClick = { onRefresh(); rescan++ })
+                RoundAction(Icons.Rounded.Refresh, "Refresh", Modifier.graphicsLayer { rotationZ = spin.value }, onClick = { onRefresh(); rescan++ })
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -135,34 +181,24 @@ fun SimpHomeScreen(
             }
         }
 
-        // Resume slab: the last thing you played
-        recentlyPlayed.firstOrNull()?.let { last ->
-            item(key = "resume") {
-                ResumeSlab(track = last, onClick = { onPlayTrack(last) })
-            }
-        }
-
         // Recents ledger
-        if (recentlyPlayed.size > 1) {
+        if (recentlyPlayed.isNotEmpty()) {
             item(key = "ledger") {
-                Column {
+                Column(Modifier.padding(top = 8.dp)) {
                     SectionHeader(title = "Recently played", strapline = "${recentlyPlayed.size} songs", onMore = onOpenRecents)
                     Spacer(Modifier.height(4.dp))
-                    recentlyPlayed.drop(1).take(5).forEachIndexed { i, t ->
-                        LedgerRow(index = i + 1, track = t, onClick = { onPlayTrack(t) })
-                    }
+                    recentlyPlayed.take(5).forEach { t -> SongRow(track = t, onClick = { onPlayTrack(t) }) }
                 }
             }
         }
 
         // Songs stored on the phone
         item(key = "local") {
-            Column {
+            Column(Modifier.padding(top = 16.dp)) {
                 SectionHeader(
                     title = "Musik di perangkat",
-                    strapline = if (allowed) "${localSongs.size} lagu" else null
+                    strapline = if (allowed) "${shown.size} lagu" else null
                 )
-                Spacer(Modifier.height(4.dp))
                 if (!allowed) {
                     Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
                 } else if (localSongs.isEmpty()) {
@@ -170,99 +206,121 @@ fun SimpHomeScreen(
                 }
             }
         }
-        if (allowed) {
-            itemsIndexed(localSongs) { i, t ->
-                LedgerRow(index = i + 1, track = t, onClick = { onPlayLocal(localSongs, i) })
+        if (allowed && localSongs.isNotEmpty()) {
+            stickyHeader(key = "tabs") {
+                LazyRow(
+                    Modifier.fillMaxWidth().background(scheme.background).padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(listOf("") + folders) { path ->
+                        FolderTab(
+                            label = if (path.isEmpty()) "All" else path.substringAfterLast('/'),
+                            selected = path == selected,
+                            onClick = {
+                                folder = path
+                                if (listState.firstVisibleItemIndex > tabsIndex) scope.launch { listState.scrollToItem(tabsIndex) }
+                            }
+                        )
+                    }
+                }
+            }
+            itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
+                SongRow(track = t, onClick = { onPlayLocal(shown, i) })
             }
         }
+        }
+        DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 180.dp))
     }
 }
 
+/** Baris lagu polos tanpa nomor: cover, judul, artis. */
 @Composable
-private fun ResumeSlab(track: SpotifyTrack, onClick: () -> Unit) {
+private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pane(PaneShape)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "Play ${track.name}") { onClick() }
-            .padding(12.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Cover(url = track.coverUrl, size = 84.dp, radius = 8.dp)
-        Spacer(Modifier.width(14.dp))
+        Cover(url = track.coverUrl, size = 48.dp, radius = 8.dp)
+        Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Pick up where you left off",
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant
+                text = track.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = track.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(8.dp))
-            SpectrumLine(fraction = 1f, modifier = Modifier.width(36.dp), height = 2.dp)
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(scheme.onSurface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = scheme.surface, modifier = Modifier.size(30.dp))
         }
     }
 }
 
 @Composable
-private fun LedgerRow(index: Int, track: SpotifyTrack, onClick: () -> Unit) {
+private fun FolderTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClickLabel = "Play ${track.name}") { onClick() }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        Modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(if (selected) Color(0xFF2493FF) else scheme.surfaceContainerHigh)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = index.toString(),
-            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-            color = scheme.ink3,
-            modifier = Modifier.width(36.dp)
-        )
-        Cover(url = track.coverUrl, size = 48.dp, radius = 6.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = track.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) Color.White else scheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** Tombol di tepi kanan: tahan lalu geser untuk menjelajah daftar dari atas ke bawah. */
+@Composable
+private fun DragScroller(state: LazyListState, modifier: Modifier = Modifier) {
+    if (!state.canScrollForward && !state.canScrollBackward) return
+    val scope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    fun last() = (state.layoutInfo.totalItemsCount - state.layoutInfo.visibleItemsInfo.size).coerceAtLeast(1)
+    val position by remember(state) {
+        derivedStateOf {
+            if (!state.canScrollForward) 1f else (state.firstVisibleItemIndex.toFloat() / last()).coerceIn(0f, 1f)
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxHeight().width(32.dp)) {
+        val travel = (constraints.maxHeight - with(LocalDensity.current) { 56.dp.toPx() }).coerceAtLeast(1f)
+        Column(
+            Modifier
+                .offset { IntOffset(0, ((dragging ?: position) * travel).roundToInt()) }
+                .size(32.dp, 56.dp)
+                .clip(CircleShape)
+                .background(Color(0xE60B3A6B))
+                .pointerInput(travel) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragging = position },
+                        onDragEnd = { dragging = null },
+                        onDragCancel = { dragging = null },
+                        onVerticalDrag = { change, dy ->
+                            change.consume()
+                            val next = ((dragging ?: position) + dy / travel).coerceIn(0f, 1f)
+                            dragging = next
+                            val target = if (next >= 0.999f) state.layoutInfo.totalItemsCount - 1 else (next * last()).roundToInt()
+                            scope.launch { state.scrollToItem(target.coerceAtLeast(0)) }
+                        }
+                    )
+                },
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            repeat(2) { Box(Modifier.size(18.dp, 2.dp).background(Color.White.copy(alpha = 0.6f))) }
         }
     }
 }
