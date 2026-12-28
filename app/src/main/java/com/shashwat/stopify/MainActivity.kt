@@ -57,6 +57,23 @@ class MainActivity : ComponentActivity() {
     private lateinit var audioPlayer: SpotifyAudioPlayer
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController>? = null
 
+    /** Sekali saja: minta izin supaya tidak dibatasi penghemat baterai di background. */
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun askUnrestrictedBattery(prefs: android.content.SharedPreferences) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || prefs.getBoolean("asked_battery", false)) return
+        val power = getSystemService(android.os.PowerManager::class.java)
+        if (power.isIgnoringBatteryOptimizations(packageName)) return
+        val asked = runCatching {
+            startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        }.isSuccess
+        if (asked) prefs.edit().putBoolean("asked_battery", true).apply()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -107,6 +124,8 @@ class MainActivity : ComponentActivity() {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
             }
         }
+
+        askUnrestrictedBattery(prefs)
 
         setContent {
             val playbackState by audioPlayer.playbackState.collectAsState()

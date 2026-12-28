@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 79
+- Meminta izin bebas penghemat baterai (sekali), supaya tidak gampang dimatikan di background.
+
 ### 78
 - Tombol "Lainnya" di peta artis berwarna emas.
 - Lagu dengan artis tidak dikenal tidak lagi meminjam cover lagu lain.
