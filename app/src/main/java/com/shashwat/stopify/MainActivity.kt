@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.palette.graphics.Palette
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -105,13 +104,11 @@ class MainActivity : ComponentActivity() {
         }
         
         // Trigger token and cookie refresh in background webview (showing blocker only if no token is saved yet)
-        window.decorView.postDelayed({
-            if (!isDestroyed) SpotifyTokenManager.refreshAccessTokenInBackground(
-                this,
-                spotifyClient,
-                showLoadingModal = false
-            )
-        }, 1500L)
+        SpotifyTokenManager.refreshAccessTokenInBackground(
+            this,
+            spotifyClient,
+            showLoadingModal = false
+        )
 
         // Set up the token refresh hook for automatic background generation when an API gives up (401)
         spotifyClient.tokenRefreshHook = {
@@ -315,27 +312,6 @@ fun SimpMusicApp(
     var favoriteTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var userProfile by remember { mutableStateOf<SpotifyUserProfile?>(null) }
     var canvasEnabled by remember { mutableStateOf(false) } // video feature removed
-
-    // Layar pertama hanya tombol kontrol. ready: susun sisanya; settled: layar ringan boleh dibuang.
-    var ready by remember { mutableStateOf(false) }
-    var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.withFrameNanos { }
-        androidx.compose.runtime.withFrameNanos { }
-        // Baca database di background dulu, supaya tidak menahan ketukan.
-        withContext(Dispatchers.IO) {
-            runCatching {
-                com.shashwat.stopify.data.SongDb.dress(
-                    context.applicationContext,
-                    SpotifyTrack(id = "", uri = "content://warm", name = "", artist = "", album = "", coverUrl = null, durationMs = 0L)
-                )
-            }
-        }
-        delay(250)
-        ready = true
-        delay(700)
-        settled = true
-    }
 
     // Judul, artis, dan cover lagu lokal selalu diambil dari database.
     val dbContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -1146,9 +1122,9 @@ fun SimpMusicApp(
         }
     }
     val dbRevision = com.shashwat.stopify.data.SongDb.revision
-    val localNow = remember(playbackState.currentTrack, dbRevision, ready) { playbackState.currentTrack?.let { if (ready) dress(it) else it } }
+    val localNow = remember(playbackState.currentTrack, dbRevision) { playbackState.currentTrack?.let { dress(it) } }
     val uiTrack: SpotifyTrack? = remoteTrack ?: localNow
-        ?: remember(playbackHistory.firstOrNull(), dbRevision, ready) { playbackHistory.firstOrNull()?.let { if (ready) dress(it) else it } }
+        ?: remember(playbackHistory.firstOrNull(), dbRevision) { playbackHistory.firstOrNull()?.let { dress(it) } }
     val uiPlayback: PlaybackState = if (remoteNow != null && remoteTrack != null) {
         PlaybackState(
             currentTrack = remoteTrack,
@@ -1205,7 +1181,7 @@ fun SimpMusicApp(
                 .layerBackdrop(backdrop)
         ) {
             // Main Tab Content
-        if (ready) when (currentTab) {
+        when (currentTab) {
             NavigationTab.SEARCH -> {
                 SimpSearchScreen(
                     searchQuery = searchQuery,
@@ -1606,24 +1582,9 @@ fun SimpMusicApp(
         )
     }
 
-        val quickTrack = uiTrack
-        if (!settled && showFullPlayer && !showOnboarding && quickTrack != null) {
-            QuickControls(
-                track = quickTrack,
-                isPlaying = uiPlayback.isPlaying,
-                modifier = Modifier.zIndex(1900f),
-                onPlayPause = {
-                    if (playbackState.currentTrack == null || playbackState.error != null) playTrackInternal(quickTrack, addToHistory = false, addToPrevious = false, userChosen = false)
-                    else player.togglePlayPause()
-                },
-                onPrevious = { playPreviousTrack() },
-                onNext = { playNextTrack() }
-            )
-        }
-
     // Full Screen Player Dialog / Sheet
         AnimatedVisibility(
-            visible = ready && showFullPlayer && uiTrack != null,
+            visible = showFullPlayer && uiTrack != null,
             modifier = Modifier
                 .zIndex(2000f)
                 .fillMaxSize()
@@ -1772,44 +1733,6 @@ fun SimpMusicApp(
                 }
             )
         }
-        }
-    }
-}
-/** Layar pertama yang ringan: tanpa gambar, hanya judul dan tombol kontrol. */
-@Composable
-private fun QuickControls(
-    track: SpotifyTrack,
-    isPlaying: Boolean,
-    modifier: Modifier,
-    onPlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit
-) {
-    val ink = MaterialTheme.colorScheme.onBackground
-    androidx.compose.foundation.layout.Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(start = 24.dp, end = 24.dp, bottom = 100.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
-        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-    ) {
-        androidx.compose.material3.Text(track.name, color = ink, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-        androidx.compose.material3.Text(track.artist, color = ink.copy(alpha = 0.6f), maxLines = 1)
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            listOf(
-                "\u23EE\uFE0E" to onPrevious,
-                (if (isPlaying) "\u23F8\uFE0E" else "\u25B6\uFE0E") to onPlayPause,
-                "\u23ED\uFE0E" to onNext
-            ).forEach { (label, action) ->
-                androidx.compose.material3.TextButton(onClick = action, modifier = Modifier.size(88.dp)) {
-                    androidx.compose.material3.Text(label, color = ink, fontSize = 40.sp)
-                }
-            }
         }
     }
 }

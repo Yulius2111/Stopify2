@@ -10,6 +10,10 @@
 
 ## Catatan update (kumulatif)
 
+### 86
+- Volume pemutar audio 80%.
+- Layar awal kembali normal (layar kontrol ringan dari versi 80 dihapus).
+
 ### 85
 - Lagu gagal diputar dicoba lagi otomatis 3 kali, lalu lanjut ke lagu berikutnya.
 

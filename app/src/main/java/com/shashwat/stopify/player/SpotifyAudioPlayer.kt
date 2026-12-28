@@ -432,7 +432,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         exoPlayer?.play()
     }
 
-    private val OUTPUT_LEVEL = 0.9f
+    private val OUTPUT_LEVEL = 0.8f
 
     fun setVolume(volume: Float) {
         exoPlayer?.volume = volume.coerceIn(0f, 1f) * OUTPUT_LEVEL
