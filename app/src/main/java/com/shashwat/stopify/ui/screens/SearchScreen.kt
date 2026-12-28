@@ -76,7 +76,8 @@ fun SimpSearchScreen(
     onViewArtist: (artistUri: String, artistName: String) -> Unit = { _, _ -> },
     onToggleFavorite: (SpotifyTrack) -> Unit = {},
     isFavorite: (SpotifyTrack) -> Boolean = { false },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null
 ) {
     val focusManager = LocalFocusManager.current
     var selectedOptionTrack by remember { mutableStateOf<SpotifyTrack?>(null) }
@@ -84,6 +85,8 @@ fun SimpSearchScreen(
 
     // Debounced search as you type; clearing the field clears the results too.
     LaunchedEffect(searchQuery) {
+        // Di dalam Library, pencarian online hanya jalan saat Enter.
+        if (header != null) return@LaunchedEffect
         if (searchQuery.isBlank()) onSearch("")
         else if (searchQuery.length >= 2) {
             kotlinx.coroutines.delay(350)
@@ -109,56 +112,58 @@ fun SimpSearchScreen(
                 .fillMaxSize()
                 .padding(horizontal = PrismTokens.Space.gutter)
         ) {
-            ScreenHeader(title = "Search", start = 0.dp, end = 0.dp)
+            if (header != null) header() else {
+                ScreenHeader(title = "Search", start = 0.dp, end = 0.dp)
 
-            Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-            // Search text field
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = {
-                    onQueryChange(it)
-                },
-                placeholder = {
-                    Text(
-                        "Search...",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = {
-                            onQueryChange("")
-                            focusManager.clearFocus()
-                        }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                // Search text field
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        onQueryChange(it)
+                    },
+                    placeholder = {
+                        Text(
+                            "Search...",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = {
+                                onQueryChange("")
+                                focusManager.clearFocus()
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
-                    }
-                },
-                singleLine = true,
-                shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = glassFill(2f),
-                    unfocusedContainerColor = glassFill(1.3f),
-                    focusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = glassFill(2f),
+                        unfocusedContainerColor = glassFill(1.3f),
+                        focusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             // Filter Chips Row (when results available)
             if (searchResults.isNotEmpty()) {

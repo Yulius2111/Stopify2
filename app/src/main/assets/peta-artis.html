@@ -10,20 +10,19 @@
 html,body{margin:0;height:100%;background:#101318;color:#eef2f7;font-family:system-ui,sans-serif}
 body{display:flex;flex-direction:column}
 canvas{flex:1;min-height:0;width:100%;touch-action:none}
-p{text-align:center;margin:8px 16px 16px;color:#9aa8bb;font-size:14px}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="Peta artis, geser untuk memilih"></canvas>
-<p id="info" aria-live="polite">Tekan tombol refresh di atas.</p>
 <script>
-const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d'),info=$('info');
+const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d');
 let plays={};try{plays=JSON.parse(localStorage.getItem('plays'))||{}}catch{}
 const hue=s=>[...s].reduce((h,ch)=>(h*31+ch.charCodeAt(0))%360,7);
 let A=[['Nara Senja',3],['Bimo Laut',5],['Kirana Sore',2],['Teluk Sunyi',5],['Raka Vinyl',3]].map(([n,k])=>({n,h:hue(n),l:Array.from({length:k},(_,i)=>({t:'Lagu '+(i+1)}))}));
-let W,H,cx=0,cy=0,goal=[0,0],drag,sel,page=0,now,hits=[],P=[],an,wave,ac;
-const decks=[new Audio(),new Audio()],gains=[],S=100;
-let audio=decks[0];
+let W,H,cx=0,cy=0,goal=[0,0],drag,sel,page=0,now,hits=[],P=[];
+const S=100;
+// Keadaan player utama, dikirim dari aplikasi.
+let st={k:null,on:false,p:0,lv:null};
 let vx=0,vy=0,open=0;
 const spots=n=>{const o=[],N=Math.ceil(Math.sqrt(n))+2;for(let q=-N*2;q<=N*2;q++)for(let r=-N;r<=N;r++)o.push([S*(q+r/2),S*r*.866]);
   return o.sort((a,b)=>Math.hypot(a[0]*1.3,a[1])-Math.hypot(b[0]*1.3,b[1])||Math.atan2(a[1],a[0])-Math.atan2(b[1],b[0])).slice(0,n)};
@@ -33,7 +32,7 @@ function arrange(keep){
   P=spots(A.length);const i=keep?A.indexOf(keep):0;goal=P[i];[cx,cy]=goal;sel=keep||A[0];
 }
 const demo=A;
-function setLibrary(list,msg){
+function setLibrary(list){
   const map=new Map();
   for(const x of list){
     const key=x.artist.toLowerCase();
@@ -41,31 +40,16 @@ function setLibrary(list,msg){
     map.get(key).l.push({t:x.title,url:'/a/'+x.sha,art:x.art?'/art/'+x.sha:null,k:x.sha});
   }
   A=map.size?[...map.values()]:demo;page=0;arrange();
-  info.textContent=msg;
 }
-const say=m=>info.textContent=m;
-function stopAll(){decks.forEach(d=>{clearTimeout(d.stop);d.pause()})}
-
-function ramp(i,to){const p=gains[i].gain,t=ac.currentTime,v=p.value;p.cancelScheduledValues(t);p.setValueAtTime(v,t);p.linearRampToValueAtTime(to,t+1.5)}
-async function play(a,s){
-  if(!s.url){info.textContent='Ini contoh, belum ada audionya.';return}
-  if(now===s&&!audio.paused){decks.forEach(d=>{clearTimeout(d.stop);d.pause()});info.textContent='Jeda: '+s.t;return}
-  try{
-    if(!ac){ac=new AudioContext();an=ac.createAnalyser();an.fftSize=128;an.smoothingTimeConstant=.5;wave=new Uint8Array(64);an.connect(ac.destination);
-      decks.forEach((d,i)=>{gains[i]=ac.createGain();gains[i].gain.value=0;ac.createMediaElementSource(d).connect(gains[i]).connect(an)})}
-    ac.resume();Android.playing();
-    let n=decks.indexOf(audio);
-    if(now!==s){
-      const old=audio,o=n;n=1-o;const d=decks[n];
-      clearTimeout(d.stop);d.pause();d.src=s.url;
-      gains[n].gain.cancelScheduledValues(0);gains[n].gain.value=0;
-      await d.play();audio=d;now=s;
-      ramp(o,0);clearTimeout(old.stop);old.stop=setTimeout(()=>old.pause(),1600);
-      plays[s.k]=count(s)+1;try{localStorage.setItem('plays',JSON.stringify(plays))}catch{}
-    }else await audio.play();
-    ramp(n,1);
-    info.textContent='Diputar: '+s.t+' – '+a.n;
-  }catch{info.textContent='File ini tidak bisa diputar di browser.'}
+function setNow(k,on,p,lv){
+  st={k,on,p,lv};now=undefined;
+  if(k)for(const a of A){const s=a.l.find(x=>x.k===k);if(s){now=s;break}}
+}
+function play(a,s){
+  if(!s.url){Android.toast('Ini contoh, belum ada audionya.');return}
+  if(now===s){Android.toggle();return}
+  plays[s.k]=count(s)+1;try{localStorage.setItem('plays',JSON.stringify(plays))}catch{}
+  Android.play(JSON.stringify(a.l.map(x=>x.k)),a.l.indexOf(s));
 }
 function size(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0)}
 function circle(x,y,r){g.beginPath();g.arc(x,y,r,0,7)}
@@ -77,13 +61,13 @@ function cover(s,x,y,r,dim){
   g.save();circle(x,y,r);g.clip();g.drawImage(m,(m.naturalWidth-q)/2,(m.naturalHeight-q)/2,q,q,x-r,y-r,r*2,r*2);g.fillStyle=`rgba(0,0,0,${dim})`;g.fill();g.restore();
 }
 function ring(a){
-  const live=an&&!audio.paused&&a.l.includes(now),r=a.r+5;if(live)an.getByteFrequencyData(wave);
+  const live=st.on&&a.l.includes(now),r=a.r+5,t=performance.now()/180;
   g.lineCap='round';g.lineWidth=3.5;g.strokeStyle=`hsl(${a.h} 95% 68%)`;
   g.save();
   if(live){
     g.shadowColor=g.strokeStyle;g.shadowBlur=8;
   }
-  for(let i=0;i<48;i++){const v=i/48*6.283,l=live?3+(wave[i<24?i:47-i]/255)**2.2*26:2;
+  for(let i=0;i<48;i++){const v=i/48*6.283,j=i<24?i:47-i,l=live?3+(st.lv?st.lv[j<8?0:j<16?1:2]:.25)*(.55+.45*Math.abs(Math.sin(j*1.7+t)))*26:2;
     g.beginPath();g.moveTo(a.x+Math.cos(v)*r,a.y+Math.sin(v)*r);g.lineTo(a.x+Math.cos(v)*(r+l),a.y+Math.sin(v)*(r+l));g.stroke()}
   g.restore();
 }
@@ -96,7 +80,7 @@ function fade(a,s){
   g.save();g.globalAlpha*=a.mix*a.mix*(3-2*a.mix);cover(s,a.x,a.y,a.r,0);g.restore();
 }
 function progress(a){
-  const end=Math.min(1,audio.currentTime/audio.duration||0)*6.2832;if(!end)return;
+  const end=st.p*6.2832;if(!end)return;
   const R=a.r+2;
   g.lineCap='round';g.lineWidth=3;g.strokeStyle='#fff';
   g.beginPath();g.arc(a.x,a.y,R,-1.5708,end-1.5708);g.stroke();
@@ -124,7 +108,7 @@ function draw(t){
     g.fillStyle='#fff';
     if(a===sel){g.font=`700 ${13*k}px system-ui`;g.fillText(cut(a.n,15),a.x,a.y)}
     else{g.font=`600 ${a.r*.28}px system-ui`;g.fillText(cut(a.n,12),a.x,a.y)}
-    if(a!==sel&&!audio.paused&&a.l.includes(now))ring(a);
+    if(a!==sel&&st.on&&a.l.includes(now))ring(a);
     else if(a!==sel){const n=Math.min(a.l.length,12),q=a.r*.12;g.fillStyle=`hsl(${a.h} 70% 72% / .18)`;
       for(let j=0;j<n;j++){const v=-1.5708+j*6.2832/n;circle(a.x+Math.cos(v)*(a.r+q+3),a.y+Math.sin(v)*(a.r+q+3),q);g.fill()}}
   });

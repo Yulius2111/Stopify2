@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -111,7 +112,9 @@ fun SimpLibraryScreen(
     homeData: com.shashwat.stopify.data.SpotifyHomeData? = null,
     onRefresh: () -> Unit = {},
     onOpenRecents: () -> Unit = {},
-    onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> }
+    onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> },
+    onOnlineSearch: (String) -> Unit = {},
+    onlineResults: @Composable (header: @Composable () -> Unit, query: String, setQuery: (String) -> Unit) -> Unit = { _, _, _ -> }
 ) {
     var rescan by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -134,6 +137,15 @@ fun SimpLibraryScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var searchOnline by remember { mutableStateOf(true) }
+    var focusSearch by remember { mutableStateOf(false) }
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    fun closeSearch() {
+        isSearchExpanded = false
+        searchQuery = ""
+        onOnlineSearch("")
+    }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
     val accentGreen = MaterialTheme.colorScheme.primary
@@ -223,8 +235,7 @@ fun SimpLibraryScreen(
     }
 
     androidx.activity.compose.BackHandler(enabled = isSearchExpanded) {
-        isSearchExpanded = false
-        searchQuery = ""
+        closeSearch()
     }
 
     val top: @Composable (LibraryFilter) -> Unit = { selectedFilter ->
@@ -243,8 +254,11 @@ fun SimpLibraryScreen(
                         Icons.Rounded.Search,
                         if (isSearchExpanded) "Close library search" else "Search library"
                     ) {
-                        isSearchExpanded = !isSearchExpanded
-                        if (!isSearchExpanded) searchQuery = ""
+                        if (isSearchExpanded) closeSearch()
+                        else {
+                            isSearchExpanded = true
+                            focusSearch = true
+                        }
                     }
                     RoundAction(
                         if (viewMode == LibraryViewMode.LIST) Icons.Rounded.GridView else Icons.Rounded.FormatListBulleted,
@@ -278,9 +292,10 @@ fun SimpLibraryScreen(
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .background(glassFill(1.3f))
@@ -302,7 +317,7 @@ fun SimpLibraryScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Cari file di perangkat...",
+                                        text = if (searchOnline) "Cari online..." else "Cari file di perangkat...",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     )
@@ -311,14 +326,27 @@ fun SimpLibraryScreen(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
                                     singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                                    ),
+                                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                                        if (searchOnline) onOnlineSearch(searchQuery)
+                                        focusManager.clearFocus()
+                                    }),
                                     textStyle = TextStyle(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 16.sp,
                                         fontFamily = com.shashwat.stopify.ui.theme.PrismFont
                                     ),
                                     cursorBrush = SolidColor(accentGreen),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
                                 )
+                                LaunchedEffect(focusSearch) {
+                                    if (focusSearch) {
+                                        searchFocus.requestFocus()
+                                        focusSearch = false
+                                    }
+                                }
                             }
                             if (searchQuery.isNotEmpty()) {
                                 Icon(
@@ -331,6 +359,15 @@ fun SimpLibraryScreen(
                                 )
                             }
                         }
+                    }
+                    PrismChip(
+                        selected = searchOnline,
+                        label = if (searchOnline) "Online" else "Local",
+                        onClick = {
+                            searchOnline = !searchOnline
+                            if (searchOnline && searchQuery.isNotBlank()) onOnlineSearch(searchQuery)
+                        }
+                    )
                     }
                 }
                 if (!isSearchExpanded) LazyRow(
@@ -414,14 +451,18 @@ fun SimpLibraryScreen(
                     clip = moving > 0f
                 }
             ) {
-                if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
+                if (isSearchExpanded && searchOnline) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                        onlineResults({ top(selectedFilter) }, searchQuery) { searchQuery = it }
+                    }
+                } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     Box(Modifier.fillMaxSize().statusBarsPadding()) {
                         DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
                     }
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
-                    Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 140.dp)) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 84.dp)) {
                         Box(Modifier.padding(horizontal = PrismTokens.Space.gutter)) { top(selectedFilter) }
-                        ArtistMap(Modifier.weight(1f).fillMaxWidth())
+                        ArtistMap(Modifier.weight(1f).fillMaxWidth(), onPlayLocal)
                     }
                 } else LazyColumn(
                     modifier = Modifier.fillMaxSize(),

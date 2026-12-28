@@ -20,29 +20,49 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.shashwat.stopify.data.LocalMusic
 import com.shashwat.stopify.data.SongDb
+import com.shashwat.stopify.data.SpotifyTrack
+import com.shashwat.stopify.player.AudioLevels
 import com.shashwat.stopify.player.SpotifyAudioPlayer
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FilterInputStream
 
 /** WebView peta artis disimpan di sini supaya lagu tetap jalan saat pindah tab. */
 private object Peta {
     var web: WebView? = null
+    var onPlay: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> }
+    /** uri lagu -> sha, untuk menandai lagu yang sedang diputar di peta. */
+    private var shaByUri: Map<String, String> = emptyMap()
+
+    /** Memutar daftar lagu artis di player utama. */
+    fun play(context: Context, shas: String, index: Int) {
+        scope.launch {
+            val wanted = JSONArray(shas)
+            val db = withContext(Dispatchers.IO) { SongDb.read(context) }
+            val local = LocalMusic.load(context).associateBy { it.uri }
+            val picked = (0 until wanted.length()).map { i ->
+                db.optJSONObject(wanted.getString(i))?.let { local[it.optString("uri")] }
+            }
+            val tracks = picked.filterNotNull()
+            val start = tracks.indexOf(picked.getOrNull(index))
+            if (start >= 0) onPlay(tracks, start)
+            else Toast.makeText(context, "File tidak ditemukan. Tekan refresh.", Toast.LENGTH_SHORT).show()
+        }
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun show(context: Context, message: String? = null) {
+    fun show(context: Context) {
         scope.launch {
-            val (list, waiting) = withContext(Dispatchers.IO) {
+            val list = withContext(Dispatchers.IO) {
                 val list = JSONArray()
                 SongDb.songs(context).forEach { (sha, e) -> list.put(JSONObject(e.toString()).put("sha", sha)) }
-                list to SongDb.pending(context).size
+                list
             }
-            val text = message ?: if (list.length() == 0) "Belum ada data. Tekan tombol refresh di atas."
-            else "${list.length()} lagu, $waiting belum dirapikan."
-            web?.evaluateJavascript("setLibrary($list,${JSONObject.quote(text)})", null)
+            shaByUri = (0 until list.length()).associate { list.getJSONObject(it).let { e -> e.optString("uri") to e.getString("sha") } }
+            web?.evaluateJavascript("setLibrary($list)", null)
         }
     }
 
@@ -55,17 +75,15 @@ private object Peta {
         )
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
-        view.settings.mediaPlaybackRequiresUserGesture = false
         view.addJavascriptInterface(object {
+            @JavascriptInterface fun toast(text: String) { view.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
+            @JavascriptInterface fun play(shas: String, index: Int) { view.post { Peta.play(context, shas, index) } }
+            @JavascriptInterface fun toggle() { view.post { SpotifyAudioPlayer.getInstance(context).togglePlayPause() } }
             @JavascriptInterface fun ready() { show(context) }
-            @JavascriptInterface fun playing() { view.post { SpotifyAudioPlayer.getInstance(context).pause() } }
         }, "Android")
-        // Geser di area peta menggerakkan peta; geser di judul atau teks bawah pindah tab.
+        // Semua geseran di area peta milik peta; pindah tab lewat judul dan tombol tab.
         view.setOnTouchListener { v, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                val inMap = event.y < v.height - 50 * v.resources.displayMetrics.density
-                v.parent?.requestDisallowInterceptTouchEvent(inMap)
-            }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
             false
         }
         view.webViewClient = object : WebViewClient() {
@@ -73,18 +91,26 @@ private object Peta {
                 if (request.url.host == "peta.local") serve(context, request) else null
         }
         view.loadUrl("https://peta.local/index.html")
-        // Pemutar utama mulai bunyi: hentikan suara peta.
+        // Peta mengikuti player utama: lagu aktif, progres, dan irama.
         scope.launch {
-            var was = false
-            SpotifyAudioPlayer.getInstance(context).playbackState.collect {
-                if (it.isPlaying && !was) view.evaluateJavascript("stopAll()", null)
-                was = it.isPlaying
+            val player = SpotifyAudioPlayer.getInstance(context)
+            while (true) {
+                val state = player.playbackState.value
+                if (view.isShown) {
+                    val sha = state.currentTrack?.uri?.let { shaByUri[it] }
+                    val progress = if (state.durationMs > 0) state.currentPositionMs.toDouble() / state.durationMs else 0.0
+                    val levels = AudioLevels.current()?.joinToString(",", "[", "]") ?: "null"
+                    view.evaluateJavascript(
+                        "setNow(${sha?.let { JSONObject.quote(it) } ?: "null"},${state.isPlaying},${progress.coerceIn(0.0, 1.0)},$levels)", null
+                    )
+                }
+                delay(if (state.isPlaying && view.isShown) 60L else 300L)
             }
         }
     }
 
     private fun serve(context: Context, request: WebResourceRequest): WebResourceResponse? {
-        return runCatching {
+        return runCatching<WebResourceResponse?> {
         val parts = request.url.pathSegments
         if (parts.first() == "index.html") return WebResourceResponse("text/html", "utf-8", context.assets.open("peta-artis.html"))
         if (parts[0] == "art") {
@@ -98,31 +124,7 @@ private object Peta {
             val art = try { tags.setDataSource(context, uri); tags.embeddedPicture } finally { tags.release() }
             return WebResourceResponse("image/jpeg", null, art!!.inputStream())
         }
-        // Audio dengan dukungan Range (m4a perlu lompat ke akhir file).
-        val size = entry.getLong("size")
-        val range = request.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value
-            ?.removePrefix("bytes=")?.split("-")
-        val from = range?.getOrNull(0)?.toLongOrNull() ?: 0L
-        val to = range?.getOrNull(1)?.toLongOrNull() ?: (size - 1)
-        val input = context.contentResolver.openInputStream(uri)!!
-        var skipped = 0L
-        while (skipped < from) {
-            val n = input.skip(from - skipped)
-            if (n <= 0) break
-            skipped += n
-        }
-        val limited = object : FilterInputStream(input) {
-            var left = to - from + 1
-            override fun read(): Int = if (left <= 0) -1 else super.read().also { left-- }
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                if (left <= 0) return -1
-                return super.read(b, off, minOf(len.toLong(), left).toInt()).also { if (it > 0) left -= it }
-            }
-        }
-        val type = context.contentResolver.getType(uri) ?: "audio/mpeg"
-        val headers = mutableMapOf("Accept-Ranges" to "bytes", "Content-Length" to "${to - from + 1}")
-        if (range != null) headers["Content-Range"] = "bytes $from-$to/$size"
-        WebResourceResponse(type, null, if (range != null) 206 else 200, if (range != null) "Partial Content" else "OK", headers, limited)
+        null
         }.getOrNull()
     }
 }
@@ -152,10 +154,13 @@ internal object LibraryScan {
         val app = context.applicationContext
         if (running) return
         running = true
-        Peta.web?.evaluateJavascript("say('Memindai lagu...')", null)
         Peta.scope.launch {
             val added = withContext(Dispatchers.IO) { runCatching { SongDb.scan(app) }.getOrNull() }
-            Peta.show(app, if (added == null) "Gagal memindai lagu." else null)
+            Peta.show(app)
+            val summary = if (added == null) "Gagal memindai lagu." else withContext(Dispatchers.IO) {
+                "${SongDb.songs(app).size} lagu, ${SongDb.pending(app).size} belum dirapikan."
+            }
+            Toast.makeText(app, summary, Toast.LENGTH_SHORT).show()
             running = false
             if (added != null) nextAi(app)
         }
@@ -178,8 +183,9 @@ private fun saveList(context: Context, text: String): Uri {
 }
 
 @Composable
-fun ArtistMap(modifier: Modifier = Modifier) {
+fun ArtistMap(modifier: Modifier = Modifier, onPlay: (List<SpotifyTrack>, Int) -> Unit) {
     val app = LocalContext.current.applicationContext
+    SideEffect { Peta.onPlay = onPlay }
     AndroidView(
         factory = { Peta.view(app).also { (it.parent as? ViewGroup)?.removeView(it) } },
         modifier = modifier

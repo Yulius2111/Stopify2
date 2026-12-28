@@ -1064,7 +1064,38 @@ fun SimpMusicApp(
                     },
                     onToggleFavorite = onToggleFavoriteLambda,
                     isFavorite = { favoriteTrackIds.contains(it.id) },
-                    userProfile = userProfile
+                    userProfile = userProfile,
+                    onOnlineSearch = { performSearch(it) },
+                    onlineResults = { header, query, setQuery ->
+                        SimpSearchScreen(
+                            header = header,
+                            searchQuery = query,
+                            onQueryChange = setQuery,
+                            onSearch = { performSearch(it) },
+                            searchResults = searchResults,
+                            isSearching = isSearchLoading,
+                            playbackState = playbackState,
+                            onMediaItemClick = { playMediaItem(it) },
+                            onPlayTrack = { playTrackInternal(it) },
+                            onPlayNext = { track ->
+                                playbackQueue.add(0, track)
+                                statusLog = "'${track.name}' will play next"
+                            },
+                            onAddToQueue = { track ->
+                                playbackQueue.add(track)
+                                statusLog = "Added '${track.name}' to queue"
+                            },
+                            onAddToPlaylist = { trackToAddToPlaylist = it },
+                            onViewAlbum = { viewingAlbumUri = it },
+                            onViewArtist = { artistUri, artistName ->
+                                viewingArtistUri = artistUri
+                                viewingArtistName = artistName
+                                viewingArtistCover = null
+                            },
+                            onToggleFavorite = onToggleFavoriteLambda,
+                            isFavorite = { favoriteTrackIds.contains(it.id) }
+                        )
+                    }
                 )
             }
         }

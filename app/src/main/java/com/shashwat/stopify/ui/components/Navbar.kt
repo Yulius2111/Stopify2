@@ -85,17 +85,6 @@ fun SimpDock(
                     .glassSurface(cardShape, 12.dp)
             ) { player() }
         }
-        Row(
-            modifier = Modifier
-                .glassSurface(NavPillShape, 10.dp)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NavigationTab.values().forEach { item ->
-                DockTab(item = item, selected = currentTab == item, onClick = { onTabSelect(item) })
-            }
-        }
     }
 }
 
