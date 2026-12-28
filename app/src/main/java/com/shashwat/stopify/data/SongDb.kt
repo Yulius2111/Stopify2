@@ -1,17 +1,21 @@
 package com.shashwat.stopify.data
 
+import android.content.ContentUris
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.provider.DocumentsContract
+import android.provider.MediaStore
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
 /** Database pusat peta artis: kunci SHA-256 isi file; berisi artis, judul, dan nama asli. */
 object SongDb {
-    const val LIMIT = 30
-    private class Found(val uri: Uri, val name: String, val size: Long, val modified: Long)
+    /** Jumlah lagu per sekali "Rapikan (AI)", agar alamat halaman AI tidak kepanjangan. */
+    private const val AI_BATCH = 30
+    private class Found(val uri: Uri, val name: String, val size: Long, val modified: Long, val excluded: Boolean)
 
     private fun file(context: Context) = File(context.filesDir, "peta_db.json")
 
@@ -29,28 +33,44 @@ object SongDb {
 
     private fun norm(text: String) = text.lowercase().replace(Regex("[^a-z0-9]"), "")
 
-    private fun list(context: Context, tree: Uri): List<Found> {
+    /** Semua lagu di HP menurut MediaStore, tanpa batas jumlah. Gagal baca = error, bukan daftar kosong. */
+    private fun list(context: Context): List<Found> {
         val out = mutableListOf<Found>()
-        val folders = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(tree)))
+        val media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.DATA
         )
-        val audio = Regex(".*\\.(mp3|m4a|aac|ogg|opus|flac|wav)", RegexOption.IGNORE_CASE)
-        while (folders.isNotEmpty()) {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folders.removeFirst())
-            context.contentResolver.query(children, columns, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val name = c.getString(1) ?: continue
-                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) folders.add(c.getString(0))
-                    else if (audio.matches(name)) out.add(
-                        Found(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name, c.getLong(3), c.getLong(4))
-                    )
-                }
+        val excluded = LocalMusic.excluded(context)
+        context.contentResolver.query(media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)!!.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                val folder = c.getString(4)?.substringBeforeLast('/')
+                out.add(Found(ContentUris.withAppendedId(media, c.getLong(0)), name, c.getLong(2), c.getLong(3), folder in excluded))
             }
         }
-        return out.sortedByDescending { it.modified }.take(LIMIT)
+        return out
+    }
+
+    fun cover(context: Context, sha: String) = File(File(context.filesDir, "covers"), "$sha.jpg")
+
+    /** Cover disimpan kecil sekali saja, supaya peta artis cepat dibuka. */
+    private fun cacheCover(context: Context, sha: String, uri: Uri) {
+        val target = cover(context, sha)
+        if (target.exists()) return
+        runCatching {
+            val tags = MediaMetadataRetriever()
+            val bytes = try { tags.setDataSource(context, uri); tags.embeddedPicture } finally { tags.release() }
+            if (bytes == null) return
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
+            val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })!!
+            target.parentFile!!.mkdirs()
+            target.outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            image.recycle()
+        }
     }
 
     private fun sha(context: Context, uri: Uri): String {
@@ -66,18 +86,26 @@ object SongDb {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** File yang sudah ada di database dilewati. Mengembalikan jumlah lagu baru. */
-    fun scan(context: Context, tree: Uri): Int {
+    /**
+     * Scan penuh. Lagu yang sudah ada di database tidak dibaca ulang; yang filenya sudah tidak ada dihapus.
+     * Lagu di folder dikecualikan disembunyikan saja. Mengembalikan jumlah lagu baru.
+     */
+    fun scan(context: Context): Int {
         val db = read(context)
         val known = db.keys().asSequence().associateBy { db.getJSONObject(it).let { e -> "${e.optString("uri")}|${e.optLong("size")}|${e.optLong("modified")}" } }
         val seed = context.assets.open("peta-seed.txt").bufferedReader().readLines()
             .map { it.split("|") }.filter { it.size == 3 }.associateBy { norm(it[2]) }
-        val found = list(context, tree)
+        val found = list(context)
+        val present = mutableSetOf<String>()
         db.keys().forEach { db.getJSONObject(it).put("here", false) }
         var added = 0
         for (f in found) {
             var key = known["${f.uri}|${f.size}|${f.modified}"]
+            // File di folder dikecualikan hanya dibaca kalau mungkin sama dengan lagu yang sudah tersimpan.
+            if (key == null && f.excluded && db.keys().asSequence().none { db.getJSONObject(it).optLong("size") == f.size }) continue
             if (key == null) key = runCatching { sha(context, f.uri) }.getOrNull() ?: continue
+            present.add(key)
+            if (f.excluded) continue
             val old = db.optJSONObject(key)
             val entry = old ?: JSONObject().also { e ->
                 added++
@@ -102,6 +130,19 @@ object SongDb {
             }
             entry.put("uri", f.uri.toString()).put("size", f.size).put("modified", f.modified).put("here", true)
             db.put(key, entry)
+            if (entry.optBoolean("art")) cacheCover(context, key, f.uri)
+        }
+        db.keys().asSequence().toList().filter { it !in present }.forEach {
+            db.remove(it)
+            cover(context, it).delete()
+        }
+        // Hasil "Rapikan (AI)" yang masuk selama scan tidak boleh tertimpa.
+        val latest = read(context)
+        db.keys().forEach { key ->
+            val now = latest.optJSONObject(key)
+            if (now != null && now.optBoolean("parsed")) {
+                db.getJSONObject(key).put("artist", now.getString("artist")).put("title", now.getString("title")).put("parsed", true)
+            }
         }
         write(context, db)
         return added
@@ -110,7 +151,7 @@ object SongDb {
     fun prompt(context: Context): String =
         "Rapikan nama file lagu berikut menjadi nama artis dan judul asli. Balas HANYA di dalam satu blok kode, " +
             "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah.\n" +
-            pending(context).joinToString("\n") { (sha, e) -> "${sha.take(10)} = ${e.optString("file").replace('|', ' ')}" }
+            pending(context).take(AI_BATCH).joinToString("\n") { (sha, e) -> "${sha.take(10)} = ${e.optString("file").replace('|', ' ')}" }
 
     /** Membaca baris KODE|Artis|Judul dari teks apa pun. Mengembalikan jumlah lagu yang masuk. */
     fun apply(context: Context, text: String): Int {

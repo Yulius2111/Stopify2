@@ -9,6 +9,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -135,6 +137,29 @@ fun SimpLibraryScreen(
 
     val accentGreen = MaterialTheme.colorScheme.primary
 
+    // Satu-satunya tombol refresh: scan lagu di HP, perbarui database, dan muat ulang pustaka.
+    val askScan = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { if (it) { LibraryScan.start(context); rescan++ } }
+    var turns by remember { mutableIntStateOf(0) }
+    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(turns, LibraryScan.running) {
+        if (turns == 0 && !LibraryScan.running) return@LaunchedEffect
+        do {
+            spin.snapTo(spin.value % 360f)
+            spin.animateTo(360f, androidx.compose.animation.core.tween(700, easing = androidx.compose.animation.core.LinearEasing))
+        } while (LibraryScan.running)
+        spin.snapTo(0f)
+    }
+
+    // Geser kanan/kiri untuk pindah tab.
+    fun stepTab(step: Int) {
+        val tabs = LibraryFilter.values()
+        selectedFilter = tabs[(selectedFilter.ordinal + step).coerceIn(0, tabs.lastIndex)]
+    }
+    val chips = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(selectedFilter) { chips.animateScrollToItem((selectedFilter.ordinal - 1).coerceAtLeast(0)) }
+
     fun refreshData() {
         isLoadingPlaylists = true
         coroutineScope.launch {
@@ -226,7 +251,14 @@ fun SimpLibraryScreen(
     val top: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ScreenHeader(title = "Library", start = 0.dp, end = 0.dp) {
-                    RoundAction(Icons.Rounded.Refresh, "Refresh") { refreshData(); onRefresh(); rescan++ }
+                    RoundAction(Icons.Rounded.Refresh, "Refresh", iconModifier = Modifier.rotate(spin.value)) {
+                        turns++
+                        refreshData(); onRefresh(); rescan++
+                        val permission = com.shashwat.stopify.data.LocalMusic.permission
+                        if (context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            LibraryScan.start(context)
+                        } else askScan.launch(permission)
+                    }
                     RoundAction(
                         Icons.Rounded.Search,
                         if (isSearchExpanded) "Close library search" else "Search library"
@@ -322,6 +354,7 @@ fun SimpLibraryScreen(
                     }
                 }
                 if (!isSearchExpanded) LazyRow(
+                    state = chips,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp)
                 ) {
@@ -352,6 +385,14 @@ fun SimpLibraryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .pointerInput(isSearchExpanded) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (!isSearchExpanded && kotlin.math.abs(total) > 60.dp.toPx()) stepTab(if (total < 0) 1 else -1) },
+                    onHorizontalDrag = { _, dx -> total += dx }
+                )
+            }
     ) {
         if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -360,7 +401,7 @@ fun SimpLibraryScreen(
         } else if (selectedFilter == LibraryFilter.ARTISTS) {
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 140.dp)) {
                 Box(Modifier.padding(horizontal = PrismTokens.Space.gutter)) { top() }
-                ArtistMap(Modifier.weight(1f).fillMaxWidth())
+                ArtistMap(Modifier.weight(1f).fillMaxWidth()) { stepTab(it) }
             }
         } else LazyColumn(
             modifier = Modifier.fillMaxSize(),

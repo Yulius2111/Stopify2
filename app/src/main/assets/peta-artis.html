@@ -10,16 +10,15 @@
 html,body{margin:0;height:100%;background:#101318;color:#eef2f7;font-family:system-ui,sans-serif}
 body{display:flex;flex-direction:column}
 nav{display:flex;gap:8px;justify-content:center;padding:12px}
-button{font:600 14px system-ui;border:0;border-radius:20px;padding:10px 18px;background:#eef2f7;color:#101318}
-button+button{background:#242b36;color:#eef2f7}
+button{font:600 14px system-ui;border:0;border-radius:20px;padding:10px 18px;background:#242b36;color:#eef2f7}
 canvas{flex:1;min-height:0;width:100%;touch-action:none}
 p{text-align:center;margin:8px 16px 16px;color:#9aa8bb;font-size:14px}
 </style>
 </head>
 <body>
-<nav><button id="bd">Scan folder</button><button id="bf">Rapikan (AI)</button></nav>
+<nav><button id="bf">Rapikan (AI)</button></nav>
 <canvas id="c" aria-label="Peta artis, geser untuk memilih"></canvas>
-<p id="info" aria-live="polite">Contoh tampilan. Scan folder musikmu.</p>
+<p id="info" aria-live="polite">Tekan tombol refresh di atas.</p>
 <script>
 const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d'),info=$('info');
 let plays={};try{plays=JSON.parse(localStorage.getItem('plays'))||{}}catch{}
@@ -36,6 +35,7 @@ function arrange(keep){
   A.sort((a,b)=>total(b)-total(a)||b.l.length-a.l.length);A.forEach(a=>a.l.sort((x,y)=>count(y)-count(x)));
   P=spots(A.length);const i=keep?A.indexOf(keep):0;goal=P[i];[cx,cy]=goal;sel=keep||A[0];
 }
+const demo=A;
 function setLibrary(list,msg){
   const map=new Map();
   for(const x of list){
@@ -43,12 +43,12 @@ function setLibrary(list,msg){
     if(!map.has(key))map.set(key,{n:x.artist,h:hue(x.artist),l:[]});
     map.get(key).l.push({t:x.title,url:'/a/'+x.sha,art:x.art?'/art/'+x.sha:null,k:x.sha});
   }
-  if(map.size){A=[...map.values()];page=0;arrange()}
+  A=map.size?[...map.values()]:demo;page=0;arrange();
   info.textContent=msg;
 }
 const say=m=>info.textContent=m;
 function stopAll(){decks.forEach(d=>{clearTimeout(d.stop);d.pause()})}
-$('bd').onclick=()=>Android.pickFolder();$('bf').onclick=()=>Android.openAi();
+$('bf').onclick=()=>Android.openAi();
 function ramp(i,to){const p=gains[i].gain,t=ac.currentTime,v=p.value;p.cancelScheduledValues(t);p.setValueAtTime(v,t);p.linearRampToValueAtTime(to,t+1.5)}
 async function play(a,s){
   if(!s.url){info.textContent='Ini contoh, belum ada audionya.';return}
@@ -160,7 +160,13 @@ c.onpointerup=e=>{if(!drag)return;const b=c.getBoundingClientRect(),x=e.clientX-
   if(h){if(h.s.next)page=(page+1)%h.s.next;else play(sel,h.s)}
   else{const i=A.findIndex(a=>Math.hypot(x-a.x,y-a.y)<a.r+10);if(i>=0)goal=P[i]}};
 c.onpointercancel=()=>{drag=null;goal=P[near()[1]]};
-new ResizeObserver(size).observe(c);size();P=spots(A.length);sel=A[0];requestAnimationFrame(draw);Android.ready();
+new ResizeObserver(size).observe(c);size();
+// Geser di luar peta (baris tombol atau teks bawah) berpindah tab.
+let sx=null,sy=0;
+addEventListener('touchstart',e=>{sx=e.target===c?null:e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+addEventListener('touchend',e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;
+  if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)Android.swipe(dx<0?1:-1)},{passive:true});
+P=spots(A.length);sel=A[0];requestAnimationFrame(draw);Android.ready();
 </script>
 </body>
 </html>

@@ -256,6 +256,7 @@ fun RoundAction(
     description: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    iconModifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
@@ -263,7 +264,7 @@ fun RoundAction(
         modifier.size(44.dp).clip(CircleShape).background(glassFill(1.4f)).border(1.dp, glassEdge(), CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, description, Modifier.size(22.dp), tint = tint) }
+    ) { Icon(icon, description, iconModifier.size(22.dp), tint = tint) }
 }
 
 /** A top-level page's heading: a big light title, an optional quiet line under it, round actions on the right. */

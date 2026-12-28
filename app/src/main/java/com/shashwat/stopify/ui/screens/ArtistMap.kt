@@ -4,15 +4,12 @@ import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +30,7 @@ import java.io.FilterInputStream
 /** WebView peta artis disimpan di sini supaya lagu tetap jalan saat pindah tab. */
 private object Peta {
     var web: WebView? = null
-    var onPick: () -> Unit = {}
+    var onSwipe: (Int) -> Unit = {}
     var onAi: () -> Unit = {}
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -44,7 +41,7 @@ private object Peta {
                 SongDb.songs(context).forEach { (sha, e) -> list.put(JSONObject(e.toString()).put("sha", sha)) }
                 list to SongDb.pending(context).size
             }
-            val text = message ?: if (list.length() == 0) "Contoh tampilan. Scan folder musikmu."
+            val text = message ?: if (list.length() == 0) "Belum ada data. Tekan tombol refresh di atas."
             else "${list.length()} lagu, $waiting belum dirapikan."
             web?.evaluateJavascript("setLibrary($list,${JSONObject.quote(text)})", null)
         }
@@ -61,7 +58,7 @@ private object Peta {
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false
         view.addJavascriptInterface(object {
-            @JavascriptInterface fun pickFolder() { view.post { onPick() } }
+            @JavascriptInterface fun swipe(step: Int) { view.post { onSwipe(step) } }
             @JavascriptInterface fun openAi() { view.post { onAi() } }
             @JavascriptInterface fun ready() { show(context) }
             @JavascriptInterface fun playing() { view.post { SpotifyAudioPlayer.getInstance(context).pause() } }
@@ -85,6 +82,10 @@ private object Peta {
         return runCatching {
         val parts = request.url.pathSegments
         if (parts.first() == "index.html") return WebResourceResponse("text/html", "utf-8", context.assets.open("peta-artis.html"))
+        if (parts[0] == "art") {
+            val saved = SongDb.cover(context, parts[1])
+            if (saved.exists()) return WebResourceResponse("image/jpeg", null, saved.inputStream())
+        }
         val entry = SongDb.read(context).getJSONObject(parts[1])
         val uri = Uri.parse(entry.getString("uri"))
         if (parts[0] == "art") {
@@ -121,6 +122,24 @@ private object Peta {
     }
 }
 
+/** Scan penuh yang dipicu tombol refresh Library. Tetap jalan walau pindah tab. */
+internal object LibraryScan {
+    var running by mutableStateOf(false)
+        private set
+
+    fun start(context: Context) {
+        val app = context.applicationContext
+        if (running) return
+        running = true
+        Peta.web?.evaluateJavascript("say('Memindai lagu...')", null)
+        Peta.scope.launch {
+            val added = withContext(Dispatchers.IO) { runCatching { SongDb.scan(app) }.getOrNull() }
+            Peta.show(app, if (added == null) "Gagal memindai lagu." else null)
+            running = false
+        }
+    }
+}
+
 /** Simpan daftar ke Download (dan dipakai sebagai lampiran di Google AI). */
 private fun saveList(context: Context, text: String): Uri {
     if (Build.VERSION.SDK_INT >= 29) {
@@ -137,7 +156,7 @@ private fun saveList(context: Context, text: String): Uri {
 }
 
 @Composable
-fun ArtistMap(modifier: Modifier = Modifier) {
+fun ArtistMap(modifier: Modifier = Modifier, onSwipe: (Int) -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext
     var ai by remember { mutableStateOf<Pair<String, Uri>?>(null) }
@@ -151,18 +170,8 @@ fun ArtistMap(modifier: Modifier = Modifier) {
         ai = prompt to saveList(app, prompt)
     }
 
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree == null) return@rememberLauncherForActivityResult
-        context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        Peta.web?.evaluateJavascript("say('Memindai folder...')", null)
-        Peta.scope.launch {
-            val added = withContext(Dispatchers.IO) { runCatching { SongDb.scan(app, tree) }.getOrNull() }
-            Peta.show(app, if (added == null) "Gagal memindai folder." else null)
-            if (added != null && added > 0) openAi()
-        }
-    }
     SideEffect {
-        Peta.onPick = { folder.launch(null) }
+        Peta.onSwipe = onSwipe
         Peta.onAi = { openAi() }
     }
 
