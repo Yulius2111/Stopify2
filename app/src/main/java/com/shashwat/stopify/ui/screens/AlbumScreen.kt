@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.screens
 
+import com.shashwat.stopify.ui.components.trackKeys
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -299,7 +300,8 @@ fun SimpAlbumScreen(
                 }
 
                 // Track list
-                itemsIndexed(album.tracks) { index, track ->
+                val keys = trackKeys(album.tracks)
+                itemsIndexed(album.tracks, key = { index, _ -> keys[index] }) { index, track ->
                     val isCurrent = playbackState.currentTrack?.uri == track.uri
                     SimpTrackItem(
                         track = track,

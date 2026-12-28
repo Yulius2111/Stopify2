@@ -75,10 +75,9 @@ private object Peta {
         scope.launch {
             val wanted = JSONArray(shas)
             val db = withContext(Dispatchers.IO) { SongDb.read(context) }
-            val local = LocalMusic.load(context).associateBy { it.uri }
-            val picked = (0 until wanted.length()).map { i ->
-                db.optJSONObject(wanted.getString(i))?.let { local[it.optString("uri")] }
-            }
+            val uris = (0 until wanted.length()).map { db.optJSONObject(wanted.getString(it))?.optString("uri") }
+            val local = LocalMusic.recent(context, uris.filterNotNull()).associateBy { it.uri }
+            val picked = uris.map { uri -> uri?.let { local[it] } }
             val tracks = picked.filterNotNull()
             val start = tracks.indexOf(picked.getOrNull(index))
             if (start >= 0) {
@@ -112,16 +111,15 @@ private object Peta {
         web.evaluateJavascript("around(${JSONObject.quote(sha)},$max,$mode)") { answer.complete(it) }
         val shas = runCatching { JSONArray(answer.await()) }.getOrElse { return emptyList() }
         val db = withContext(Dispatchers.IO) { SongDb.read(context) }
-        val local = LocalMusic.load(context).associateBy { it.uri }
-        return (0 until shas.length()).mapNotNull { i ->
-            db.optJSONObject(shas.getString(i))?.let { local[it.optString("uri")] }
-        }.also { found -> session.addAll(found.map { it.uri }) }
+        val uris = (0 until shas.length()).mapNotNull { db.optJSONObject(shas.getString(it))?.optString("uri") }
+        val local = LocalMusic.recent(context, uris).associateBy { it.uri }
+        return uris.mapNotNull { local[it] }.also { found -> session.addAll(found.map { it.uri }) }
     }
 
     fun playAround(context: Context, sha: String) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) { SongDb.read(context).optJSONObject(sha)?.optString("uri") }
-            val first = LocalMusic.load(context).firstOrNull { it.uri == uri }
+            val first = LocalMusic.recent(context, listOfNotNull(uri)).firstOrNull { it.uri == uri }
             if (first != null) {
                 newSession()
                 session.add(first.uri)
@@ -264,7 +262,7 @@ private object Peta {
             val saved = SongDb.cover(context, parts[1])
             if (saved.exists()) return WebResourceResponse("image/jpeg", null, saved.inputStream())
         }
-        val entry = SongDb.read(context).getJSONObject(parts[1])
+        val entry = SongDb.snapshot(context).getJSONObject(parts[1])
         val uri = Uri.parse(entry.getString("uri"))
         if (parts[0] == "art") {
             val tags = android.media.MediaMetadataRetriever()

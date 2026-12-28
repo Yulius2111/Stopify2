@@ -1,11 +1,13 @@
 package com.shashwat.stopify
 
 import android.app.Application
+import com.shashwat.stopify.data.SongDb
 import com.shashwat.stopify.data.WifiGate
 
 class StopifyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         WifiGate.install(this)
+        SongDb.warmUp(this)
     }
 }

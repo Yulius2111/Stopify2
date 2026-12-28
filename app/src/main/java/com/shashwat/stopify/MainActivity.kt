@@ -129,33 +129,33 @@ class MainActivity : ComponentActivity() {
             }.collectAsState(initial = audioPlayer.playbackState.value.currentTrack?.coverUrl)
             val context = LocalContext.current
             var artworkSeedColor by remember { mutableStateOf<Color?>(null) }
-            val savedThemeModeStr = prefs.getString("stopify_theme_mode", AppThemeMode.DYNAMIC.name) ?: AppThemeMode.DYNAMIC.name
+            val savedThemeModeStr = prefs.getString("stopify_theme_mode", AppThemeMode.AMOLED.name) ?: AppThemeMode.AMOLED.name
             var currentThemeMode by remember {
                 mutableStateOf(
                     try {
                         AppThemeMode.valueOf(savedThemeModeStr)
                     } catch (e: Exception) {
-                        AppThemeMode.DYNAMIC
+                        AppThemeMode.AMOLED
                     }
                 )
             }
-            val savedColorModeStr = prefs.getString("stopify_color_mode", ThemeColorMode.SYSTEM.name) ?: ThemeColorMode.SYSTEM.name
+            val savedColorModeStr = prefs.getString("stopify_color_mode", ThemeColorMode.DARK.name) ?: ThemeColorMode.DARK.name
             var currentColorMode by remember {
                 mutableStateOf(
                     try {
                         ThemeColorMode.valueOf(savedColorModeStr)
                     } catch (e: Exception) {
-                        ThemeColorMode.SYSTEM
+                        ThemeColorMode.DARK
                     }
                 )
             }
 
             var dynamicColorEnabled by remember { mutableStateOf(prefs.getBoolean("pref_dynamic_color", true)) }
 
-            val savedGlassStr = prefs.getString("stopify_glass_style", GlassStyle.BLUR.name) ?: GlassStyle.BLUR.name
+            val savedGlassStr = prefs.getString("stopify_glass_style", GlassStyle.LIQUID.name) ?: GlassStyle.LIQUID.name
             var currentGlassStyle by remember {
                 mutableStateOf(
-                    try { GlassStyle.valueOf(savedGlassStr) } catch (e: Exception) { GlassStyle.BLUR }
+                    try { GlassStyle.valueOf(savedGlassStr) } catch (e: Exception) { GlassStyle.LIQUID }
                 )
             }
 
@@ -1478,7 +1478,7 @@ fun SimpMusicApp(
                     val revision = com.shashwat.stopify.data.MostPlayed.revision
                     val appContext = androidx.compose.ui.platform.LocalContext.current
                     remember(revision, dbRevision) { com.shashwat.stopify.data.MostPlayed.top(appContext).map { dress(it) } }
-                } else playbackHistory.toList().map { dress(it) },
+                } else remember(dbRevision) { derivedStateOf { playbackHistory.map { dress(it) } } }.value,
                 mostPlayed = recentsIsMost,
                 playbackState = playbackState,
                 onBack = { viewingRecents = false },

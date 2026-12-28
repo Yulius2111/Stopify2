@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.screens
 
+import com.shashwat.stopify.ui.components.trackKeys
 import androidx.compose.material.icons.rounded.Check
 import com.shashwat.stopify.data.SpotifyPlaylistSummary
 import com.shashwat.stopify.data.PlaylistStore
@@ -397,7 +398,8 @@ fun SimpPlaylistScreen(
                     }
                 } else {
                     // Track list
-                    itemsIndexed(playlist.tracks) { index, track ->
+                    val keys = trackKeys(playlist.tracks)
+                    itemsIndexed(playlist.tracks, key = { index, _ -> keys[index] }) { index, track ->
                         val isCurrent = playbackState.currentTrack?.uri == track.uri
                         SimpTrackItem(
                             track = track,

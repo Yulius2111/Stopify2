@@ -60,7 +60,20 @@ object LocalMusic {
         onDeleted?.invoke(uri)
     }
 
+    /** Versi database saat daftar di [cached] disusun. */
+    private var cachedRevision = -1
+
+    /** Daftar tersimpan; dipindai ulang hanya kalau database berubah atau ada lagu di [need] yang belum ada. */
+    suspend fun recent(context: Context, need: Collection<String>): List<SpotifyTrack> {
+        val list = cached
+        if (list.isNotEmpty() && cachedRevision == SongDb.revision &&
+            list.mapTo(HashSet()) { it.uri }.containsAll(need)
+        ) return list
+        return load(context)
+    }
+
     suspend fun load(context: Context): List<SpotifyTrack> = withContext(Dispatchers.IO) {
+        val scanRevision = SongDb.revision
         val found = mutableListOf<SpotifyTrack>()
         val places = mutableMapOf<String, String>()
         try {
@@ -102,6 +115,7 @@ object LocalMusic {
         // Judul, artis, dan cover diambil dari database bila lagunya sudah tercatat.
         cached = found.filter { places[it.uri] !in hidden }.map { SongDb.dress(context, it) }
             .sortedBy { it.name.lowercase() }
+        cachedRevision = scanRevision
         cached
     }
 }

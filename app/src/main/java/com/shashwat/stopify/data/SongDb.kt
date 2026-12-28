@@ -32,6 +32,24 @@ object SongDb {
     fun read(context: Context): JSONObject =
         runCatching { JSONObject(file(context).readText()) }.getOrElse { JSONObject() }
 
+    @Volatile
+    private var held: Pair<String, JSONObject>? = null
+
+    private fun fileStamp(context: Context) = "${file(context).lastModified()}|${file(context).length()}"
+
+    /** Database untuk dibaca saja (jangan diubah); diurai ulang hanya kalau filenya berubah. */
+    @Synchronized
+    fun snapshot(context: Context): JSONObject {
+        val now = fileStamp(context)
+        held?.let { if (it.first == now) return it.second }
+        return read(context).also { held = now to it }
+    }
+
+    /** Menyiapkan indeks di latar belakang saat app dibuka. */
+    fun warmUp(context: Context) {
+        Thread { runCatching { index(context) } }.start()
+    }
+
     /** Naik tiap database ditulis, supaya pemutar dan daftar lagu memakai data terbaru. */
     var revision by mutableIntStateOf(0)
         private set
@@ -47,8 +65,9 @@ object SongDb {
     private var index: Pair<String, Map<String, Info>>? = null
 
     /** uri lagu -> data database. Disusun ulang hanya kalau file database berubah. */
+    @Synchronized
     private fun index(context: Context): Map<String, Info> {
-        val stamp = "${file(context).lastModified()}|${file(context).length()}"
+        val stamp = fileStamp(context)
         index?.let { if (it.first == stamp) return it.second }
         val db = read(context)
         val songs = db.keys().asSequence().map { it to db.getJSONObject(it) }.toList()
