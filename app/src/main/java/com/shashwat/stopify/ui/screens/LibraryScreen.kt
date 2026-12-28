@@ -1,5 +1,10 @@
 package com.shashwat.stopify.ui.screens
 
+import com.shashwat.stopify.data.PlaylistStore
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -154,7 +159,16 @@ fun SimpLibraryScreen(
     val prefs = remember { context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
     val coroutineScope = rememberCoroutineScope()
 
-    var playlists by remember { mutableStateOf<List<SpotifyPlaylistSummary>>(emptyList()) }
+    var playlists by remember { mutableStateOf(PlaylistStore.merge(prefs, emptyList())) }
+    var order by remember { mutableStateOf(PlaylistStore.order(prefs)) }
+    // Playlist yang baru disimpan dari layar playlist langsung muncul di tab.
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "saved_playlists_json") playlists = PlaylistStore.merge(prefs, playlists)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var isLoadingPlaylists by remember { mutableStateOf(false) }
     var selectedOptionTrack by remember { mutableStateOf<SpotifyTrack?>(null) }
     var selectedOptionPlaylist by remember { mutableStateOf<SpotifyPlaylistSummary?>(null) }
@@ -168,7 +182,6 @@ fun SimpLibraryScreen(
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENTS) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.LIST) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var showShuffle by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchOnline by remember { mutableStateOf(true) }
@@ -200,8 +213,9 @@ fun SimpLibraryScreen(
         coroutineScope.launch {
             val res = client.fetchFullLibrary(prefs)
             if (res.isSuccess) {
-                playlists = res.getOrThrow()
+                playlists = PlaylistStore.merge(prefs, res.getOrThrow())
             }
+            else playlists = PlaylistStore.merge(prefs, playlists)
             isLoadingPlaylists = false
         }
         coroutineScope.launch {
@@ -380,6 +394,12 @@ fun SimpLibraryScreen(
                     LibrarySort.RECENTS -> filtered.sortedByDescending { it.pinned }
                 }
             }
+            val shownPlaylists = if (selectedSort == LibrarySort.RECENTS && searchQuery.isBlank()) PlaylistStore.sort(filteredPlaylists, order) else filteredPlaylists
+            val shownIds by rememberUpdatedState(shownPlaylists.map { it.id })
+            val listState = rememberLazyListState()
+            var dragId by remember { mutableStateOf<String?>(null) }
+            var dragY by remember { mutableFloatStateOf(0f) }
+            val canDrag = selectedFilter == LibraryFilter.PLAYLISTS && selectedSort == LibrarySort.RECENTS && searchQuery.isBlank()
 
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -412,6 +432,7 @@ fun SimpLibraryScreen(
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
                     ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
                 } else LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, top = 0.dp, bottom = 200.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -675,17 +696,43 @@ fun SimpLibraryScreen(
                         } else {
                             if (viewMode == LibraryViewMode.LIST) {
                                 // ── LIST VIEW MODE ───────────────────────────
-                                items(filteredPlaylists) { playlist ->
-                                    PlaylistListItem(
-                                        playlist = playlist,
-                                        accentColor = accentGreen,
-                                        onClick = { onPlayCollection(playlist.uri, playlist.name) },
-                                        onMoreClick = { if (playlist.kind == LibraryKind.PLAYLIST) selectedOptionPlaylist = playlist else onPlayCollection(playlist.uri, playlist.name) }
-                                    )
+                                items(shownPlaylists, key = { it.id }) { playlist ->
+                                    val drag = if (!canDrag) Modifier else Modifier.pointerInput(playlist.id) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { order = shownIds; dragId = playlist.id; dragY = 0f },
+                                            onDragEnd = { dragId = null; PlaylistStore.saveOrder(prefs, order) },
+                                            onDragCancel = { dragId = null },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragY += amount.y
+                                                val visible = listState.layoutInfo.visibleItemsInfo
+                                                val me = visible.firstOrNull { it.key == playlist.id }
+                                                if (me != null) {
+                                                    val center = me.offset + dragY + me.size / 2
+                                                    val other = visible.firstOrNull { it.key != playlist.id && it.key in order && center >= it.offset && center <= it.offset + it.size }
+                                                    if (other != null) {
+                                                        val to = order.indexOf(other.key)
+                                                        order = order.toMutableList().apply { remove(playlist.id); add(to, playlist.id) }
+                                                        dragY += me.offset - other.offset
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                    Box(drag.zIndex(if (dragId == playlist.id) 1f else 0f).graphicsLayer {
+                                        translationY = if (dragId == playlist.id) dragY else 0f
+                                    }) {
+                                        PlaylistListItem(
+                                            playlist = playlist,
+                                            accentColor = accentGreen,
+                                            onClick = { if (dragId == null) onPlayCollection(playlist.uri, playlist.name) },
+                                            onMoreClick = { if (playlist.kind == LibraryKind.PLAYLIST) selectedOptionPlaylist = playlist else onPlayCollection(playlist.uri, playlist.name) }
+                                        )
+                                    }
                                 }
                             } else {
                                 // ── GRID VIEW MODE (2-column layout) ─────────
-                                val chunked = filteredPlaylists.chunked(2)
+                                val chunked = shownPlaylists.chunked(2)
                                 items(chunked) { pair ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -754,29 +801,13 @@ fun SimpLibraryScreen(
                     } else {
                         if (shuffle) {
                             Box(
-                                Modifier.fillMaxHeight().width(44.dp).clip(CircleShape).clickable { showShuffle = true },
+                                Modifier.fillMaxHeight().width(44.dp).clip(CircleShape).clickable { shuffleMap(context) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                         }
                         Text(filter.label, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    }
-                }
-                if (filter == LibraryFilter.ARTISTS) DropdownMenu(
-                    expanded = showShuffle,
-                    onDismissRequest = { showShuffle = false }
-                ) {
-                    val active = shuffleMode()
-                    listOf("Shuffle dekat", "Shuffle jauh", "Shuffle semua lagu").forEachIndexed { i, label ->
-                        DropdownMenuItem(
-                            text = { Text(label, fontWeight = if (active == i + 1) FontWeight.Bold else FontWeight.Normal) },
-                            leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null) },
-                            onClick = {
-                                showShuffle = false
-                                shuffleMap(context, i + 1)
-                            }
-                        )
                     }
                 }
                 }
@@ -792,6 +823,19 @@ fun SimpLibraryScreen(
                 } else {
                     Icon(Icons.Rounded.Person, contentDescription = "Profile", tint = Color.White)
                 }
+            }
+        }
+        // Refresh di bawah ikon home, hanya di tab Artists: pindai lagu dan susun ulang peta.
+        if (selectedFilter == LibraryFilter.ARTISTS && !isSearchExpanded) {
+            Box(
+                Modifier.align(Alignment.TopStart).statusBarsPadding()
+                    .padding(top = LibraryTabsHeight + 4.dp, start = 28.dp)
+                    .size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(enabled = !LibraryScan.running) { LibraryScan.start(context) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (LibraryScan.running) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                else Icon(Icons.Rounded.Refresh, contentDescription = "Refresh peta", tint = Color.White)
             }
         }
         LibraryAiDialog()
