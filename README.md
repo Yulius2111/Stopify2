@@ -1,0 +1,27 @@
+# Stopify2
+
+## Aturan setiap update
+1. ZIP bersifat **kumulatif**: berisi semua file baru/berubah sejak source awal (versi 62), bukan hanya perubahan terakhir.
+2. `versionCode` dan `versionName` naik ke angka berikutnya, sama dengan nomor ZIP.
+3. `applicationId` dan keystore tidak diganti, agar APK menimpa versi lama tanpa kehilangan data.
+4. GitHub workflow hanya membangun Release APK bertanda tangan, otomatis setiap ada file baru di `main`.
+5. `.github/workflows/build.yml` selalu disertakan dalam ZIP.
+6. README ini diperbarui di setiap update; catatan lama tidak dihapus.
+
+## Catatan update (kumulatif)
+
+### 66
+- README berisi aturan update dan catatan kumulatif.
+
+### 65
+- Tombol refresh pindah ke bawah ikon home, hanya tampil di tab Artists.
+
+### 64
+- Susunan peta artis menurut skor: lagu didengar lebih dari setengah durasi = 1 poin untuk artisnya.
+- Peta disusun ulang hanya saat refresh. Poin ikut backup.
+
+### 63
+- Tab Local: baris folder hanya satu dan diam di bawah tab atas.
+- Ketuk lagu di peta: antrean 20 lagu terdekat, maksimal 2 per artis.
+- Shuffle: melebar ke 60% lalu 100% peta; Next tidak mengubah antrean.
+- Simpan playlist dari pencarian, geser urutan (tahan lalu drag), perbaikan hapus playlist. Ikut backup.
