@@ -91,7 +91,6 @@ fun FullScreenLyricsViewer(
     modifier: Modifier = Modifier,
     offsetMs: Long = 0L,
     onOffset: (Long) -> Unit = {},
-    startSync: Boolean = false,
     onStamp: (Int) -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -125,11 +124,10 @@ fun FullScreenLyricsViewer(
     }
 
     val listState = rememberLazyListState()
-    var selfSync by remember(track.id) { mutableStateOf(startSync) }
-    val canSync = lyrics != null && (selfSync || lyrics.syncType == "UNSYNCED" || lyrics.providerDisplayName == "Buatan sendiri")
+    val canSync = lyrics != null && (lyrics.syncType == "UNSYNCED" || lyrics.providerDisplayName == "Buatan sendiri")
     // Menyala sendiri selama masih ada baris yang belum punya waktu.
     var syncMode by remember(track.id) {
-        mutableStateOf(canSync && lyrics!!.let { l -> startSync || l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
+        mutableStateOf(canSync && lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
     }
 
     LaunchedEffect(activeIndex) {
@@ -166,13 +164,20 @@ fun FullScreenLyricsViewer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = track.artist,
-                        color = subtitleColor,
-                        fontSize = 13.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = track.artist,
+                            color = subtitleColor,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        // Geser waktu di samping artis, hanya untuk lirik yang sudah synced.
+                        if (!isLoading && lyrics?.syncType == "LINE_SYNCED" && lyrics.lines.isNotEmpty()) {
+                            LyricsTimingRow(offsetMs, onOffset, titleColor, Modifier.padding(start = 12.dp))
+                        }
+                    }
                 }
 
                 if (canSync) {
@@ -301,12 +306,6 @@ fun FullScreenLyricsViewer(
                                 )
                             }
                         }
-                    }
-                    if (isSynced) {
-                        LyricsTimingRow(
-                            offsetMs, onOffset, titleColor, Modifier.padding(vertical = 6.dp),
-                            onSelfSync = if (syncMode) null else ({ selfSync = true; syncMode = true })
-                        )
                     }
                 }
             }

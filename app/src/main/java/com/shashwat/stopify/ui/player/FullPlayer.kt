@@ -158,7 +158,6 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
-    var startSync by remember(track.id) { mutableStateOf(false) }
     fun setOffset(value: Long) {
         lyricsOffset = value
         offsets.edit().putLong(track.id, value).apply()
@@ -412,7 +411,7 @@ fun SimpFullPlayer(
                     )
                 }
                 if (!colorLyrics?.lines.isNullOrEmpty()) {
-                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { startSync = false; showLyrics = true } }
+                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
                 }
                 Box(Modifier.align(Alignment.CenterEnd)) {
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { videoMode = true }, tint = Color.White.copy(alpha = 0.85f))
@@ -483,14 +482,6 @@ fun SimpFullPlayer(
             isFavorite = isFav,
             onOpenDevices = onOpenDevices,
             onFindLyrics = { showLyricsSearch = true },
-            lyricsTiming = if (colorLyrics?.syncType == "LINE_SYNCED") {
-                {
-                    LyricsTimingRow(
-                        lyricsOffset, { setOffset(it) }, MaterialTheme.colorScheme.onSurface,
-                        onSelfSync = { showOptions = false; startSync = true; showLyrics = true }
-                    )
-                }
-            } else null,
             onViewAlbum = {
                 showOptions = false
                 val albUri = track.albumUri ?: if (track.album.isNotBlank()) "spotify:album:${track.id}" else null
@@ -528,7 +519,6 @@ fun SimpFullPlayer(
                 onClose = { showLyrics = false },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                startSync = startSync,
                 onStamp = { index ->
                     colorLyrics?.let { old ->
                         val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)

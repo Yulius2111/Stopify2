@@ -58,8 +58,7 @@ fun TrackOptionsMenu(
     onToggleDownload: (() -> Unit)? = null,
     isDownloaded: Boolean? = null,
     onOpenDevices: (() -> Unit)? = null,
-    onFindLyrics: (() -> Unit)? = null,
-    lyricsTiming: (@Composable () -> Unit)? = null
+    onFindLyrics: (() -> Unit)? = null
 ) {
     if (!expanded) return
 
@@ -131,9 +130,6 @@ fun TrackOptionsMenu(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
-
-            // Hanya ada untuk lirik yang sudah synced.
-            lyricsTiming?.invoke()
 
             // 1. Play Next
             TrackOptionRow(
