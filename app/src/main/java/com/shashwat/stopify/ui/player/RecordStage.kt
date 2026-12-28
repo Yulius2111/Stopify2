@@ -92,7 +92,7 @@ internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boole
         Canvas(Modifier.fillMaxSize()) {
             val p = progress()
             val wobble = discWobble(ripple.time.floatValue, radius(p)) * (1f - p)
-            drawDiscText(center(p) + wobble, radius(p), spin.value, discText, (1f - p * 1.6f).coerceIn(0f, 1f))
+            drawDiscText(center(p) + wobble, radius(p), spin.value, discText, look.accent, (1f - p * 1.6f).coerceIn(0f, 1f))
         }
 
         // Satu gambar yang sama digeser dan diperkecil, sambil tetap berputar.

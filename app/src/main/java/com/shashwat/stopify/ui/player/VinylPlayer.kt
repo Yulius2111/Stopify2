@@ -111,7 +111,7 @@ internal fun VinylLandscapePlayer(
 
         Canvas(Modifier.fillMaxSize()) {
             val r = (u * 0.572f).toPx()
-            drawDiscText(Offset(cx.toPx(), cy.toPx()) + discWobble(ripple.time.floatValue, r), r, spin.value, discText)
+            drawDiscText(Offset(cx.toPx(), cy.toPx()) + discWobble(ripple.time.floatValue, r), r, spin.value, discText, accent)
         }
 
         Canvas(Modifier.fillMaxSize()) {

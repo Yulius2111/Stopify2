@@ -4,16 +4,25 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 
 internal data class DiscText(val title: String, val artist: String, val offline: Boolean)
 
-/** "JUDUL • Artis • online/offline" melengkung di busur kiri piringan, ikut berputar. */
-internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: DiscText, alpha: Float = 1f) {
+/** "JUDUL • Artis • online/offline" melengkung di busur kiri-bawah piringan, ikut berputar. */
+internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: DiscText, accent: Color, alpha: Float = 1f) {
     if (alpha <= 0f) return
     val muted = android.graphics.Color.argb((178 * alpha).toInt(), 0xA8, 0x9B, 0xA3)
+    // Judul ikut warna cover, lembut saja: cukup beda dari nama artis, tidak mencolok.
+    // Cover yang nyaris abu-abu dibiarkan netral, tidak dipaksa berwarna.
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
+    if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
+    hsv[2] = 0.86f
+    val bright = android.graphics.Color.HSVToColor((225 * alpha).toInt(), hsv)
     val green = android.graphics.Color.argb((230 * alpha).toInt(), 46, 204, 113)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = r * 0.068f
@@ -32,12 +41,18 @@ internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: Disc
     while (width() > longest && artist.length > 4) artist = artist.dropLast(2).trimEnd() + "…"
 
     val sweep = Math.toDegrees((width() / base).toDouble()).toFloat()
+    // Jalurnya berlawanan jarum jam: kepala huruf menghadap ke pusat, jadi tegak dan terbaca
+    // dari kiri ke kanan di bagian bawah piringan. Garis dasar digeser keluar setinggi huruf
+    // supaya tulisannya tetap di pita yang sama.
+    val edge = base + paint.textSize * 0.72f
     val path = android.graphics.Path().apply {
-        addArc(RectF(c.x - base, c.y - base, c.x + base, c.y + base), (170f + spin - sweep / 2) % 360f, 330f)
+        addArc(RectF(c.x - edge, c.y - edge, c.x + edge, c.y + edge), (170f + spin + sweep / 2) % 360f, -330f)
     }
     drawIntoCanvas { canvas ->
+        paint.color = bright
+        canvas.nativeCanvas.drawTextOnPath(title, path, 0f, 0f, paint)
         paint.color = muted
-        canvas.nativeCanvas.drawTextOnPath(head(), path, 0f, 0f, paint)
+        canvas.nativeCanvas.drawTextOnPath(" • $artist • ", path, paint.measureText(title), 0f, paint)
         val start = paint.measureText(head())
         paint.color = if (text.offline) muted else green
         canvas.nativeCanvas.drawTextOnPath(status, path, start, 0f, paint)
