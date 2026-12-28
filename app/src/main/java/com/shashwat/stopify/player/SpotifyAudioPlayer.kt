@@ -249,6 +249,8 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             // Keeps CPU and Wi-Fi awake while playing, so the next track can be fetched with the screen off.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // Sedikit diturunkan supaya setara dengan kerasnya video YouTube.
+        player.volume = OUTPUT_LEVEL
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -430,8 +432,10 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         exoPlayer?.play()
     }
 
+    private val OUTPUT_LEVEL = 0.9f
+
     fun setVolume(volume: Float) {
-        exoPlayer?.volume = volume.coerceIn(0f, 1f)
+        exoPlayer?.volume = volume.coerceIn(0f, 1f) * OUTPUT_LEVEL
     }
 
     fun seekTo(positionMs: Long) {

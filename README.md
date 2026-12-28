@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 84
+- Volume pemutar audio 90%.
+
 ### 83
 - Aturan isi playlist (kurang dari 5 jadi 20, habis lalu jeda) berlaku untuk lagu lokal dan online, isiannya campuran.
 
