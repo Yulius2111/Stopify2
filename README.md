@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 85
+- Lagu gagal diputar dicoba lagi otomatis 3 kali, lalu lanjut ke lagu berikutnya.
+
 ### 84
 - Volume pemutar audio 90%.
 

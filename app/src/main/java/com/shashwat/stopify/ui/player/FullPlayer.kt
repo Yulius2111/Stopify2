@@ -339,7 +339,7 @@ fun SimpFullPlayer(
 
             if (playbackState.error != null) {
                 Text(
-                    "Couldn't play this track. Tap to retry.",
+                    "Gagal memutar. Dicoba lagi otomatis, atau ketuk.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
                     modifier = Modifier.clickable { onTogglePlayPause() }.padding(top = 8.dp)

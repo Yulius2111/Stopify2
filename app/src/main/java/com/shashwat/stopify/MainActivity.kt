@@ -910,6 +910,39 @@ fun SimpMusicApp(
         player.seekTo(ms)
     }
 
+    // Gagal memutar: coba lagi sendiri 3 kali, lalu lanjut ke lagu berikutnya.
+    val retries = remember { mutableMapOf<String, Int>() }
+    var skipped by remember { mutableIntStateOf(0) }
+    LaunchedEffect(playbackState.currentTrack?.id, playbackState.error, playAttempt) {
+        val track = playbackState.currentTrack ?: return@LaunchedEffect
+        if (playbackState.error == null || client.connectCluster.value.playingElsewhere) return@LaunchedEffect
+        val tried = retries[track.id] ?: 0
+        delay(2000L * (tried + 1))
+        // Pemuatan yang masih berjalan punya percobaan ulangnya sendiri.
+        if (playJobHolder[0]?.isActive == true) playJobHolder[0]?.join()
+        val now = player.playbackState.value
+        if (now.currentTrack?.id != track.id || now.error == null) return@LaunchedEffect
+        if (tried < 3) {
+            retries[track.id] = tried + 1
+            val position = now.currentPositionMs
+            playTrackInternal(track, addToHistory = false, addToPrevious = false, userChosen = false)
+            // Lanjut dari posisi terakhir; dijalankan terpisah karena efek ini berganti saat memuat ulang.
+            if (position > 0L) coroutineScope.launch { seekWhenReady(track.id, position) }
+        } else if (playbackQueue.isNotEmpty() && skipped < 3) {
+            // Dibatasi 3 lagu berturut-turut, supaya antrean tidak habis saat internet mati.
+            skipped++
+            retries.remove(track.id)
+            playNextTrack()
+        }
+    }
+    // Sudah benar-benar berbunyi: hitungan percobaan diulang dari nol.
+    LaunchedEffect(playbackState.currentTrack?.id, playbackState.isPlaying) {
+        if (!playbackState.isPlaying) return@LaunchedEffect
+        delay(5000)
+        playbackState.currentTrack?.let { retries.remove(it.id) }
+        skipped = 0
+    }
+
     // Spotify Connect Remote Control sync (handles play/pause/seek/skip from browser, desktop, phone)
     DisposableEffect(client, player) {
         client.onRemoteCommandListener = object : SpotifyRemoteCommandListener {
