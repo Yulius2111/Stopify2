@@ -105,10 +105,10 @@ private fun GlassTab(
 }
 
 enum class LibraryFilter(val label: String) {
+    PLAYLISTS("Playlists"),
     ALL("All"),
     DEVICE("Local"),
-    ARTISTS("Artists"),
-    PLAYLISTS("Playlists")
+    ARTISTS("Artists")
 }
 
 enum class LibrarySort(val label: String) {
@@ -178,7 +178,7 @@ fun SimpLibraryScreen(
     var likedTracksCount by remember { mutableIntStateOf(0) }
 
     // UI state
-    val pager = rememberPagerState { LibraryFilter.values().size }
+    val pager = rememberPagerState(initialPage = LibraryFilter.ALL.ordinal) { LibraryFilter.values().size }
     val selectedFilter = LibraryFilter.values()[pager.currentPage]
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENTS) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.LIST) }
@@ -777,7 +777,7 @@ fun SimpLibraryScreen(
 
         val tabScroll = rememberScrollState()
         LaunchedEffect(pager.currentPage, tabScroll.maxValue) {
-            tabScroll.animateScrollTo(if (selectedFilter == LibraryFilter.PLAYLISTS) tabScroll.maxValue else 0)
+            tabScroll.animateScrollTo(if (selectedFilter == LibraryFilter.ARTISTS) tabScroll.maxValue else 0)
         }
         Row(
             modifier = Modifier

@@ -90,6 +90,20 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingNext: SpotifyTrack? = null
+    private var saveTicks = 0
+
+    private fun saveLast() {
+        val p = exoPlayer ?: return
+        val track = _playbackState.value.currentTrack ?: return
+        if (p.currentMediaItem?.mediaId != track.id || p.playbackState == Player.STATE_IDLE) return
+        LastPlayed.save(appContext, track, p.currentPosition.coerceAtLeast(0L))
+    }
+
+    /** True kalau lagu ini benar-benar masih termuat di ExoPlayer dan bisa langsung di-play. */
+    fun hasLoaded(trackId: String): Boolean =
+        exoPlayer?.let { it.currentMediaItem?.mediaId == trackId && it.playbackState != Player.STATE_IDLE } == true
+
+    val wantsToPlay: Boolean get() = exoPlayer?.playWhenReady == true
     private var nearEndFiredFor: String? = null
 
     /** True when the next track is already queued inside ExoPlayer for a gapless hand-over. */
@@ -103,6 +117,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                 if (p != null && cur != null && p.isPlaying) {
                     val length = if (p.duration > 0) p.duration else cur.durationMs
                     com.shashwat.stopify.data.MostPlayed.tick(appContext, cur, length, 1_000L)
+                    if (++saveTicks % 5 == 0) saveLast()
                 }
                 if (p != null && cur != null && p.isPlaying && pendingNext == null && nearEndFiredFor != cur.id) {
                     val dur = p.duration
@@ -135,9 +150,11 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             .setLicenseUri(Uri.parse(WIDEVINE_LICENSE_URL))
             .setLicenseRequestHeaders(drmHeaders)
             .build()
+        // Diputar dari internet (bukan file di HP): beri tanda di notifikasi.
+        val isOnline = effectiveAudioUri.scheme.equals("http", true) || effectiveAudioUri.scheme.equals("https", true)
         val mediaMetadata = MediaMetadata.Builder()
             .setTitle(track.name)
-            .setArtist(track.artist)
+            .setArtist(if (isOnline) "${track.artist} • Online" else track.artist)
             .setAlbumTitle(track.album)
             .setArtworkUri(if (!track.coverUrl.isNullOrEmpty()) Uri.parse(track.coverUrl) else null)
             .build()
@@ -299,6 +316,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                     isBuffering = false,
                     error = null
                 )
+                LastPlayed.save(appContext, next, 0L)
                 // Remove the finished item so the playlist holds only what is playing now.
                 mainHandler.post {
                     try { if (player.currentMediaItemIndex > 0) player.removeMediaItems(0, player.currentMediaItemIndex) } catch (_: Exception) {}
@@ -309,6 +327,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 Log.d(TAG, "ExoPlayer onIsPlayingChanged: $isPlaying")
                 AudioLevels.setPlaying(isPlaying)
+                if (!isPlaying) saveLast()
                 _playbackState.value = _playbackState.value.copy(
                     isPlaying = isPlaying,
                     isBuffering = false
@@ -353,6 +372,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             player.setMediaItem(mediaItem)
             player.prepare()
             player.playWhenReady = true
+            LastPlayed.save(appContext, track, LastPlayed.position(appContext, track.id))
 
             // Fetch artwork data in background for instant lockscreen / media notification rendering
             if (!track.coverUrl.isNullOrEmpty()) {
@@ -405,13 +425,17 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         _playbackState.value = PlaybackState()
+        LastPlayed.clear(appContext)
     }
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
         // playWhenReady is the user's intent; isPlaying is false while buffering, which made a tap during
         // loading "resume" an already-resuming player and look like a dead button.
-        if (player.playWhenReady) {
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0L)
+            player.play()
+        } else if (player.playWhenReady) {
             Log.d(TAG, "Pausing ExoPlayer")
             player.pause()
         } else {
@@ -487,6 +511,9 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     }
 
     fun releasePlayer() {
+        saveLast()
+        pendingNext = null
+        nearEndFiredFor = null
         mainHandler.removeCallbacks(nearEndTicker)
         activeMediaSession = null
         activePlayer = null
@@ -498,5 +525,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             Log.w(TAG, "Exception releasing ExoPlayer", e)
         }
         exoPlayer = null
+        // State lama dibuang, supaya tombol play tidak menunjuk ke pemutar yang sudah mati.
+        _playbackState.value = PlaybackState()
     }
 }

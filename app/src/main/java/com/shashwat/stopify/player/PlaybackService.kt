@@ -94,6 +94,7 @@ class PlaybackService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        SpotifyAudioPlayer.getInstance(this).releasePlayer()
         super.onDestroy()
     }
 }

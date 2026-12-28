@@ -242,8 +242,10 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let {
             androidx.media3.session.MediaController.releaseFuture(it)
         }
-        if (isFinishing) {
-            audioPlayer.releasePlayer()
+        // Pemutar dipegang PlaybackService (dilepas di onDestroy-nya). Melepasnya di sini membuat
+        // notifikasi dan tombol play mati. Kalau tidak sedang memutar, service-nya dihentikan.
+        if (isFinishing && !audioPlayer.wantsToPlay) {
+            stopService(android.content.Intent(this, com.shashwat.stopify.player.PlaybackService::class.java))
         }
     }
 }
@@ -1133,7 +1135,10 @@ fun SimpMusicApp(
     }
     val dbRevision = com.shashwat.stopify.data.SongDb.revision
     val localNow = remember(playbackState.currentTrack, dbRevision) { playbackState.currentTrack?.let { dress(it) } }
-    val uiTrack: SpotifyTrack? = remoteTrack ?: localNow
+    val lastPlayed = remember(playbackState.currentTrack == null, dbRevision) {
+        com.shashwat.stopify.player.LastPlayed.track(appContext)?.let { dress(it) }
+    }
+    val uiTrack: SpotifyTrack? = remoteTrack ?: localNow ?: lastPlayed
         ?: remember(playbackHistory.firstOrNull(), dbRevision) { playbackHistory.firstOrNull()?.let { dress(it) } }
     val uiPlayback: PlaybackState = if (remoteNow != null && remoteTrack != null) {
         PlaybackState(
@@ -1142,8 +1147,25 @@ fun SimpMusicApp(
             currentPositionMs = remoteNow.livePositionMs(remoteTick),
             durationMs = remoteNow.durationMs
         )
+    } else if (localNow == null && lastPlayed != null) {
+        PlaybackState(
+            currentPositionMs = com.shashwat.stopify.player.LastPlayed.position(appContext, lastPlayed.id),
+            durationMs = lastPlayed.durationMs
+        )
     } else playbackState.copy(currentTrack = localNow)
     val remoteId = cluster.activeDeviceId
+
+    fun playOrResume(track: SpotifyTrack) {
+        val loading = playJobHolder[0]?.isActive == true && playbackState.currentTrack != null
+        if (playbackState.currentTrack == null || playbackState.error != null ||
+            (!loading && !player.hasLoaded(track.id))
+        ) {
+            // Aplikasi baru dibuka lagi: muat ulang lagunya lalu lanjut dari posisi terakhir.
+            val position = com.shashwat.stopify.player.LastPlayed.position(appContext, track.id)
+            playTrackInternal(track, addToHistory = false, addToPrevious = false, userChosen = false)
+            if (position > 0L) coroutineScope.launch { seekWhenReady(track.id, position) }
+        } else player.togglePlayPause()
+    }
 
     fun remote(block: suspend (String) -> Unit) {
         val id = remoteId ?: return
@@ -1564,8 +1586,7 @@ fun SimpMusicApp(
                     backdrop = backdrop,
                     onTogglePlayPause = {
                         if (remoteNow != null) remote { if (remoteNow.isPlaying) client.connectControl.pause(it) else client.connectControl.resume(it) }
-                        else if (playbackState.currentTrack == null || playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)
-                        else player.togglePlayPause()
+                        else playOrResume(currentTrack)
                     },
                     onNextTrack = { if (remoteNow != null) remote { client.connectControl.skipNext(it) } else playNextTrack() },
                     onPreviousTrack = { if (remoteNow != null) remote { client.connectControl.skipPrev(it) } else playPreviousTrack() },
@@ -1617,8 +1638,7 @@ fun SimpMusicApp(
                     audioSessionId = { player.audioSessionId },
                     onTogglePlayPause = {
                         if (remoteNow != null) remote { if (remoteNow.isPlaying) client.connectControl.pause(it) else client.connectControl.resume(it) }
-                        else if (playbackState.currentTrack == null || playbackState.error != null) playTrackInternal(currentTrack, addToHistory = false, addToPrevious = false, userChosen = false)
-                        else player.togglePlayPause()
+                        else playOrResume(currentTrack)
                     },
                     isShuffle = remoteNow?.shuffle ?: isShuffle,
                     isRepeat = remoteNow?.let { it.repeatContext || it.repeatTrack } ?: isRepeat,
