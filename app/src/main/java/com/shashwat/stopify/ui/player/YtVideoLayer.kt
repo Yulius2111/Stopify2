@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
@@ -108,6 +109,18 @@ internal fun YtVideoLayer(
             w.loadDataWithBaseURL(ORIGIN, PAGE.replace("\$ORIGIN", ORIGIN), "text/html", "utf-8", null)
         }
     }
+    // Kecerahan hanya untuk layar video; dikembalikan saat video ditutup.
+    var brightness by remember {
+        val own = activity?.window?.attributes?.screenBrightness ?: -1f
+        val system = android.provider.Settings.System.getInt(
+            context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
+        ) / 255f
+        mutableFloatStateOf((if (own >= 0f) own else system).coerceIn(0.01f, 1f))
+    }
+    var dimming by remember { mutableStateOf(false) }
+    fun applyBrightness(value: Float) {
+        activity?.window?.let { it.attributes = it.attributes.apply { screenBrightness = value } }
+    }
     fun js(code: String) = web.evaluateJavascript("if(ready){$code}", null)
 
     fun close() {
@@ -137,10 +150,12 @@ internal fun YtVideoLayer(
                 layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        val oldBrightness = window?.attributes?.screenBrightness ?: -1f
         // Langsung layar penuh horizontal.
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
+            applyBrightness(oldBrightness)
             if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
                 it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
             }
@@ -267,7 +282,21 @@ internal fun YtVideoLayer(
             }
         }
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
-        Box(Modifier.fillMaxSize().pointerInput(track.id) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            // Geser atas/bawah di 20% sisi kiri = kecerahan.
+            var active = false
+            detectVerticalDragGestures(
+                onDragStart = { at -> active = at.x < size.width * 0.2f; dimming = active },
+                onDragEnd = { dimming = false },
+                onDragCancel = { dimming = false }
+            ) { change, dy ->
+                if (active) {
+                    change.consume()
+                    brightness = (brightness - dy / (size.height * 0.8f)).coerceIn(0.01f, 1f)
+                    applyBrightness(brightness)
+                }
+            }
+        }.pointerInput(track.id) {
             detectTapGestures(
                 onTap = { showControls = !showControls },
                 onDoubleTap = { at ->
@@ -277,6 +306,16 @@ internal fun YtVideoLayer(
                 }
             )
         })
+        AnimatedVisibility(dimming, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), fadeIn(), fadeOut()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("☀", color = Color.White)
+                Box(
+                    Modifier.width(6.dp).height(140.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) { Box(Modifier.fillMaxWidth().fillMaxHeight(brightness).background(Color.White)) }
+                Text("${(brightness * 100).toInt()}%", color = Color.White)
+            }
+        }
         AnimatedVisibility(showControls, Modifier.align(Alignment.Center), fadeIn(), fadeOut()) {
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Control(PlayerIcons.Rewind, "Previous", ::previous)
