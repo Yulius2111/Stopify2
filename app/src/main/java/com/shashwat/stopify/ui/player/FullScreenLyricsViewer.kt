@@ -88,7 +88,8 @@ fun FullScreenLyricsViewer(
     currentPositionMs: Long,
     onSeekTo: (Long) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStamp: (Int) -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val themePrimary = scheme.primary
@@ -121,6 +122,11 @@ fun FullScreenLyricsViewer(
     }
 
     val listState = rememberLazyListState()
+    val canSync = lyrics != null && (lyrics.syncType == "UNSYNCED" || lyrics.providerDisplayName == "Buatan sendiri")
+    // Menyala sendiri selama masih ada baris yang belum punya waktu.
+    var syncMode by remember(track.id) {
+        mutableStateOf(canSync && lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
+    }
 
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0) {
@@ -162,6 +168,14 @@ fun FullScreenLyricsViewer(
                         fontSize = 13.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (canSync) {
+                    Text(
+                        if (syncMode) "Sync: ON" else "Sync",
+                        color = titleColor, fontSize = 13.sp,
+                        modifier = Modifier.clickable { syncMode = !syncMode }.padding(12.dp)
                     )
                 }
 
@@ -250,9 +264,9 @@ fun FullScreenLyricsViewer(
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
-                                        enabled = isSynced
+                                        enabled = syncMode || (isSynced && line.startTimeMs != Long.MAX_VALUE)
                                     ) {
-                                        onSeekTo(line.startTimeMs)
+                                        if (syncMode) onStamp(index) else onSeekTo(line.startTimeMs)
                                     }
                                     .padding(vertical = 4.dp)
                             ) {

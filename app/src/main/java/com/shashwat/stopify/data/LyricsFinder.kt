@@ -46,6 +46,24 @@ object LyricsFinder {
         }
     }
 
+    /** Salinan per judul, supaya hasil unduhan (id-nya beda) ikut dapat waktunya. */
+    fun saveHomemade(context: Context, track: SpotifyTrack, lyrics: SpotifyColorLyrics) {
+        runCatching {
+            val name = "home~${track.durationMs / 1000}~${YtMatcher.coreTitle(track.name).take(60)}.json"
+            write(File(fileFor(context, track.id).parentFile, name), lyrics)
+        }
+    }
+
+    private fun homemade(context: Context, track: SpotifyTrack): SpotifyColorLyrics? {
+        val title = " ${YtMatcher.normalize(clean(track.name))} "
+        val file = fileFor(context, track.id).parentFile?.listFiles()?.firstOrNull {
+            val part = it.name.removeSuffix(".json").split("~")
+            part.size == 3 && part[0] == "home" && title.contains(" ${part[2]} ") &&
+                abs((part[1].toLongOrNull() ?: 0L) - track.durationMs / 1000) <= 8
+        } ?: return null
+        return read(file)
+    }
+
     private fun fileFor(context: Context, trackId: String) =
         File(File(context.filesDir, "lyrics").apply { mkdirs() }, trackId.replace('/', '_') + ".json")
 
@@ -55,6 +73,9 @@ object LyricsFinder {
         withContext(Dispatchers.IO) {
             val saved = fileFor(context, track.id)
             val cached = read(saved)
+            if (LocalMusic.isLocal(track.uri) && !manual(saved).exists()) {
+                homemade(context, track)?.let { return@withContext it }
+            }
             // Pilihan manual dan lirik yang sudah bergerak langsung dipakai.
             if (cached != null && (cached.syncType != "UNSYNCED" || manual(saved).exists())) return@withContext cached
             val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {

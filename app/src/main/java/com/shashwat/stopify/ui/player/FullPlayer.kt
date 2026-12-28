@@ -158,7 +158,6 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
-    var syncing by remember(track.id) { mutableStateOf(false) }
     val collapseNow by rememberUpdatedState(onCollapse)
     // Back leaves the app (music keeps playing); pulling the record down goes to the app's home.
     BackHandler { (lyricsContext as? android.app.Activity)?.moveTaskToBack(true) }
@@ -195,7 +194,8 @@ fun SimpFullPlayer(
             onNext = onNext,
             onSeek = onSeekTo,
             onCollapse = onCollapse,
-            modifier = modifier
+            modifier = modifier,
+            durationMs = durationMs
         )
         return
     }
@@ -310,7 +310,7 @@ fun SimpFullPlayer(
 
             StageLyrics(
                 colorLyrics?.lines.orEmpty(), colorLyrics?.syncType == "LINE_SYNCED", isLyricsLoading,
-                positionMs + lyricsOffset, accent, { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
+                positionMs + lyricsOffset, accent, { if (it != Long.MAX_VALUE) onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
                 { showLyricsSearch = true },
                 Modifier.weight(1f).fillMaxWidth()
             )
@@ -355,20 +355,11 @@ fun SimpFullPlayer(
             colorLyrics?.takeIf { it.lines.isNotEmpty() }?.let { found ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (found.syncType == "UNSYNCED") "Unsynced" else "Synced",
+                    if (found.providerDisplayName == "Buatan sendiri") "Unsynced •" else if (found.syncType == "UNSYNCED") "Unsynced" else "Synced",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)),
                     color = grey,
                     modifier = Modifier
                 )
-                if (found.syncType == "UNSYNCED") {
-                    Text("Sync", style = MaterialTheme.typography.labelSmall, color = accent,
-                        modifier = Modifier.clickable { syncing = true }.padding(horizontal = 10.dp))
-                }
-                }
-                if (syncing) LyricsTapSync(found, { syncing = false }) {
-                    com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, it)
-                    colorLyrics = it
-                    syncing = false
                 }
                 Spacer(Modifier.height(5.dp))
             } ?: Spacer(Modifier.height(12.dp))
@@ -513,7 +504,23 @@ fun SimpFullPlayer(
                 isLoading = isLyricsLoading,
                 currentPositionMs = positionMs + lyricsOffset,
                 onSeekTo = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                onClose = { showLyrics = false }
+                onClose = { showLyrics = false },
+                onStamp = { index ->
+                    colorLyrics?.let { old ->
+                        val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
+                        player.updateProgress()
+                        // 200 ms: kira-kira jeda reaksi jari.
+                        val at = (player.playbackState.value.currentPositionMs + lyricsOffset - 200).coerceAtLeast(0L)
+                        val lines = old.lines.mapIndexed { i, line ->
+                            val time = if (i == index) at else if (old.syncType == "UNSYNCED") Long.MAX_VALUE else line.startTimeMs
+                            line.copy(startTimeMs = time)
+                        }
+                        val made = old.copy(syncType = "LINE_SYNCED", lines = lines, providerDisplayName = "Buatan sendiri")
+                        colorLyrics = made
+                        com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
+                        com.shashwat.stopify.data.LyricsFinder.saveHomemade(lyricsContext, track, made)
+                    }
+                }
             )
         }
     }

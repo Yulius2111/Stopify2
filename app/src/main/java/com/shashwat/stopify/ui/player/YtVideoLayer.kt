@@ -37,7 +37,7 @@ import com.shashwat.stopify.player.SpotifyAudioPlayer
 import kotlinx.coroutines.delay
 
 private const val ORIGIN = "https://com.shashwat.stopify"
-private const val PAGE = """<body style="margin:0;background:#000"><div id="v"></div>
+private const val PAGE = """<body style="margin:0;background:#000"><style>iframe{position:fixed;top:0;left:0;width:100vw;height:100vh;border:0}</style><div id="v"></div>
 <script src="https://www.youtube.com/iframe_api"></script><script>
 var p,ready=false,want=null;
 function load(id,t){want=[id,t];if(ready){p.mute();p.loadVideoById(id,t)}}
@@ -78,11 +78,13 @@ internal fun YtVideoLayer(
     var paused by remember(track.id) { mutableStateOf(false) }
     var ended by remember(track.id) { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(false) }
-    var full by remember { mutableStateOf(false) }
     val videoId = ids?.getOrNull(candidate)
 
     val web = remember {
         WebView(context).apply {
+            // Tanpa ukuran eksplisit, tinggi halaman bisa terbaca 0 dan videonya tidak tampak.
+            layoutParams = android.view.ViewGroup.LayoutParams(-1, -1)
+            webChromeClient = android.webkit.WebChromeClient()
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -113,6 +115,8 @@ internal fun YtVideoLayer(
         activity?.lifecycle?.addObserver(observer)
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, web) }
         bars?.hide(WindowInsetsCompat.Type.systemBars())
+        // Langsung layar penuh horizontal.
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -166,13 +170,8 @@ internal fun YtVideoLayer(
         }
     }
 
-    LaunchedEffect(handed, showControls) {
+    LaunchedEffect(showControls) {
         if (showControls) { delay(3500); showControls = false }
-        else if (handed && !full) {
-            delay(4000)
-            full = true
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
     }
 
     val blink by rememberInfiniteTransition(label = "cover").animateFloat(

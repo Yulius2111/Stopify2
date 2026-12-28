@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.ui.graphics.drawscope.scale
 import android.app.Activity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -65,7 +66,8 @@ internal fun VinylLandscapePlayer(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onCollapse: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    durationMs: Long = 0L
 ) {
     HideSystemBars()
 
@@ -81,7 +83,15 @@ internal fun VinylLandscapePlayer(
         }
     }
     val ripple = rememberRippleMotion(isPlaying)
-    val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
+    // Batang mengikuti lagu: mulai di tepi luar piringan, bergeser ke tengah sampai lagu habis.
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val armAngle by animateFloatAsState(
+        dragged?.let { it * 16f } ?: if (isPlaying) progress * 16f else -14f, tween(450), label = "tonearm"
+    )
+    val seek by rememberUpdatedState(onSeek)
+    val now by rememberUpdatedState(progress)
+    val length by rememberUpdatedState(durationMs)
 
     BoxWithConstraints(
         modifier
@@ -118,7 +128,10 @@ internal fun VinylLandscapePlayer(
             }
         }
 
-        Canvas(Modifier.fillMaxSize()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+        // Dicerminkan terhadap tengah piringan supaya batangnya datang dari kiri.
+        Canvas(Modifier.fillMaxSize()) {
+            scale(-1f, 1f, Offset(cx.toPx(), 0f)) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+        }
 
         // Swipe the record sideways for previous / next, or down to close.
         Box(
@@ -139,6 +152,25 @@ internal fun VinylLandscapePlayer(
                         onDragStart = { total = 0f },
                         onDragEnd = { if (total > 140f) collapse() },
                         onVerticalDrag = { _, dy -> total += dy }
+                    )
+                }
+        )
+
+        // Geser ujung batang ke kanan/kiri untuk seek.
+        Box(
+            Modifier
+                .offset(x = cx - u * 0.48f, y = top + u * 0.38f)
+                .size(u * 0.3f, u * 0.2f)
+                .pointerInput(u) {
+                    val travel = (u * 0.3f).toPx()
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragged = now },
+                        onDragEnd = { dragged?.let { seek((it * length).toLong()) }; dragged = null },
+                        onDragCancel = { dragged = null },
+                        onHorizontalDrag = { change, dx ->
+                            change.consume()
+                            dragged = ((dragged ?: now) + dx / travel).coerceIn(0f, 1f)
+                        }
                     )
                 }
         )
