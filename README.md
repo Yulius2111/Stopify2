@@ -10,6 +10,13 @@
 
 ## Catatan update (kumulatif)
 
+### 68
+- Tab Local: tahan lagu untuk "Putar selanjutnya" atau "Masukkan ke antrean akhir".
+
+### 67
+- Perbaikan build gagal (hapus playlist dan PlaylistScreen).
+- Menu shuffle kembali: pilihan aktif disorot emas dan tersimpan sebagai patokan. Pindah lagu atau ganti pilihan hanya mengubah jalur. Menggantikan shuffle melebar di 63.
+
 ### 66
 - README berisi aturan update dan catatan kumulatif.
 

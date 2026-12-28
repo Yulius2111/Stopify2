@@ -76,6 +76,7 @@ import androidx.compose.ui.focus.onFocusChanged
 
 /** Tinggi baris tab yang melayang (tanpa status bar). */
 internal val LibraryTabsHeight = 60.dp
+private val ShuffleGold = Color(0xFFFFC107)
 
 /** Tab berbentuk pil tembus pandang; yang aktif diberi cincin warna-warni. */
 @Composable
@@ -182,6 +183,7 @@ fun SimpLibraryScreen(
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENTS) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.LIST) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showShuffle by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchOnline by remember { mutableStateOf(true) }
@@ -709,9 +711,9 @@ fun SimpLibraryScreen(
                                                 val me = visible.firstOrNull { it.key == playlist.id }
                                                 if (me != null) {
                                                     val center = me.offset + dragY + me.size / 2
-                                                    val other = visible.firstOrNull { it.key != playlist.id && it.key in order && center >= it.offset && center <= it.offset + it.size }
+                                                    val other = visible.firstOrNull { it.key != playlist.id && it.key.toString() in order && center >= it.offset && center <= it.offset + it.size }
                                                     if (other != null) {
-                                                        val to = order.indexOf(other.key)
+                                                        val to = order.indexOf(other.key.toString())
                                                         order = order.toMutableList().apply { remove(playlist.id); add(to, playlist.id) }
                                                         dragY += me.offset - other.offset
                                                     }
@@ -801,13 +803,32 @@ fun SimpLibraryScreen(
                     } else {
                         if (shuffle) {
                             Box(
-                                Modifier.fillMaxHeight().width(44.dp).clip(CircleShape).clickable { shuffleMap(context) },
+                                Modifier.fillMaxHeight().width(44.dp).clip(CircleShape).clickable { showShuffle = true },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = ShuffleGold, modifier = Modifier.size(20.dp))
                             }
                         }
                         Text(filter.label, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    }
+                }
+                if (filter == LibraryFilter.ARTISTS) DropdownMenu(
+                    expanded = showShuffle,
+                    onDismissRequest = { showShuffle = false }
+                ) {
+                    val active = shuffleMode(context)
+                    listOf("Shuffle dekat", "Shuffle jauh", "Shuffle semua lagu").forEachIndexed { i, label ->
+                        val on = active == i + 1
+                        val tint = if (on) ShuffleGold else MaterialTheme.colorScheme.onSurface
+                        DropdownMenuItem(
+                            modifier = Modifier.background(if (on) ShuffleGold.copy(alpha = 0.18f) else Color.Transparent),
+                            text = { Text(label, color = tint, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) },
+                            leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = tint) },
+                            onClick = {
+                                showShuffle = false
+                                shuffleMap(context, i + 1)
+                            }
+                        )
                     }
                 }
                 }

@@ -36,11 +36,17 @@ import java.io.File
 internal const val SHUFFLE_MAX = "pref_shuffle_max"
 
 /** Jangkauan acak sesi ini: 1 dekat, 2 jauh, 3 semua lagu. */
-internal fun shuffleMode() = Peta.mode
+internal fun shuffleMode(context: Context) =
+    context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 1)
 
 /** Tombol shuffle di tab Artists: simpan pilihan, lalu langsung putar acakan baru. */
-internal fun shuffleMap(context: Context) {
-    Peta.playShuffle(context.applicationContext)
+internal fun shuffleMap(context: Context, mode: Int) {
+    val app = context.applicationContext
+    Peta.mode = mode
+    app.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).edit().putInt("shuffle_mode", mode).apply()
+    val current = SpotifyAudioPlayer.getInstance(app).playbackState.value.currentTrack
+    // Ada lagu: hanya jalurnya yang diganti. Belum ada: mulai acakan baru.
+    if (current != null) Peta.shuffleQueue(app, current) else Peta.playShuffle(app)
 }
 
 /** Tab Artists diketuk lagi: tengahkan lagu yang diputar, atau yang terakhir diputar. */
@@ -82,22 +88,9 @@ private object Peta {
     /** Lagu-lagu hasil shuffle sesi ini. Memutar lagu di luar daftar ini memulai sesi baru. */
     private val session = mutableSetOf<String>()
 
-    /** Lagu tempat shuffle terakhir ditekan; lagu lain berarti mulai lagi dari dekat. */
-    private var anchor: String? = null
-
-    /** 1 = dekat, 2 = 60% peta, 3 = semua lagu. */
-    private fun widen(context: Context, uri: String?) {
-        mode = if (uri != null && uri == anchor) minOf(mode + 1, 3) else 1
-        anchor = uri
-        val label = listOf("Shuffle dekat", "Shuffle 60%", "Shuffle 100%")[mode - 1]
-        Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
-    }
-
-    /** Sesi baru: ingatan lagu dikosongkan dan jangkauan kembali ke dekat. */
+    /** Sesi baru: ingatan lagu dikosongkan dan jangkauan tetap. */
     private fun newSession() {
         session.clear()
-        mode = 1
-        anchor = null
         web?.evaluateJavascript("heard.clear()", null)
     }
 
@@ -126,7 +119,6 @@ private object Peta {
             if (first != null) {
                 newSession()
                 session.add(first.uri)
-                anchor = first.uri
                 onPlay(listOf(first) + around(context, sha), 0)
             }
             else Toast.makeText(context, "File tidak ditemukan.", Toast.LENGTH_SHORT).show()
@@ -151,12 +143,9 @@ private object Peta {
             if (withTimeoutOrNull(8_000) { loaded.await() } == null) return@launch
             val current = SpotifyAudioPlayer.getInstance(context).playbackState.value.currentTrack
             current?.let { session.add(it.uri) }
-            widen(context, current?.uri)
             val tracks = around(context, current?.uri?.let { shaByUri[it] }.orEmpty())
             if (tracks.isEmpty()) Toast.makeText(context, "Belum ada lagu lain untuk diacak.", Toast.LENGTH_SHORT).show()
             else {
-                // Lagu pertama antrean baru jadi patokan: tekan lagi = makin lebar.
-                anchor = tracks.first().uri
                 onPlay(tracks, 0)
             }
         }
@@ -169,7 +158,6 @@ private object Peta {
             withTimeoutOrNull(8_000) { loaded.await() }
             val sha = shaByUri[current.uri]
             session.add(current.uri)
-            widen(context, current.uri)
             val tracks = sha?.let { around(context, it) }.orEmpty()
             if (tracks.isEmpty()) {
                 Toast.makeText(context, "Lagu ini belum ada di peta artis.", Toast.LENGTH_SHORT).show()
@@ -199,6 +187,7 @@ private object Peta {
     @SuppressLint("SetJavaScriptEnabled")
     fun view(context: Context): WebView = web ?: WebView(context).also { view ->
         web = view
+        mode = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 1)
         // Tanpa ini WebView memakai tinggi "wrap content" dan kanvas peta jadi setinggi nol.
         view.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT

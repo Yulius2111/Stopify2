@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.screens
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import android.content.pm.PackageManager
@@ -161,13 +162,33 @@ fun DeviceMusicList(
 
 /** Baris lagu polos tanpa nomor: cover, judul, artis. */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    // Sisipkan ke antrean: next = tepat setelah lagu sekarang, selain itu paling akhir.
+    fun enqueue(next: Boolean) {
+        menu = false
+        val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(context)
+        val current = player.playbackState.value.currentTrack
+        if (current == null) {
+            onClick()
+            return
+        }
+        val queue = com.shashwat.stopify.PlaybackQueueStore.queue
+        queue.removeAll { it.uri == track.uri }
+        if (next) queue.add(0, track) else queue.add(track)
+        player.clearPreloadedNext()
+        android.widget.Toast.makeText(context, if (next) "Diputar selanjutnya" else "Masuk antrean paling akhir", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    Box {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = "Play ${track.name}") { onClick() }
+            .combinedClickable(onClickLabel = "Play ${track.name}", onLongClick = { menu = true }) { onClick() }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -189,6 +210,11 @@ private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Putar selanjutnya") }, onClick = { enqueue(true) })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Masukkan ke antrean akhir") }, onClick = { enqueue(false) })
         }
     }
 }

@@ -79,10 +79,8 @@ fun SimpPlaylistScreen(
     var coverTint by remember(playlistUri) { mutableStateOf<Color?>(null) }
 
     val isCustomPlaylist = remember(playlistUri) { playlistUri.contains("local_") }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val store = remember { context.getSharedPreferences("stopify_prefs", android.content.Context.MODE_PRIVATE) }
     val savedId = playlistUri.substringAfterLast(":")
-    var isSaved by remember(playlistUri) { mutableStateOf(PlaylistStore.saved(store).any { it.id == savedId }) }
+    var isSaved by remember(playlistUri) { mutableStateOf(PlaylistStore.saved(prefs).any { it.id == savedId }) }
 
     fun reloadDetails() {
         coroutineScope.launch {
@@ -345,8 +343,8 @@ fun SimpPlaylistScreen(
                                     .clickable {
                                         if (isCustomPlaylist) showAddSongsDialog = true
                                         else {
-                                            if (isSaved) PlaylistStore.remove(store, savedId)
-                                            else PlaylistStore.save(store, SpotifyPlaylistSummary(savedId, "spotify:playlist:$savedId",
+                                            if (isSaved) PlaylistStore.remove(prefs, savedId)
+                                            else PlaylistStore.save(prefs, SpotifyPlaylistSummary(savedId, "spotify:playlist:$savedId",
                                                 playlist.name, playlist.ownerName, playlist.coverUrl, playlist.tracks.size))
                                             isSaved = !isSaved
                                             android.widget.Toast.makeText(context, if (isSaved) "Masuk tab Playlists" else "Dikeluarkan dari simpanan", android.widget.Toast.LENGTH_SHORT).show()

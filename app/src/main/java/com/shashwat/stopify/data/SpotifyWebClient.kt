@@ -1899,7 +1899,6 @@ class SpotifyWebClient {
         )
 
         if (prefs != null) {
-            PlaylistStore.hide(prefs, playlistId.substringAfterLast(":"))
             try {
                 val localJson = prefs.getString("local_user_playlists_json", "[]") ?: "[]"
                 val array = JSONArray(localJson)
@@ -2135,6 +2134,7 @@ class SpotifyWebClient {
             }
         }
         if (prefs != null) {
+            PlaylistStore.hide(prefs, playlistId.substringAfterLast(":"))
             try {
                 val localJson = prefs.getString("local_user_playlists_json", "[]") ?: "[]"
                 val array = JSONArray(localJson)
