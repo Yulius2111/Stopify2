@@ -1,19 +1,137 @@
 package com.shashwat.stopify.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.util.Log
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.shashwat.stopify.MainActivity
+import com.shashwat.stopify.R
 
 class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "PlaybackService"
+        private const val FAVORITES = "favorite_tracks_set"
+        private val LOVE = SessionCommand("com.shashwat.stopify.LOVE", Bundle.EMPTY)
+        private val CLOSE = SessionCommand("com.shashwat.stopify.CLOSE", Bundle.EMPTY)
+    }
+
+    private val prefs by lazy { getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
+    private var closing = false
+
+    // Love ditekan di dalam aplikasi: ikon di notifikasi ikut berubah.
+    private val favoritesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == FAVORITES) refreshButtons()
+    }
+    private val trackListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshButtons()
+    }
+
+    private fun isLoved(id: String?) = id != null && prefs.getStringSet(FAVORITES, null)?.contains(id) == true
+
+    private fun buttons(trackId: String?): List<CommandButton> {
+        val loved = isLoved(trackId)
+        return listOf(
+            CommandButton.Builder()
+                .setDisplayName(if (loved) "Batal love" else "Love")
+                .setIconResId(if (loved) R.drawable.ic_love_filled else R.drawable.ic_love)
+                .setSessionCommand(LOVE)
+                .build(),
+            CommandButton.Builder()
+                .setDisplayName("Tutup aplikasi")
+                .setIconResId(R.drawable.ic_close)
+                .setSessionCommand(CLOSE)
+                .build()
+        )
+    }
+
+    private fun refreshButtons() {
+        val session = mediaSession ?: return
+        session.setCustomLayout(buttons(session.player.currentMediaItem?.mediaId))
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(LOVE)
+                        .add(CLOSE)
+                        .build()
+                )
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                LOVE.customAction -> toggleLove()
+                CLOSE.customAction -> closeApp()
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    private fun toggleLove() {
+        val audioPlayer = SpotifyAudioPlayer.getInstance(this)
+        val track = audioPlayer.playbackState.value.currentTrack ?: return
+        val handler = audioPlayer.onLoveFromNotification
+        if (handler != null) {
+            handler(track)
+        } else {
+            val set = prefs.getStringSet(FAVORITES, emptySet()).orEmpty().toMutableSet()
+            if (!set.remove(track.id)) set.add(track.id)
+            prefs.edit().putStringSet(FAVORITES, set).apply()
+        }
+    }
+
+    /** Tutup total: simpan posisi, hentikan suara, buang notifikasi, lalu matikan proses. */
+    private fun closeApp() {
+        if (closing) return
+        closing = true
+        val audioPlayer = SpotifyAudioPlayer.getInstance(this)
+        audioPlayer.pause()
+        audioPlayer.persistNow()
+        releaseAll()
+        getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        stopSelf()
+        // Proses dimatikan supaya saat dibuka lagi semuanya mulai bersih dari nol.
+        Handler(Looper.getMainLooper()).postDelayed({
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 500L)
+    }
+
+    private fun releaseAll() {
+        prefs.unregisterOnSharedPreferenceChangeListener(favoritesListener)
+        SpotifyAudioPlayer.activeMediaSession = null
+        mediaSession?.run {
+            release()
+            mediaSession = null
+        }
+        SpotifyAudioPlayer.getInstance(this).releasePlayer()
     }
 
     private var mediaSession: MediaSession? = null
@@ -71,7 +189,12 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, forwardingPlayer)
             .setId("StopifyMediaSession")
             .setSessionActivity(sessionActivity)
+            .setCallback(sessionCallback)
+            .setCustomLayout(buttons(basePlayer.currentMediaItem?.mediaId))
             .build()
+
+        basePlayer.addListener(trackListener)
+        prefs.registerOnSharedPreferenceChangeListener(favoritesListener)
 
         SpotifyAudioPlayer.activeMediaSession = mediaSession
         Log.d(TAG, "PlaybackService created system MediaSession successfully")
@@ -81,20 +204,13 @@ class PlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    // Aplikasi digeser dari daftar recent = tutup total, walaupun sedang memutar.
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = SpotifyAudioPlayer.getInstance(this).getOrCreatePlayer()
-        if (!player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
-        }
+        closeApp()
     }
 
     override fun onDestroy() {
-        SpotifyAudioPlayer.activeMediaSession = null
-        mediaSession?.run {
-            release()
-            mediaSession = null
-        }
-        SpotifyAudioPlayer.getInstance(this).releasePlayer()
+        if (!closing) releaseAll()
         super.onDestroy()
     }
 }

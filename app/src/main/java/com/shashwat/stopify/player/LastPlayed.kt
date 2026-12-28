@@ -8,13 +8,15 @@ import org.json.JSONObject
 object LastPlayed {
     private fun prefs(context: Context) = context.getSharedPreferences("stopify_last", Context.MODE_PRIVATE)
 
-    fun save(context: Context, t: SpotifyTrack, positionMs: Long) {
+    fun save(context: Context, t: SpotifyTrack, positionMs: Long, now: Boolean = false) {
         val json = JSONObject()
             .put("id", t.id).put("uri", t.uri).put("name", t.name)
             .put("artist", t.artist).put("album", t.album)
             .put("cover", t.coverUrl ?: "").put("dur", t.durationMs)
             .put("albumUri", t.albumUri ?: "").put("artistUri", t.artistUri ?: "")
-        prefs(context).edit().putString("track", json.toString()).putLong("pos", positionMs).apply()
+        val edit = prefs(context).edit().putString("track", json.toString()).putLong("pos", positionMs)
+        // now = ditulis saat itu juga, dipakai tepat sebelum proses dimatikan.
+        if (now) edit.commit() else edit.apply()
     }
 
     fun track(context: Context): SpotifyTrack? = runCatching {

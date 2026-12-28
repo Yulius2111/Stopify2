@@ -88,15 +88,22 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     @Volatile
     var onSkipToNext: (() -> Unit)? = null
 
+    /** Tombol love di notifikasi ditekan; dipasang oleh layar utama. */
+    @Volatile
+    var onLoveFromNotification: ((SpotifyTrack) -> Unit)? = null
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingNext: SpotifyTrack? = null
     private var saveTicks = 0
 
-    private fun saveLast() {
+    /** Simpan lagu dan posisi sekarang juga, sebelum aplikasi ditutup total. */
+    fun persistNow() = saveLast(now = true)
+
+    private fun saveLast(now: Boolean = false) {
         val p = exoPlayer ?: return
         val track = _playbackState.value.currentTrack ?: return
         if (p.currentMediaItem?.mediaId != track.id || p.playbackState == Player.STATE_IDLE) return
-        LastPlayed.save(appContext, track, p.currentPosition.coerceAtLeast(0L))
+        LastPlayed.save(appContext, track, p.currentPosition.coerceAtLeast(0L), now)
     }
 
     /** True kalau lagu ini benar-benar masih termuat di ExoPlayer dan bisa langsung di-play. */
@@ -154,7 +161,15 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         val isOnline = effectiveAudioUri.scheme.equals("http", true) || effectiveAudioUri.scheme.equals("https", true)
         val mediaMetadata = MediaMetadata.Builder()
             .setTitle(track.name)
-            .setArtist(if (isOnline) "${track.artist} • Online" else track.artist)
+            // Notifikasi sistem tidak bisa mewarnai teks, jadi hijaunya dari titik; hurufnya pakai versi kecil.
+            .setArtist(
+                if (!isOnline) track.artist
+                else {
+                    // Nama artis panjang dipotong supaya tanda online tidak ikut hilang.
+                    val artist = if (track.artist.length > 28) track.artist.take(27).trimEnd() + "…" else track.artist
+                    "$artist 🟢ᵒⁿˡⁱⁿᵉ"
+                }
+            )
             .setAlbumTitle(track.album)
             .setArtworkUri(if (!track.coverUrl.isNullOrEmpty()) Uri.parse(track.coverUrl) else null)
             .build()

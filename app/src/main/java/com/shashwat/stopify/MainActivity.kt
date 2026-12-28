@@ -734,6 +734,7 @@ fun SimpMusicApp(
         player.onSkipToNext = {
             playNextTrack()
         }
+        player.onLoveFromNotification = onToggleFavoriteLambda
         player.onSkipToPrevious = {
             playPreviousTrack()
         }
@@ -777,7 +778,7 @@ fun SimpMusicApp(
             }
         }
         // Callbacks stay registered when the activity goes away: playback must keep advancing with the screen off.
-        onDispose { }
+        onDispose { player.onLoveFromNotification = null }
     }
 
     val autoTrack = playbackState.currentTrack
