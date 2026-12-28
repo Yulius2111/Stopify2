@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -46,9 +45,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 enum class NavigationTab(val title: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    SEARCH("Search", Icons.Rounded.Search),
-    LIBRARY("Library", Icons.Rounded.LibraryMusic)
+    LIBRARY("Library", Icons.Rounded.LibraryMusic),
+    SEARCH("Search", Icons.Rounded.Search)
 }
 
 class NoRippleInteractionSource : MutableInteractionSource {
@@ -59,7 +57,7 @@ class NoRippleInteractionSource : MutableInteractionSource {
 
 /**
  * Two separate floating objects: the mini player (its own rounded card) and, beneath it, a compact navigation pill
- * that only is as wide as its three tabs. The current tab expands to icon + label; the others stay icon-only.
+ * that only is as wide as its tabs. The current tab expands to icon + label; the others stay icon-only.
  */
 @Composable
 fun SimpDock(

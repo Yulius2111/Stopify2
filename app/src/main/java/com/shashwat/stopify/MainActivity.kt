@@ -244,9 +244,8 @@ fun SimpMusicApp(
     val coroutineScope = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate) }
     val context = LocalContext.current
     val appContext = context.applicationContext
-    var currentTab by remember { mutableStateOf(NavigationTab.HOME) }
+    var currentTab by remember { mutableStateOf(NavigationTab.LIBRARY) }
     var homeData by remember { mutableStateOf<SpotifyHomeData?>(null) }
-    val homeListState = rememberLazyListState()
     var isHomeLoading by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<SpotifyMediaItem>>(emptyList()) }
@@ -347,6 +346,13 @@ fun SimpMusicApp(
         statusLog = if (newFav) "Added to Favourites" else "Removed from Favourites"
         coroutineScope.launch {
             client.setTrackFavorite(track, newFav, prefs)
+        }
+    }
+
+    // Tombol love di notifikasi memakai aksi favorit yang sama dengan di aplikasi.
+    SideEffect {
+        com.shashwat.stopify.player.PlaybackService.onToggleLove = {
+            player.playbackState.value.currentTrack?.let { onToggleFavoriteLambda(it) }
         }
     }
 
@@ -972,21 +978,6 @@ fun SimpMusicApp(
         ) {
             // Main Tab Content
         when (currentTab) {
-            NavigationTab.HOME -> {
-                SimpHomeScreen(
-                    homeData = homeData,
-                    isLoading = isHomeLoading,
-                    onRefresh = { loadHome(force = true) },
-                    listState = homeListState,
-                    onOpenSettings = { viewingSettings = true },
-                    onOpenRecents = { viewingRecents = true },
-                    onMediaItemClick = { playMediaItem(it) },
-                    recentlyPlayed = playbackHistory,
-                    onPlayTrack = { playTrackInternal(it) },
-                    onPlayLocal = { list, index -> playContext(list, index, false) },
-                    userProfile = userProfile
-                )
-            }
             NavigationTab.SEARCH -> {
                 SimpSearchScreen(
                     searchQuery = searchQuery,
@@ -1018,6 +1009,10 @@ fun SimpMusicApp(
             }
             NavigationTab.LIBRARY -> {
                 SimpLibraryScreen(
+                    homeData = homeData,
+                    onRefresh = { loadHome(force = true) },
+                    onOpenRecents = { viewingRecents = true },
+                    onPlayLocal = { list, index -> playContext(list, index, false) },
                     client = client,
                     playbackHistory = playbackHistory,
                     playbackState = playbackState,

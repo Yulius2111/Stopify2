@@ -63,14 +63,9 @@ import kotlinx.coroutines.launch
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
-    RECENTS("Recents"),
+    DEVICE("Musik di perangkat"),
     PLAYLISTS("Playlists"),
-    ALBUMS("Albums"),
     ARTISTS("Artists"),
-    PODCASTS("Podcasts"),
-    DOWNLOADED("Downloaded"),
-    FOLDERS("Folders"),
-    LIKED("Liked Songs"),
     MANUAL_SYNC("Unsynced manual")
 }
 
@@ -109,8 +104,13 @@ fun SimpLibraryScreen(
     onToggleFavorite: (SpotifyTrack) -> Unit = {},
     isFavorite: (SpotifyTrack) -> Boolean = { false },
     userProfile: SpotifyUserProfile? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    homeData: com.shashwat.stopify.data.SpotifyHomeData? = null,
+    onRefresh: () -> Unit = {},
+    onOpenRecents: () -> Unit = {},
+    onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> }
 ) {
+    var rescan by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
     val coroutineScope = rememberCoroutineScope()
@@ -177,10 +177,7 @@ fun SimpLibraryScreen(
     val filteredPlaylists = remember(playlists, searchQuery, selectedSort, selectedFilter) {
         val byFilter = when (selectedFilter) {
             LibraryFilter.PLAYLISTS -> playlists.filter { it.kind == LibraryKind.PLAYLIST }
-            LibraryFilter.FOLDERS -> playlists.filter { it.kind == LibraryKind.FOLDER }
-            LibraryFilter.ALBUMS -> playlists.filter { it.kind == LibraryKind.ALBUM }
             LibraryFilter.ARTISTS -> playlists.filter { it.kind == LibraryKind.ARTIST }
-            LibraryFilter.PODCASTS -> playlists.filter { it.kind == LibraryKind.PODCAST || it.kind == LibraryKind.AUDIOBOOK }
             LibraryFilter.ALL -> playlists
             else -> emptyList()
         }
@@ -221,19 +218,15 @@ fun SimpLibraryScreen(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, top = 0.dp, bottom = 200.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // ── TOP HEADER: Prism's light page title with round glass actions ──
-            item {
+    androidx.activity.compose.BackHandler(enabled = isSearchExpanded) {
+        isSearchExpanded = false
+        searchQuery = ""
+    }
+
+    val top: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ScreenHeader(title = "Library", start = 0.dp, end = 0.dp) {
+                    RoundAction(Icons.Rounded.Refresh, "Refresh") { refreshData(); onRefresh(); rescan++ }
                     RoundAction(
                         Icons.Rounded.Search,
                         if (isSearchExpanded) "Close library search" else "Search library"
@@ -268,10 +261,6 @@ fun SimpLibraryScreen(
                         }
                     }
                 }
-            }
-
-            // ── EXPANDABLE IN-LIBRARY SEARCH FIELD ───────────────────
-            item {
                 AnimatedVisibility(
                     visible = isSearchExpanded,
                     enter = expandVertically() + fadeIn(),
@@ -301,7 +290,7 @@ fun SimpLibraryScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Find in Your Library...",
+                                        text = "Cari file di perangkat...",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     )
@@ -332,11 +321,7 @@ fun SimpLibraryScreen(
                         }
                     }
                 }
-            }
-
-            // ── SPOTIFY-STYLE FILTER PILL CHIPS ──────────────────────
-            item {
-                LazyRow(
+                if (!isSearchExpanded) LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp)
                 ) {
@@ -356,10 +341,27 @@ fun SimpLibraryScreen(
                         )
                     }
                 }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                DeviceMusicList(top, searchQuery, rescan, onPlayLocal)
             }
+        } else LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, top = 0.dp, bottom = 200.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item { top() }
 
             // ── SORTING ROW ───────────────────────────────────────────
-            item {
+            if (selectedFilter == LibraryFilter.PLAYLISTS || selectedFilter == LibraryFilter.ARTISTS) item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -414,7 +416,7 @@ fun SimpLibraryScreen(
             }
 
             // ── PINNED LIKED SONGS (Shown when ALL or LIKED) ──────────
-            if ((selectedFilter == LibraryFilter.ALL || selectedFilter == LibraryFilter.LIKED) && searchQuery.isBlank()) {
+            if (selectedFilter == LibraryFilter.ALL && searchQuery.isBlank()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -492,7 +494,7 @@ fun SimpLibraryScreen(
             }
 
             // ── DOWNLOAD QUEUE with live progress ────────────────────
-            if ((selectedFilter == LibraryFilter.ALL || selectedFilter == LibraryFilter.DOWNLOADED) && downloadJobs.isNotEmpty()) {
+            if (selectedFilter == LibraryFilter.ALL && downloadJobs.isNotEmpty()) {
                 item {
                     Text(
                         text = "Downloading · ${downloadJobs.size}",
@@ -509,19 +511,47 @@ fun SimpLibraryScreen(
                 }
             }
 
-            // ── RECENTS (everything played lately) ───────────────────
-            if (selectedFilter == LibraryFilter.RECENTS) {
-                if (recentTracks.isEmpty()) {
+            // ── DISCOVER WEEKLY, lalu RECENTLY PLAYED ────────────────
+            if (selectedFilter == LibraryFilter.ALL) {
+                if (searchQuery.isBlank()) item {
+                    val fromLibrary = playlists.firstOrNull { it.name.equals("Discover Weekly", true) }
+                    val fromHome = homeData?.sections?.flatMap { it.items }
+                        ?.firstOrNull { it.name.equals("Discover Weekly", true) }
+                    val uri = fromLibrary?.uri ?: fromHome?.uri
+                    val cover = fromLibrary?.coverUrl ?: fromHome?.coverUrl
+                    Row(
+                        Modifier.fillMaxWidth().pane(PaneShape)
+                            .clickable(enabled = uri != null) { onPlayCollection(uri!!, "Discover Weekly") }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(62.dp).clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, null, tint = accentGreen)
+                            if (!cover.isNullOrEmpty()) {
+                                AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text("Discover Weekly", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                if (uri != null) "Playlist" else "Belum tersedia di akun ini",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                if (recentTracks.isNotEmpty()) {
                     item {
-                        EmptyLibraryState(
-                            title = "Nothing played yet",
-                            subtitle = "Songs you listen to will show up here",
-                            actionLabel = null,
-                            onAction = {}
+                        com.shashwat.stopify.ui.components.SectionHeader(
+                            title = "Recently played", strapline = "${recentTracks.size} songs", onMore = onOpenRecents
                         )
                     }
-                } else {
-                    items(recentTracks, key = { "rc_" + it.uri }) { t ->
+                    items(recentTracks.take(10), key = { "rc_" + it.uri }) { t ->
                         val isCurrent = playbackState.currentTrack?.uri == t.uri
                         SimpTrackItem(
                             track = t,
@@ -560,73 +590,10 @@ fun SimpLibraryScreen(
                 }
             }
 
-            // ── DOWNLOADED SONGS SECTION ─────────────────────────────
-            if (selectedFilter == LibraryFilter.ALL || selectedFilter == LibraryFilter.DOWNLOADED) {
-                if (filteredDownloads.isNotEmpty()) {
-                    item {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowDownward,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Downloaded",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                            }
-
-                            Text(
-                                text = "${filteredDownloads.size} songs",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    items(filteredDownloads) { dlTrack ->
-                        val isCurrent = playbackState.currentTrack?.uri == dlTrack.uri
-                        SimpTrackItem(
-                            track = dlTrack,
-                            isPlaying = isCurrent && playbackState.isPlaying,
-                            isCurrentTrack = isCurrent,
-                            onClick = { onPlayTrack(dlTrack) },
-                            onMoreClick = { selectedOptionTrack = dlTrack },
-                            showCover = true,
-                            isDownloaded = true
-                        )
-                    }
-                } else if (selectedFilter == LibraryFilter.DOWNLOADED) {
-                    item {
-                        EmptyLibraryState(
-                            title = "No downloads yet",
-                            subtitle = "Songs you download for offline playback will appear here",
-                            actionLabel = null,
-                            onAction = {}
-                        )
-                    }
-                }
-            }
-
             // ── PLAYLISTS & FOLDERS SECTION ──────────────────────────
-            if (selectedFilter != LibraryFilter.DOWNLOADED && selectedFilter != LibraryFilter.RECENTS && selectedFilter != LibraryFilter.LIKED && selectedFilter != LibraryFilter.MANUAL_SYNC) {
+            if (selectedFilter == LibraryFilter.PLAYLISTS || selectedFilter == LibraryFilter.ARTISTS ||
+                (selectedFilter == LibraryFilter.ALL && searchQuery.isNotBlank())
+            ) {
                 if (isLoadingPlaylists) {
                     item {
                         Box(

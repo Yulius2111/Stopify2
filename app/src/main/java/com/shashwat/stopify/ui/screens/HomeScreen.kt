@@ -64,65 +64,24 @@ import com.shashwat.stopify.ui.components.SimpArtistCircleCard
 import com.shashwat.stopify.ui.components.SimpSquareCard
 import java.util.Calendar
 
-/**
- * Home. Never shows a blocking loader and never clears what is on screen:
- * shelves appear when they arrive, and a background refresh swaps data in place.
- * Songs play on tap; albums and playlists open their own screen (decided by the caller).
- */
+/** Lagu di HP beserta tab foldernya; [header] adalah judul dan chip milik Library. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun SimpHomeScreen(
-    homeData: SpotifyHomeData?,
-    isLoading: Boolean,
-    onRefresh: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenRecents: () -> Unit = {},
-    onMediaItemClick: (SpotifyMediaItem) -> Unit,
-    recentlyPlayed: List<SpotifyTrack> = emptyList(),
-    onPlayTrack: (SpotifyTrack) -> Unit = {},
-    onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> },
-    userProfile: SpotifyUserProfile? = null,
-    modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState()
+fun DeviceMusicList(
+    header: @Composable () -> Unit,
+    query: String,
+    rescan: Int,
+    onPlayLocal: (List<SpotifyTrack>, Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 4..11 -> "Good morning"
-            in 12..17 -> "Good afternoon"
-            else -> "Good evening"
-        }
-    }
-    val firstName = userProfile?.displayName?.trim()?.substringBefore(' ').orEmpty()
     val context = LocalContext.current
     var allowed by remember {
         mutableStateOf(context.checkSelfPermission(LocalMusic.permission) == PackageManager.PERMISSION_GRANTED)
     }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    var rescan by remember { mutableIntStateOf(0) }
     var localSongs by remember { mutableStateOf(LocalMusic.cached) }
-    var scanning by remember { mutableStateOf(false) }
-    val spin = remember { Animatable(0f) }
     LaunchedEffect(allowed, rescan) {
-        if (!allowed) {
-            askPermission.launch(LocalMusic.permission)
-            return@LaunchedEffect
-        }
-        scanning = true
-        try {
-            val started = System.currentTimeMillis()
-            localSongs = LocalMusic.load(context)
-            // Scan biasanya sekejap; tahan minimal satu putaran supaya kelihatan.
-            delay((800L - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
-        } finally {
-            scanning = false
-        }
-    }
-    LaunchedEffect(scanning) {
-        while (scanning) {
-            spin.animateTo(spin.value + 360f, tween(800, easing = LinearEasing))
-        }
-        spin.snapTo(0f)
+        if (!allowed) askPermission.launch(LocalMusic.permission) else localSongs = LocalMusic.load(context)
     }
 
     // "" = All (selalu ada); selain itu path folder.
@@ -132,102 +91,59 @@ fun SimpHomeScreen(
             .sortedBy { it.substringAfterLast('/').lowercase() }
     }
     val selected = folder.takeIf { it in folders }.orEmpty()
-    val shown = remember(localSongs, selected) {
-        if (selected.isEmpty()) localSongs else localSongs.filter { LocalMusic.folders[it.uri] == selected }
+    val shown = remember(localSongs, selected, query) {
+        // Saat mencari: semua folder, dan "-" atau "_" di nama file dianggap spasi.
+        fun plain(text: String) = text.lowercase().replace(Regex("[_\\-.\\s]+"), " ")
+        val words = plain(query).split(" ").filter { it.isNotEmpty() }
+        localSongs.filter { song ->
+            if (words.isEmpty()) selected.isEmpty() || LocalMusic.folders[song.uri] == selected
+            else plain("${song.name} ${song.artist}").let { text -> words.all { it in text } }
+        }
     }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Posisi baris tab di dalam daftar: header, (recent), judul musik, lalu tab.
-    val tabsIndex = if (recentlyPlayed.isNotEmpty()) 3 else 2
 
-    Box(modifier.fillMaxSize().background(scheme.background).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, bottom = 200.dp)
         ) {
-            // Masthead: Prism's page title, light and large, with round glass actions
-        item(key = "masthead") {
-            ScreenHeader(
-                title = if (firstName.isNotEmpty()) firstName else "Your music",
-                subtitle = greeting,
-                start = 0.dp,
-                end = 0.dp
-            ) {
-                RoundAction(Icons.Rounded.Refresh, "Refresh", Modifier.graphicsLayer { rotationZ = spin.value }, onClick = { onRefresh(); rescan++ })
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer)
-                        .border(1.dp, glassEdge(), CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = "Open settings") { onOpenSettings() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!userProfile?.avatarUrl.isNullOrEmpty()) {
-                        AsyncImage(
-                            model = userProfile!!.avatarUrl,
-                            contentDescription = "Settings",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+            item(key = "header") { header() }
+            item(key = "info") {
+                Column(Modifier.padding(top = 16.dp)) {
+                    if (!allowed) {
+                        Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
                     } else {
                         Text(
-                            text = (userProfile?.displayName?.firstOrNull() ?: 'S').uppercase(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onPrimaryContainer
+                            if (localSongs.isEmpty()) "Belum ada file musik." else "${shown.size} lagu",
+                            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant
                         )
                     }
                 }
             }
-        }
-
-        // Recents ledger
-        if (recentlyPlayed.isNotEmpty()) {
-            item(key = "ledger") {
-                Column(Modifier.padding(top = 8.dp)) {
-                    SectionHeader(title = "Recently played", strapline = "${recentlyPlayed.size} songs", onMore = onOpenRecents)
-                    Spacer(Modifier.height(4.dp))
-                    recentlyPlayed.take(5).forEach { t -> SongRow(track = t, onClick = { onPlayTrack(t) }) }
-                }
-            }
-        }
-
-        // Songs stored on the phone
-        item(key = "local") {
-            Column(Modifier.padding(top = 16.dp)) {
-                SectionHeader(
-                    title = "Musik di perangkat",
-                    strapline = if (allowed) "${shown.size} lagu" else null
-                )
-                if (!allowed) {
-                    Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
-                } else if (localSongs.isEmpty()) {
-                    Text("Belum ada file musik.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                }
-            }
-        }
-        if (allowed && localSongs.isNotEmpty()) {
-            stickyHeader(key = "tabs") {
-                LazyRow(
-                    Modifier.fillMaxWidth().background(scheme.background).padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(listOf("") + folders) { path ->
-                        FolderTab(
-                            label = if (path.isEmpty()) "All" else path.substringAfterLast('/'),
-                            selected = path == selected,
-                            onClick = {
-                                folder = path
-                                if (listState.firstVisibleItemIndex > tabsIndex) scope.launch { listState.scrollToItem(tabsIndex) }
-                            }
-                        )
+            if (allowed && localSongs.isNotEmpty()) {
+                if (query.isBlank()) stickyHeader(key = "tabs") {
+                    LazyRow(
+                        Modifier.fillMaxWidth().background(scheme.background).padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(listOf("") + folders) { path ->
+                            FolderTab(
+                                label = if (path.isEmpty()) "All" else path.substringAfterLast('/'),
+                                selected = path == selected,
+                                onClick = {
+                                    folder = path
+                                    if (listState.firstVisibleItemIndex > 2) scope.launch { listState.scrollToItem(2) }
+                                }
+                            )
+                        }
                     }
                 }
+                itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
+                    SongRow(track = t, onClick = { onPlayLocal(shown, i) })
+                }
             }
-            itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
-                SongRow(track = t, onClick = { onPlayLocal(shown, i) })
-            }
-        }
         }
         DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 180.dp))
     }
