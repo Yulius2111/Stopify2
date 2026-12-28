@@ -184,12 +184,12 @@ fun SimpFullPlayer(
     val fgMuted = tint.copy(alpha = 0.55f)
     val isFav = isFavorite?.invoke(track) ?: isFavoriteTrack
 
-    // "online" hanya untuk lagu yang di-stream: bukan lagu lokal dan belum diunduh.
-    val online = remember(track.id, playbackState.isBuffering) {
-        !com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) &&
-            com.shashwat.stopify.data.StopifyDownloadManager.getInstance(lyricsContext.applicationContext)
-                .getDownloadedAudioFile(track.id)?.exists() != true &&
-            com.shashwat.stopify.data.YtFiles.uriFor(lyricsContext, track.id) == null
+    // Aturan "online": lagunya tidak ada di database lagu (hash file).
+    val dbRevision = com.shashwat.stopify.data.SongDb.revision
+    val online = remember(track.id, dbRevision) {
+        val file = com.shashwat.stopify.data.YtFiles.uriFor(lyricsContext, track.id)?.toString()
+        !com.shashwat.stopify.data.SongDb.has(lyricsContext, track.uri) &&
+            (file == null || !com.shashwat.stopify.data.SongDb.has(lyricsContext, file))
     }
 
     // Before the orientation branch so the video survives rotation.
