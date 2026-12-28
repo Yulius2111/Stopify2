@@ -10,6 +10,19 @@
 
 ## Catatan update (kumulatif)
 
+### 83
+- Aturan isi playlist (kurang dari 5 jadi 20, habis lalu jeda) berlaku untuk lagu lokal dan online, isiannya campuran.
+
+### 82
+- Playlist lagu lokal yang isinya kurang dari 5 dilengkapi lagu acak sampai 20.
+- Kalau playlist habis, pemutar jeda dulu; 20 lagu baru sudah disiapkan.
+
+### 81
+- Kalau antrean kosong (cuma 1 lagu lokal yang diputar), otomatis ditambah 20 lagu acak.
+
+### 80
+- Buka aplikasi langsung tampil tombol kontrol; player lengkap, cover, dan peta menyusul.
+
 ### 79
 - Meminta izin bebas penghemat baterai (sekali), supaya tidak gampang dimatikan di background.
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.palette.graphics.Palette
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -104,11 +105,13 @@ class MainActivity : ComponentActivity() {
         }
         
         // Trigger token and cookie refresh in background webview (showing blocker only if no token is saved yet)
-        SpotifyTokenManager.refreshAccessTokenInBackground(
-            this,
-            spotifyClient,
-            showLoadingModal = false
-        )
+        window.decorView.postDelayed({
+            if (!isDestroyed) SpotifyTokenManager.refreshAccessTokenInBackground(
+                this,
+                spotifyClient,
+                showLoadingModal = false
+            )
+        }, 1500L)
 
         // Set up the token refresh hook for automatic background generation when an API gives up (401)
         spotifyClient.tokenRefreshHook = {
@@ -290,6 +293,7 @@ fun SimpMusicApp(
     // Auto queue bookkeeping: which queue entries were picked by autoplay, and whether the song now
     // playing was chosen by the user (then autoplay starts fresh for it, unless it came from a group).
     val autoAdded = remember { mutableSetOf<String>() }
+    var fillRequest by remember { mutableIntStateOf(0) }
     var needFreshAuto by remember { mutableStateOf(true) }
     var isShuffle by remember { mutableStateOf(false) }
     var isRepeat by remember { mutableStateOf(false) }
@@ -311,6 +315,27 @@ fun SimpMusicApp(
     var favoriteTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var userProfile by remember { mutableStateOf<SpotifyUserProfile?>(null) }
     var canvasEnabled by remember { mutableStateOf(false) } // video feature removed
+
+    // Layar pertama hanya tombol kontrol. ready: susun sisanya; settled: layar ringan boleh dibuang.
+    var ready by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        // Baca database di background dulu, supaya tidak menahan ketukan.
+        withContext(Dispatchers.IO) {
+            runCatching {
+                com.shashwat.stopify.data.SongDb.dress(
+                    context.applicationContext,
+                    SpotifyTrack(id = "", uri = "content://warm", name = "", artist = "", album = "", coverUrl = null, durationMs = 0L)
+                )
+            }
+        }
+        delay(250)
+        ready = true
+        delay(700)
+        settled = true
+    }
 
     // Judul, artis, dan cover lagu lokal selalu diambil dari database.
     val dbContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -507,6 +532,7 @@ fun SimpMusicApp(
 
     fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true) {
         val track = dress(source)
+        if (userChosen || player.playbackState.value.currentTrack == null) fillRequest++
         if (userChosen) {
             // A song the user picked: the earlier autoplay picks are dropped and a fresh set is made for it.
             playbackQueue.removeAll { it.uri in autoAdded }
@@ -707,6 +733,13 @@ fun SimpMusicApp(
                 if (!com.shashwat.stopify.data.LocalMusic.isLocal(completedTrack.uri)) launch {
                     client.reportPlaybackToApi(completedTrack, completedTrack.durationMs, prefs, isFinished = true)
                 }
+                if (playbackQueue.isEmpty() && isAutoQueueEnabled && !completedTrack.uri.startsWith("spotify:episode:")) {
+                    // Playlist habis: berhenti dulu, siapkan 20 lagu berikutnya.
+                    player.pause()
+                    player.seekTo(0L)
+                    fillRequest++
+                    return@launch
+                }
                 playNextTrack()
             }
         }
@@ -722,7 +755,7 @@ fun SimpMusicApp(
                 var next: SpotifyTrack? = if (playbackQueue.isNotEmpty()) {
                     if (isShuffle) playbackQueue.random() else playbackQueue.first()
                 } else null
-                if (next == null && isAutoQueueEnabled && !com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)) {
+                if (next == null && isAutoQueueEnabled && cur.uri.startsWith("spotify:episode:")) {
                     val auto = client.fetchAutoplayQueue(cur, (playbackHistory.take(30) + previousTracks.takeLast(20)).map { it.uri }.toSet())
                         .filter { it.uri != cur.uri }
                     if (auto.isNotEmpty()) {
@@ -759,28 +792,36 @@ fun SimpMusicApp(
         onDispose { }
     }
 
-    // Auto queue: the list Spotify's own player shows after the playing track. It is read from the
-    // playback report's answer; on every new track the earlier auto picks are replaced by it, anything
-    // the user queued stays.
     val autoTrack = playbackState.currentTrack
-    LaunchedEffect(autoTrack?.uri, playbackQueue.size, isAutoQueueEnabled) {
-        val cur = autoTrack ?: return@LaunchedEffect
-        if (!isAutoQueueEnabled || cur.uri.startsWith("spotify:episode:") || com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)) return@LaunchedEffect
-        if (needFreshAuto) {
-            // Chosen by the user. From a group (album, playlist, own queue): keep that group's order,
-            // autoplay only takes over once it runs out. Alone: make a fresh set for this song.
-            if (playbackQueue.any { it.uri !in autoAdded }) { needFreshAuto = false; return@LaunchedEffect }
-        } else if (playbackQueue.size >= 3) return@LaunchedEffect
-        val auto = try {
-            client.fetchAutoplayQueue(cur, (playbackHistory.take(30) + previousTracks.takeLast(20)).map { it.uri }.toSet())
-        } catch (e: Exception) { emptyList() }
-        needFreshAuto = false
-        val fresh = auto.filter { a -> a.uri != cur.uri && playbackQueue.none { q -> q.uri == a.uri } }
-        if (fresh.isNotEmpty()) {
-            autoAdded.addAll(fresh.map { it.uri })
-            playbackQueue.addAll(fresh)
-            client.preResolveTrack(playbackQueue.first().uri)
-        }
+
+    // Playlist baru yang isinya kurang dari 5: dilengkapi acak sampai 20, campuran lokal dan online.
+    // Hanya saat diminta (fillRequest), jadi antrean yang sedang berkurang tidak diisi terus.
+    LaunchedEffect(fillRequest) {
+        if (fillRequest == 0) return@LaunchedEffect
+        delay(600) // tunggu pemanggil selesai menyusun antreannya
+        val cur = player.playbackState.value.currentTrack ?: return@LaunchedEffect
+        if (!isAutoQueueEnabled || cur.uri.startsWith("spotify:episode:") || playbackQueue.size >= 5) return@LaunchedEffect
+        val network = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+        val connected = network.getNetworkCapabilities(network.activeNetwork)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val used = (playbackQueue.map { it.uri } + cur.uri).toSet()
+        // Yang baru saja diputar ditaruh belakangan.
+        val recent = previousTracks.takeLast(40).map { it.uri }.toSet()
+        fun mixed(list: List<SpotifyTrack>) = list.filter { it.uri !in used }.distinctBy { it.uri }
+            .shuffled().sortedBy { it.uri in recent }
+        val local = mixed(com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
+            runCatching { com.shashwat.stopify.data.LocalMusic.load(appContext) }.getOrDefault(emptyList())
+        })
+        val suggested = if (connected && !com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)) {
+            runCatching { client.fetchAutoplayQueue(cur, recent) }.getOrDefault(emptyList())
+        } else emptyList()
+        val online = if (connected) mixed(suggested + playbackHistory.filter { it.uri.startsWith("spotify:track:") }) else emptyList()
+        // Separuh online, sisanya lokal; kalau salah satu kurang, ditutup yang lain.
+        val need = (20 - playbackQueue.size).coerceAtLeast(0)
+        val fromOnline = online.take(maxOf(need / 2, need - local.size))
+        val added = (fromOnline + local.take(need - fromOnline.size)).shuffled()
+        autoAdded.addAll(added.map { it.uri })
+        playbackQueue.addAll(added)
     }
 
     /**
@@ -800,6 +841,7 @@ fun SimpMusicApp(
         val first = if (shuffle) playable.random() else start
         val queueRest = if (shuffle) playable.filter { it.uri != first.uri }.shuffled() else ordered
         playbackQueue.clear()
+        autoAdded.clear() // isi grup ini pilihan pengguna, jangan dibuang sebagai isian otomatis
         playbackQueue.addAll(queueRest)
         playTrackInternal(first)
     }
@@ -1071,9 +1113,9 @@ fun SimpMusicApp(
         }
     }
     val dbRevision = com.shashwat.stopify.data.SongDb.revision
-    val localNow = remember(playbackState.currentTrack, dbRevision) { playbackState.currentTrack?.let { dress(it) } }
+    val localNow = remember(playbackState.currentTrack, dbRevision, ready) { playbackState.currentTrack?.let { if (ready) dress(it) else it } }
     val uiTrack: SpotifyTrack? = remoteTrack ?: localNow
-        ?: remember(playbackHistory.firstOrNull(), dbRevision) { playbackHistory.firstOrNull()?.let { dress(it) } }
+        ?: remember(playbackHistory.firstOrNull(), dbRevision, ready) { playbackHistory.firstOrNull()?.let { if (ready) dress(it) else it } }
     val uiPlayback: PlaybackState = if (remoteNow != null && remoteTrack != null) {
         PlaybackState(
             currentTrack = remoteTrack,
@@ -1130,7 +1172,7 @@ fun SimpMusicApp(
                 .layerBackdrop(backdrop)
         ) {
             // Main Tab Content
-        when (currentTab) {
+        if (ready) when (currentTab) {
             NavigationTab.SEARCH -> {
                 SimpSearchScreen(
                     searchQuery = searchQuery,
@@ -1531,9 +1573,24 @@ fun SimpMusicApp(
         )
     }
 
+        val quickTrack = uiTrack
+        if (!settled && showFullPlayer && !showOnboarding && quickTrack != null) {
+            QuickControls(
+                track = quickTrack,
+                isPlaying = uiPlayback.isPlaying,
+                modifier = Modifier.zIndex(1900f),
+                onPlayPause = {
+                    if (playbackState.currentTrack == null || playbackState.error != null) playTrackInternal(quickTrack, addToHistory = false, addToPrevious = false, userChosen = false)
+                    else player.togglePlayPause()
+                },
+                onPrevious = { playPreviousTrack() },
+                onNext = { playNextTrack() }
+            )
+        }
+
     // Full Screen Player Dialog / Sheet
         AnimatedVisibility(
-            visible = showFullPlayer && uiTrack != null,
+            visible = ready && showFullPlayer && uiTrack != null,
             modifier = Modifier
                 .zIndex(2000f)
                 .fillMaxSize()
@@ -1682,6 +1739,44 @@ fun SimpMusicApp(
                 }
             )
         }
+        }
+    }
+}
+/** Layar pertama yang ringan: tanpa gambar, hanya judul dan tombol kontrol. */
+@Composable
+private fun QuickControls(
+    track: SpotifyTrack,
+    isPlaying: Boolean,
+    modifier: Modifier,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    val ink = MaterialTheme.colorScheme.onBackground
+    androidx.compose.foundation.layout.Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(start = 24.dp, end = 24.dp, bottom = 100.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+    ) {
+        androidx.compose.material3.Text(track.name, color = ink, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        androidx.compose.material3.Text(track.artist, color = ink.copy(alpha = 0.6f), maxLines = 1)
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            listOf(
+                "\u23EE\uFE0E" to onPrevious,
+                (if (isPlaying) "\u23F8\uFE0E" else "\u25B6\uFE0E") to onPlayPause,
+                "\u23ED\uFE0E" to onNext
+            ).forEach { (label, action) ->
+                androidx.compose.material3.TextButton(onClick = action, modifier = Modifier.size(88.dp)) {
+                    androidx.compose.material3.Text(label, color = ink, fontSize = 40.sp)
+                }
+            }
         }
     }
 }
