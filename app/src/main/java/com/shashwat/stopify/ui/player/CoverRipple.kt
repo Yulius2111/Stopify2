@@ -38,7 +38,7 @@ internal fun rememberRippleMotion(isPlaying: Boolean): RippleMotion {
                 val idle = if (isPlaying) 0.25f else 0f
                 fun follow(state: MutableFloatState, target: Float) {
                     // Quick to rise on a beat, slower to fall.
-                    val rate = if (target > state.floatValue) 28f else 8f
+                    val rate = if (target > state.floatValue) 36f else 10f
                     state.floatValue += (target - state.floatValue) * (rate * dt).coerceAtMost(1f)
                 }
                 follow(motion.bass, heard?.get(0) ?: idle)
@@ -64,8 +64,8 @@ internal fun DrawScope.drawCoverRipple(
     val turn = spin * (PI.toFloat() / 180f)
     fun layer(reach: Float, lobes: Int, speed: Float, shift: Float, push: Float, height: Float, alpha: Float) {
         val base = radius * (reach + push)
-        val wave = radius * (0.015f + 0.06f * height)
-        val fine = radius * 0.025f * treble
+        val wave = radius * (0.02f + 0.09f * height)
+        val fine = radius * 0.038f * treble
         val steps = 240
         val path = Path()
         for (i in 0..steps) {
@@ -92,6 +92,18 @@ internal fun DrawScope.drawCoverRipple(
         ),
         halo, center
     )
-    layer(reach = 1.15f, lobes = 11, speed = -1.4f, shift = 2.1f, push = 0.05f * bass, height = bass, alpha = 0.24f)
-    layer(reach = 1.08f, lobes = 13, speed = 1.9f, shift = 0f, push = 0.03f * bass, height = mid, alpha = 0.48f)
+    layer(reach = 1.18f, lobes = 11, speed = -1.4f, shift = 2.1f, push = 0.075f * bass, height = bass, alpha = 0.24f)
+    layer(reach = 1.11f, lobes = 13, speed = 1.9f, shift = 0f, push = 0.045f * bass, height = mid, alpha = 0.48f)
 }
+
+/**
+ * Goyangan piringan luar seperti piringan asli yang tidak benar-benar rata: bergeser sangat pelan
+ * membentuk lingkaran kecil (satu putaran 7 detik). [time] berhenti saat lagu dijeda.
+ */
+internal fun discWobble(time: Float, radius: Float): Offset {
+    val a = time * 2f * PI.toFloat() / 7f
+    return Offset(cos(a), sin(a)) * (radius * 0.011f)
+}
+
+/** Pantulan cahaya di piringan ikut berayun pelan, dalam derajat. */
+internal fun discSway(time: Float): Float = 6f * sin(time * 2f * PI.toFloat() / 7f)

@@ -78,7 +78,10 @@ internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boole
 
         Canvas(Modifier.fillMaxSize()) {
             val p = progress()
-            drawRecord(center(p), radius(p), vinyl, rim, shine = 1f - p)
+            val time = ripple.time.floatValue
+            // Goyangan memudar saat piringan mengecil ke antrian.
+            val wobble = discWobble(time, radius(p)) * (1f - p)
+            drawRecord(center(p) + wobble, radius(p), vinyl, rim, shine = 1f - p, sway = discSway(time))
         }
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) }) {

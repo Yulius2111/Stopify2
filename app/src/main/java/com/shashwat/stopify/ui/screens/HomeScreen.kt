@@ -1,5 +1,7 @@
 package com.shashwat.stopify.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,6 +105,34 @@ fun DeviceMusicList(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Tinggi status bar + tab melayang: baris folder menempel tepat di bawahnya.
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + LibraryTabsHeight
+    val topPx = with(LocalDensity.current) { topInset.roundToPx() }
+    val folderScroll = rememberScrollState()
+    val folderRow: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(folderScroll).padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            (listOf("") + folders).forEach { path ->
+                FolderTab(
+                    label = if (path.isEmpty()) "All" else path.substringAfterLast('/'),
+                    selected = path == selected,
+                    onClick = {
+                        folder = path
+                        if (listState.firstVisibleItemIndex >= 2) scope.launch { listState.scrollToItem(2, -topPx) }
+                    }
+                )
+            }
+        }
+    }
+    val pinned by remember(listState, topPx) {
+        derivedStateOf {
+            val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "tabs" }
+            if (row != null) row.offset <= topPx else listState.firstVisibleItemIndex > 2
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -123,29 +153,16 @@ fun DeviceMusicList(
                 }
             }
             if (allowed && localSongs.isNotEmpty()) {
-                if (query.isBlank()) stickyHeader(key = "tabs") {
-                    LazyRow(
-                        Modifier.fillMaxWidth().background(scheme.background).padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(listOf("") + folders) { path ->
-                            FolderTab(
-                                label = if (path.isEmpty()) "All" else path.substringAfterLast('/'),
-                                selected = path == selected,
-                                onClick = {
-                                    folder = path
-                                    if (listState.firstVisibleItemIndex > 2) scope.launch { listState.scrollToItem(2) }
-                                }
-                            )
-                        }
-                    }
-                }
+                if (query.isBlank()) item(key = "tabs") { folderRow() }
                 itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
                     SongRow(track = t, onClick = { onPlayLocal(shown, i) })
                 }
             }
         }
-        DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 180.dp))
+        if (pinned && query.isBlank() && allowed && localSongs.isNotEmpty()) {
+            Box(Modifier.padding(top = topInset, start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter)) { folderRow() }
+        }
+        DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = topInset + 8.dp, bottom = 180.dp))
     }
 }
 
@@ -190,7 +207,7 @@ private fun FolderTab(label: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .height(36.dp)
             .clip(CircleShape)
-            .background(if (selected) Color(0xFF2493FF) else scheme.surfaceContainerHigh)
+            .background(if (selected) Color(0xFF2493FF) else scheme.surfaceContainerHigh.copy(alpha = 0.85f))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center

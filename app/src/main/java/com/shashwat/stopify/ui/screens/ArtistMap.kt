@@ -34,6 +34,20 @@ import java.io.File
 /** Kunci pengaturan jumlah maksimal lagu acak dari peta. */
 internal const val SHUFFLE_MAX = "pref_shuffle_max"
 
+/** Jangkauan acak sesi ini: 1 dekat, 2 jauh, 3 semua lagu. */
+internal fun shuffleMode() = Peta.mode
+
+/** Tombol shuffle di tab Artists: simpan pilihan, lalu langsung putar acakan baru. */
+internal fun shuffleMap(context: Context, mode: Int) {
+    Peta.mode = mode
+    Peta.playShuffle(context.applicationContext)
+}
+
+/** Tab Artists diketuk lagi: tengahkan lagu yang diputar, atau yang terakhir diputar. */
+internal fun focusMap(context: Context) = Peta.focus(context.applicationContext)
+
+private const val LAST_URI = "pref_map_last_uri"
+
 internal fun shuffleFromMap(context: Context, current: SpotifyTrack) =
     Peta.shuffleQueue(context.applicationContext, current)
 
@@ -55,11 +69,28 @@ private object Peta {
             }
             val tracks = picked.filterNotNull()
             val start = tracks.indexOf(picked.getOrNull(index))
-            if (start >= 0) onPlay(tracks, start)
+            if (start >= 0) {
+                newSession()
+                onPlay(tracks, start)
+            }
             else Toast.makeText(context, "File tidak ditemukan. Tekan refresh.", Toast.LENGTH_SHORT).show()
         }
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    var mode = 1
+    /** Lagu-lagu hasil shuffle sesi ini. Memutar lagu di luar daftar ini memulai sesi baru. */
+    private val session = mutableSetOf<String>()
+
+    /** Lagu pertama hasil tombol shuffle: antreannya jangan langsung disusun ulang. */
+    private var fresh: String? = null
+
+    /** Sesi baru: ingatan lagu dikosongkan dan jangkauan kembali ke dekat. */
+    private fun newSession() {
+        session.clear()
+        mode = 1
+        web?.evaluateJavascript("heard.clear()", null)
+    }
 
     /** Selesai begitu peta sudah memuat daftar lagunya. */
     private val loaded = CompletableDeferred<Unit>()
@@ -70,21 +101,52 @@ private object Peta {
         if (withTimeoutOrNull(8_000) { loaded.await() } == null) return emptyList()
         val max = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt(SHUFFLE_MAX, 20)
         val answer = CompletableDeferred<String>()
-        web.evaluateJavascript("around(${JSONObject.quote(sha)},$max)") { answer.complete(it) }
+        web.evaluateJavascript("around(${JSONObject.quote(sha)},$max,$mode)") { answer.complete(it) }
         val shas = runCatching { JSONArray(answer.await()) }.getOrElse { return emptyList() }
         val db = withContext(Dispatchers.IO) { SongDb.read(context) }
         val local = LocalMusic.load(context).associateBy { it.uri }
         return (0 until shas.length()).mapNotNull { i ->
             db.optJSONObject(shas.getString(i))?.let { local[it.optString("uri")] }
-        }
+        }.also { found -> session.addAll(found.map { it.uri }) }
     }
 
     fun playAround(context: Context, sha: String) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) { SongDb.read(context).optJSONObject(sha)?.optString("uri") }
             val first = LocalMusic.load(context).firstOrNull { it.uri == uri }
-            if (first != null) onPlay(listOf(first) + around(context, sha), 0)
+            if (first != null) {
+                newSession()
+                session.add(first.uri)
+                onPlay(listOf(first) + around(context, sha), 0)
+            }
             else Toast.makeText(context, "File tidak ditemukan.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun focus(context: Context) {
+        scope.launch {
+            val web = view(context)
+            if (withTimeoutOrNull(8_000) { loaded.await() } == null) return@launch
+            val uri = SpotifyAudioPlayer.getInstance(context).playbackState.value.currentTrack?.uri
+                ?: context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getString(LAST_URI, null)
+            val sha = uri?.let { shaByUri[it] }
+            if (sha != null) web.evaluateJavascript("focusSong(${JSONObject.quote(sha)})", null)
+            else Toast.makeText(context, "Belum ada lagu terakhir di peta.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun playShuffle(context: Context) {
+        scope.launch {
+            view(context)
+            if (withTimeoutOrNull(8_000) { loaded.await() } == null) return@launch
+            val current = SpotifyAudioPlayer.getInstance(context).playbackState.value.currentTrack
+            current?.let { session.add(it.uri) }
+            val tracks = around(context, current?.uri?.let { shaByUri[it] }.orEmpty())
+            if (tracks.isEmpty()) Toast.makeText(context, "Belum ada lagu lain untuk diacak.", Toast.LENGTH_SHORT).show()
+            else {
+                fresh = tracks.first().uri
+                onPlay(tracks, 0)
+            }
         }
     }
 
@@ -94,6 +156,7 @@ private object Peta {
             view(context)
             withTimeoutOrNull(8_000) { loaded.await() }
             val sha = shaByUri[current.uri]
+            session.add(current.uri)
             val tracks = sha?.let { around(context, it) }.orEmpty()
             if (tracks.isEmpty()) {
                 Toast.makeText(context, "Lagu ini belum ada di peta artis.", Toast.LENGTH_SHORT).show()
@@ -146,8 +209,29 @@ private object Peta {
         // Peta mengikuti player utama: lagu aktif, progres, dan irama.
         scope.launch {
             val player = SpotifyAudioPlayer.getInstance(context)
+            var lastUri: String? = null
             while (true) {
                 val state = player.playbackState.value
+                val uri = state.currentTrack?.uri
+                if (uri != null && uri != lastUri) {
+                    lastUri = uri
+                    context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).edit().putString(LAST_URI, uri).apply()
+                    if (uri !in session) newSession()
+                    else shaByUri[uri]?.let { sha ->
+                        view.evaluateJavascript("markHeard(${JSONObject.quote(sha)})", null)
+                        // Pindah otomatis atau Next: shuffle balik ke 1, terdekat dari lagu ini.
+                        if (uri != fresh) {
+                            mode = 1
+                            val near = around(context, sha)
+                            if (near.isNotEmpty() && player.playbackState.value.currentTrack?.uri == uri) {
+                                PlaybackQueueStore.queue.clear()
+                                PlaybackQueueStore.queue.addAll(near)
+                                player.clearPreloadedNext()
+                            }
+                        }
+                        fresh = null
+                    }
+                }
                 if (view.isShown) {
                     val sha = state.currentTrack?.uri?.let { shaByUri[it] }
                     val progress = if (state.durationMs > 0) state.currentPositionMs.toDouble() / state.durationMs else 0.0

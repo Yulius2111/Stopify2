@@ -42,15 +42,18 @@ fun SimpRecentsScreen(
     onViewArtist: (artistUri: String, artistName: String) -> Unit,
     onToggleFavorite: (SpotifyTrack) -> Unit,
     isFavorite: (SpotifyTrack) -> Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    mostPlayed: Boolean = false
 ) {
     var optionTrack by remember { mutableStateOf<SpotifyTrack?>(null) }
     val now = remember(tracks) { System.currentTimeMillis() }
-    val rows = remember(tracks, now) {
+    val rows = remember(tracks, now, mostPlayed) {
         val out = mutableListOf<RecentRow>()
         var last: String? = null
         // Diurutkan dulu supaya tiap hari hanya punya satu judul; judul kembar = key kembar = aplikasi crash.
-        tracks.distinctBy { it.uri }.sortedByDescending { it.playedAt }.forEach { t ->
+        // Most played sudah urut peringkat: tanpa judul hari.
+        if (mostPlayed) tracks.forEach { out.add(RecentRow.Song(it)) }
+        else tracks.distinctBy { it.uri }.sortedByDescending { it.playedAt }.forEach { t ->
             val label = dayLabel(t.playedAt, now)
             if (label != last) { out.add(RecentRow.Header(label)); last = label }
             out.add(RecentRow.Song(t))
@@ -64,14 +67,15 @@ fun SimpRecentsScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             item(key = "header") {
-                SubPageHeader(title = "Recently played", onBack = onBack) {
-                    if (tracks.isNotEmpty()) RoundAction(Icons.Rounded.PlayArrow, "Play all recently played") { onPlayAll(tracks) }
+                SubPageHeader(title = if (mostPlayed) "🔥 Most played" else "Recently played", onBack = onBack) {
+                    if (tracks.isNotEmpty()) RoundAction(Icons.Rounded.PlayArrow, "Play all") { onPlayAll(tracks) }
                 }
             }
             if (tracks.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        "Songs you play will be listed here.",
+                        if (mostPlayed) "Lagu yang didengar lebih dari setengahnya akan muncul di sini."
+                        else "Songs you play will be listed here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(20.dp)
@@ -96,7 +100,8 @@ fun SimpRecentsScreen(
                     track = t,
                     isPlaying = current && playbackState.isPlaying,
                     isCurrentTrack = current,
-                    onClick = { onPlayTrack(t) },
+                    // Di Most played, lagu berikutnya mengikuti peringkat.
+                    onClick = { if (mostPlayed) onPlayAll(tracks.drop(tracks.indexOf(t))) else onPlayTrack(t) },
                     onMoreClick = { optionTrack = t },
                     showCover = true
                 )

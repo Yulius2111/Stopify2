@@ -100,6 +100,10 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             try {
                 val p = exoPlayer
                 val cur = _playbackState.value.currentTrack
+                if (p != null && cur != null && p.isPlaying) {
+                    val length = if (p.duration > 0) p.duration else cur.durationMs
+                    com.shashwat.stopify.data.MostPlayed.tick(appContext, cur, length, 1_000L)
+                }
                 if (p != null && cur != null && p.isPlaying && pendingNext == null && nearEndFiredFor != cur.id) {
                     val dur = p.duration
                     if (dur > 0 && dur - p.currentPosition <= 30_000L) {
@@ -264,6 +268,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                     }
                     Player.STATE_ENDED -> {
                         Log.d(TAG, "ExoPlayer playback ended")
+                        com.shashwat.stopify.data.MostPlayed.restart()
                         _playbackState.value = _playbackState.value.copy(
                             isPlaying = false,
                             isBuffering = false,
@@ -282,6 +287,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                 if (mediaItem == null || mediaItem.mediaId != next.id) return
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
                 val finished = _playbackState.value.currentTrack
+                com.shashwat.stopify.data.MostPlayed.restart()
                 pendingNext = null
                 nearEndFiredFor = null
                 _playbackState.value = _playbackState.value.copy(
@@ -327,6 +333,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
     fun playTrack(track: SpotifyTrack, audioUrl: String, accessToken: String, clientToken: String? = null) {
         Log.d(TAG, "Request to play track: '${track.name}' by '${track.artist}' with URL: $audioUrl")
+        com.shashwat.stopify.data.MostPlayed.restart()
 
         _playbackState.value = PlaybackState(
             currentTrack = track,

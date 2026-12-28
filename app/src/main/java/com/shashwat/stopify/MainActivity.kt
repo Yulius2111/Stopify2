@@ -286,6 +286,8 @@ fun SimpMusicApp(
     var viewingShowCover by remember { mutableStateOf<String?>(null) }
     var viewingSettings by remember { mutableStateOf(false) }
     var viewingRecents by remember { mutableStateOf(false) }
+    // Halaman Recents dipakai juga untuk "Most played".
+    var recentsIsMost by remember { mutableStateOf(false) }
     var trackToAddToPlaylist by remember { mutableStateOf<SpotifyTrack?>(null) }
     var favoriteTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var userProfile by remember { mutableStateOf<SpotifyUserProfile?>(null) }
@@ -1101,7 +1103,8 @@ fun SimpMusicApp(
                 SimpLibraryScreen(
                     homeData = homeData,
                     onRefresh = { loadHome(force = true) },
-                    onOpenRecents = { viewingRecents = true },
+                    onOpenRecents = { recentsIsMost = false; viewingRecents = true },
+                    onOpenMostPlayed = { recentsIsMost = true; viewingRecents = true },
                     onPlayLocal = { list, index -> playContext(list, index, false) },
                     client = client,
                     playbackHistory = playbackHistory,
@@ -1332,7 +1335,12 @@ fun SimpMusicApp(
             exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
         ) {
             com.shashwat.stopify.ui.screens.SimpRecentsScreen(
-                tracks = playbackHistory.toList(),
+                tracks = if (recentsIsMost) {
+                    val revision = com.shashwat.stopify.data.MostPlayed.revision
+                    val appContext = androidx.compose.ui.platform.LocalContext.current
+                    remember(revision) { com.shashwat.stopify.data.MostPlayed.top(appContext) }
+                } else playbackHistory.toList(),
+                mostPlayed = recentsIsMost,
                 playbackState = playbackState,
                 onBack = { viewingRecents = false },
                 onPlayTrack = { playTrackInternal(it) },

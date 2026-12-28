@@ -9,6 +9,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -22,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.shashwat.stopify.ui.components.PrismSheet
 import com.shashwat.stopify.ui.components.PrismChip
 import com.shashwat.stopify.ui.components.RoundAction
-import com.shashwat.stopify.ui.components.ScreenHeader
 import com.shashwat.stopify.ui.theme.PaneShape
 import com.shashwat.stopify.ui.theme.PrismTokens
 import com.shashwat.stopify.ui.theme.glassEdge
@@ -65,6 +68,35 @@ import com.shashwat.stopify.ui.components.SimpTrackItem
 import com.shashwat.stopify.ui.components.TrackOptionsMenu
 import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.onFocusChanged
+
+/** Tinggi baris tab yang melayang (tanpa status bar). */
+internal val LibraryTabsHeight = 60.dp
+
+/** Tab berbentuk pil tembus pandang; yang aktif diberi cincin warna-warni. */
+@Composable
+private fun GlassTab(
+    selected: Boolean,
+    onClick: () -> Unit,
+    startPadding: androidx.compose.ui.unit.Dp = 18.dp,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        Modifier
+            .height(40.dp)
+            .widthIn(min = 54.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF4A505C).copy(alpha = if (selected) 0.72f else 0.55f))
+            .then(
+                if (selected) Modifier.border(2.dp, PrismTokens.ring(), CircleShape)
+                else Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            )
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(start = startPadding, end = 18.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
@@ -112,6 +144,7 @@ fun SimpLibraryScreen(
     homeData: com.shashwat.stopify.data.SpotifyHomeData? = null,
     onRefresh: () -> Unit = {},
     onOpenRecents: () -> Unit = {},
+    onOpenMostPlayed: () -> Unit = {},
     onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> },
     onOnlineSearch: (String) -> Unit = {},
     onlineResults: @Composable (header: @Composable () -> Unit, query: String, setQuery: (String) -> Unit) -> Unit = { _, _, _ -> }
@@ -135,6 +168,7 @@ fun SimpLibraryScreen(
     var selectedSort by remember { mutableStateOf(LibrarySort.RECENTS) }
     var viewMode by remember { mutableStateOf(LibraryViewMode.LIST) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showShuffle by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchOnline by remember { mutableStateOf(true) }
@@ -225,8 +259,8 @@ fun SimpLibraryScreen(
     }
 
     val top: @Composable (LibraryFilter) -> Unit = { selectedFilter ->
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (selectedFilter != LibraryFilter.ARTISTS || isSearchExpanded) ScreenHeader(title = "Library", start = 0.dp, end = 0.dp)
+        // Diberi jarak atas karena tab melayang di atas halaman.
+        Column(Modifier.statusBarsPadding().padding(top = LibraryTabsHeight), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (selectedFilter == LibraryFilter.ALL || isSearchExpanded) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -315,43 +349,13 @@ fun SimpLibraryScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
     ) {
-        ScrollableTabRow(
-            selectedTabIndex = pager.currentPage,
-            edgePadding = 0.dp,
-            containerColor = MaterialTheme.colorScheme.background
-        ) {
-            LibraryFilter.values().forEach { filter ->
-                Tab(
-                    selected = selectedFilter == filter,
-                    onClick = {
-                        if (isSearchExpanded) closeSearch()
-                        openTab(filter)
-                    },
-                    text = if (filter == LibraryFilter.ALL) null else ({ Text(filter.label, maxLines = 1) }),
-                    icon = if (filter == LibraryFilter.ALL) ({ Icon(Icons.Rounded.Home, contentDescription = "Home") }) else null
-                )
-            }
-            Tab(selected = false, onClick = onOpenSettings, modifier = Modifier.height(48.dp)) {
-                if (!userProfile?.avatarUrl.isNullOrEmpty()) {
-                    AsyncImage(
-                        model = userProfile!!.avatarUrl,
-                        contentDescription = "Profile",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(28.dp).clip(CircleShape)
-                    )
-                } else {
-                    Icon(Icons.Rounded.Person, contentDescription = "Profile")
-                }
-            }
-        }
         // Tiap tab satu halaman: ikut jari, mengecil sedikit saat digeser.
-        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
+        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded, modifier = Modifier.fillMaxSize()) { page ->
             val selectedFilter = LibraryFilter.values()[page]
             // Filter and sort playlists & folders
             val filteredPlaylists = remember(playlists, searchQuery, selectedSort, selectedFilter) {
@@ -599,6 +603,27 @@ fun SimpLibraryScreen(
                                 }
                             }
                         }
+                        if (searchQuery.isBlank()) item {
+                            Row(
+                                Modifier.fillMaxWidth().pane(PaneShape)
+                                    .clickable(onClick = onOpenMostPlayed)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier.size(62.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(Brush.linearGradient(listOf(Color(0xFF7A1F00), Color(0xFFD9480F)))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("🔥", fontSize = 30.sp)
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column {
+                                    Text("Most played", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("Playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                         if (recentTracks.isNotEmpty()) {
                             item {
                                 com.shashwat.stopify.ui.components.SectionHeader(
@@ -684,6 +709,88 @@ fun SimpLibraryScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Bayangan tipis supaya jam dan tab tetap terbaca saat daftar lewat di belakangnya.
+        if (selectedFilter != LibraryFilter.ARTISTS || isSearchExpanded) {
+            val page = MaterialTheme.colorScheme.background
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(page.copy(alpha = 0.85f), page.copy(alpha = 0f))))
+                    .statusBarsPadding()
+                    .height(LibraryTabsHeight)
+            )
+        }
+
+        val tabScroll = rememberScrollState()
+        LaunchedEffect(pager.currentPage, tabScroll.maxValue) {
+            tabScroll.animateScrollTo(if (selectedFilter == LibraryFilter.PLAYLISTS) tabScroll.maxValue else 0)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .horizontalScroll(tabScroll)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LibraryFilter.values().forEach { filter ->
+                val selected = selectedFilter == filter
+                // Di Artists yang sedang dibuka: ikon = shuffle, tulisan = ke lagu yang diputar.
+                val shuffle = selected && filter == LibraryFilter.ARTISTS && !isSearchExpanded
+                Box {
+                GlassTab(selected = selected, startPadding = if (shuffle) 4.dp else 18.dp, onClick = {
+                    if (shuffle) focusMap(context)
+                    else {
+                        if (isSearchExpanded) closeSearch()
+                        openTab(filter)
+                    }
+                }) {
+                    if (filter == LibraryFilter.ALL) {
+                        Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Color.White)
+                    } else {
+                        if (shuffle) {
+                            Box(
+                                Modifier.fillMaxHeight().width(44.dp).clip(CircleShape).clickable { showShuffle = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Text(filter.label, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    }
+                }
+                if (filter == LibraryFilter.ARTISTS) DropdownMenu(
+                    expanded = showShuffle,
+                    onDismissRequest = { showShuffle = false }
+                ) {
+                    val active = shuffleMode()
+                    listOf("Shuffle dekat", "Shuffle jauh", "Shuffle semua lagu").forEachIndexed { i, label ->
+                        DropdownMenuItem(
+                            text = { Text(label, fontWeight = if (active == i + 1) FontWeight.Bold else FontWeight.Normal) },
+                            leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null) },
+                            onClick = {
+                                showShuffle = false
+                                shuffleMap(context, i + 1)
+                            }
+                        )
+                    }
+                }
+                }
+            }
+            GlassTab(selected = false, onClick = onOpenSettings) {
+                if (!userProfile?.avatarUrl.isNullOrEmpty()) {
+                    AsyncImage(
+                        model = userProfile!!.avatarUrl,
+                        contentDescription = "Profile",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(28.dp).clip(CircleShape)
+                    )
+                } else {
+                    Icon(Icons.Rounded.Person, contentDescription = "Profile", tint = Color.White)
                 }
             }
         }

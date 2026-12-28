@@ -99,7 +99,7 @@ internal fun QueueSheet(
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Queue", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    RoundIcon(PlayerIcons.Locate, "Acak dari peta artis", Color.White.copy(alpha = 0.6f)) {
+                    RoundIcon(Icons.Rounded.Shuffle, "Acak dari peta artis", Color.White.copy(alpha = 0.6f)) {
                         shuffleFromMap(context, current)
                         scope.launch { listState.animateScrollToItem(0) }
                     }
