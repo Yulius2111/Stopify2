@@ -1,7 +1,6 @@
 package com.shashwat.stopify.ui.look
 
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -211,15 +210,8 @@ fun rememberArtworkColors(imageUrl: String?): MeshPalette {
     LaunchedEffect(imageUrl) {
         if (imageUrl.isNullOrBlank()) { palette = MeshPalette(NeutralColors); return@LaunchedEffect }
         try {
-            val req = coil.request.ImageRequest.Builder(context).data(imageUrl).size(PALETTE_PX).allowHardware(false).build()
-            val res = coil.Coil.imageLoader(context).execute(req)
-            val bmp = (res as? coil.request.SuccessResult)?.drawable?.let { (it as? android.graphics.drawable.BitmapDrawable)?.bitmap }
-            if (bmp != null) {
-                val colors = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    artworkMeshColors(Bitmap.createScaledBitmap(bmp, PALETTE_PX, PALETTE_PX, true))
-                }
-                palette = MeshPalette(colors)
-            } else palette = MeshPalette(NeutralColors)
+            val tone = coverToneOf(context, imageUrl)
+            palette = MeshPalette(if (tone != null) meshColorsOf(tone) else NeutralColors)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -230,18 +222,14 @@ fun rememberArtworkColors(imageUrl: String?): MeshPalette {
     return palette
 }
 
-private const val PALETTE_PX = 112
-
 private const val DRIFT_RADIANS = (PI * 0.45f).toFloat()
 
 /** Cover tanpa warna, belum termuat, atau gagal dimuat: netral, bukan ungu. */
 private val NeutralColors = listOf(Color(0xFF808080), Color(0xFF606060), Color(0xFFA0A0A0), Color(0xFF404040))
 
 /** Four colours of the artwork, the theme colour (see [coverTone]) first. */
-fun artworkMeshColors(bitmap: Bitmap): List<Color> {
-    val pixels = IntArray(bitmap.width * bitmap.height)
-    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    val tone = Color(0xFF000000.toInt() or coverTone(pixels))
+private fun meshColorsOf(rgb: Int): List<Color> {
+    val tone = Color(0xFF000000.toInt() or rgb)
     return listOf(
         tone,
         androidx.compose.ui.graphics.lerp(tone, Color.Black, 0.35f),

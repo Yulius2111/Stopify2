@@ -441,6 +441,7 @@ fun SimpLibraryScreen(
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
+                    SideEffect { setMapCovered(!backEnabled) }
                     ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
                 } else LazyColumn(
                     state = listState,

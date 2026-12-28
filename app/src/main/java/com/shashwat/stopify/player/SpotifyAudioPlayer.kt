@@ -19,7 +19,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.shashwat.stopify.data.SpotifyTrack
@@ -393,16 +393,18 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             if (!track.coverUrl.isNullOrEmpty()) {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val loader = ImageLoader(appContext)
+                        val loader = appContext.imageLoader
                         val req = ImageRequest.Builder(appContext)
                             .data(track.coverUrl)
+                            .size(512)
+                            .allowHardware(false)
                             .build()
                         val result = loader.execute(req)
                         if (result is SuccessResult) {
                             val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
                             if (bitmap != null) {
                                 val stream = ByteArrayOutputStream()
-                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
                                 val data = stream.toByteArray()
                                 withContext(Dispatchers.Main) {
                                     val currentItem = player.currentMediaItem

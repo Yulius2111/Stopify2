@@ -58,8 +58,14 @@ internal fun shuffleFromMap(context: Context, current: SpotifyTrack) =
     Peta.shuffleQueue(context.applicationContext, current)
 
 /** WebView peta artis disimpan di sini supaya lagu tetap jalan saat pindah tab. */
+/** Library memberi tahu peta saat ia tertutup, supaya berhenti menggambar. */
+internal fun setMapCovered(covered: Boolean) {
+    Peta.covered = covered
+}
+
 private object Peta {
     var web: WebView? = null
+    @Volatile var covered = false
     var onPlay: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> }
     /** uri lagu -> sha, untuk menandai lagu yang sedang diputar di peta. */
     private var shaByUri: Map<String, String> = emptyMap()
@@ -216,6 +222,7 @@ private object Peta {
         scope.launch {
             val player = SpotifyAudioPlayer.getInstance(context)
             var lastUri: String? = null
+            var idleSent: Boolean? = null
             while (true) {
                 val state = player.playbackState.value
                 val uri = state.currentTrack?.uri
@@ -228,7 +235,12 @@ private object Peta {
                         view.evaluateJavascript("markHeard(${JSONObject.quote(sha)})", null)
                     }
                 }
-                if (view.isShown) {
+                val visible = !covered && view.isShown && view.windowVisibility == android.view.View.VISIBLE
+                if (loaded.isCompleted && idleSent != !visible) {
+                    idleSent = !visible
+                    view.evaluateJavascript("setIdle(${!visible})", null)
+                }
+                if (visible) {
                     val sha = state.currentTrack?.uri?.let { shaByUri[it] }
                     val progress = if (state.durationMs > 0) state.currentPositionMs.toDouble() / state.durationMs else 0.0
                     val levels = AudioLevels.current()?.joinToString(",", "[", "]") ?: "null"
@@ -239,7 +251,7 @@ private object Peta {
                         "setNow(${sha?.let { JSONObject.quote(it) } ?: "null"},${state.isPlaying},${progress.coerceIn(0.0, 1.0)},$levels,$thread)", null
                     )
                 }
-                delay(if (state.isPlaying && view.isShown) 60L else 300L)
+                delay(if (state.isPlaying && visible) 60L else 300L)
             }
         }
     }

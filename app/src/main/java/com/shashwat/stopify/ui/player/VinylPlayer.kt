@@ -59,6 +59,7 @@ internal fun VinylLandscapePlayer(
     lyricsLoading: Boolean,
     positionMs: Long,
     isPlaying: Boolean,
+    animate: Boolean,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -75,13 +76,14 @@ internal fun VinylLandscapePlayer(
     val collapse by rememberUpdatedState(onCollapse)
 
     val spin = remember { Animatable(0f) }
-    LaunchedEffect(isPlaying) {
-        while (isPlaying) {
+    val moving = isPlaying && animate
+    LaunchedEffect(moving) {
+        while (moving) {
             spin.animateTo(spin.value + 360f, tween(18_000, easing = LinearEasing))
             spin.snapTo(spin.value % 360f)
         }
     }
-    val ripple = rememberRippleMotion(isPlaying)
+    val ripple = rememberRippleMotion(moving)
     val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
 
     // Warna sama dengan tampilan tegak: diambil dari cover lagu.

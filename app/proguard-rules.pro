@@ -29,3 +29,17 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.internal.platform.**
+
+# Nama kelas tidak diacak: hanya kode tak terpakai yang dibuang, log error tetap terbaca.
+-dontobfuscate
+# NewPipeExtractor dan mesin JavaScript-nya (Rhino) memakai refleksi.
+-keep class org.schabi.newpipe.extractor.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.** { *; }
+-keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn jdk.dynalink.**
+-dontwarn javax.annotation.**
+-dontwarn com.google.re2j.**

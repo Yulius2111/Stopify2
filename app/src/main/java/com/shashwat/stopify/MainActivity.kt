@@ -1,7 +1,6 @@
 package com.shashwat.stopify
 
 import android.content.Context
-import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,9 +26,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
 import com.shashwat.stopify.data.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -127,7 +123,10 @@ class MainActivity : ComponentActivity() {
         askUnrestrictedBattery(prefs)
 
         setContent {
-            val playbackState by audioPlayer.playbackState.collectAsState()
+            // Hanya alamat cover yang dipantau di sini: posisi lagu tidak boleh menggambar ulang seluruh aplikasi.
+            val coverUrlNow by remember {
+                audioPlayer.playbackState.map { it.currentTrack?.coverUrl }.distinctUntilChanged()
+            }.collectAsState(initial = audioPlayer.playbackState.value.currentTrack?.coverUrl)
             val context = LocalContext.current
             var artworkSeedColor by remember { mutableStateOf<Color?>(null) }
             val savedThemeModeStr = prefs.getString("stopify_theme_mode", AppThemeMode.DYNAMIC.name) ?: AppThemeMode.DYNAMIC.name
@@ -161,29 +160,16 @@ class MainActivity : ComponentActivity() {
             }
 
             // Dynamic color extraction from active track artwork
-            LaunchedEffect(playbackState.currentTrack?.coverUrl, dynamicColorEnabled) {
-                val coverUrl = playbackState.currentTrack?.coverUrl
+            LaunchedEffect(coverUrlNow, dynamicColorEnabled) {
+                val coverUrl = coverUrlNow
                 if (dynamicColorEnabled && !coverUrl.isNullOrEmpty()) {
-                    withContext(Dispatchers.IO) {
-                        try {
-                            val req = ImageRequest.Builder(context)
-                                .data(coverUrl)
-                                .allowHardware(false)
-                                .build()
-                            val result = context.imageLoader.execute(req)
-                            if (result is SuccessResult) {
-                                val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
-                                if (bitmap != null) {
-                                    // Hitungan warna yang sama dengan pemutar, supaya seluruh aplikasi serona.
-                                    val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 112, 112, true)
-                                    val pixels = IntArray(112 * 112)
-                                    small.getPixels(pixels, 0, 112, 0, 0, 112, 112)
-                                    artworkSeedColor = Color(0xFF000000.toInt() or com.shashwat.stopify.ui.look.coverTone(pixels))
-                                }
-                            }
-                        } catch (e: Exception) {
-                            // Fallback to default palette
-                        }
+                    try {
+                        com.shashwat.stopify.ui.look.coverToneOf(context, coverUrl)
+                            ?.let { artworkSeedColor = Color(0xFF000000.toInt() or it) }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Fallback to default palette
                     }
                 } else {
                     artworkSeedColor = null
@@ -279,7 +265,11 @@ fun SimpMusicApp(
             SpotifyWebClient.hasValidSpDc(prefs?.getString("spotify_cookies", null))
     var showOnboarding by remember { mutableStateOf(!hasCompletedOnboarding && !hasAnySession) }
     var showFullPlayer by remember { mutableStateOf(true) }
-    val playbackState by player.playbackState.collectAsState()
+    // Tanpa posisi lagu: posisi berubah tiap 0,5 detik dan hanya dibaca oleh pemutar (lihat atLivePosition).
+    val playbackState by remember {
+        player.playbackState.map { it.copy(currentPositionMs = 0L) }.distinctUntilChanged()
+    }.collectAsState(initial = player.playbackState.value.copy(currentPositionMs = 0L))
+    val livePlayback = player.playbackState.collectAsState()
     val playbackQueue = remember { PlaybackQueueStore.queue }
     val previousTracks = remember { PlaybackQueueStore.previous }
     val playbackHistory = remember {
@@ -429,20 +419,21 @@ fun SimpMusicApp(
         while (playbackState.isPlaying) {
             player.updateProgress()
             val track = playbackState.currentTrack
+            val positionMs = player.playbackState.value.currentPositionMs
             if (track != null) {
                 // Report started_playing after playback begins (~1s)
-                if (!hasReportedStartedPlaying && playbackState.currentPositionMs >= 1000L) {
+                if (!hasReportedStartedPlaying && positionMs >= 1000L) {
                     hasReportedStartedPlaying = true
                     coroutineScope.launch {
-                        client.reportPlaybackProgress(track, playbackState.currentPositionMs, prefs, "started_playing")
+                        client.reportPlaybackProgress(track, positionMs, prefs, "started_playing")
                     }
                 }
 
                 // 30s milestone report (played_threshold_reached) - scrobbles to Spotify Recently Played
-                if (!hasReported30sScrobble && playbackState.currentPositionMs >= 30000L) {
+                if (!hasReported30sScrobble && positionMs >= 30000L) {
                     hasReported30sScrobble = true
                     coroutineScope.launch {
-                        client.reportPlaybackProgress(track, playbackState.currentPositionMs, prefs, "played_threshold_reached")
+                        client.reportPlaybackProgress(track, positionMs, prefs, "played_threshold_reached")
                         delay(2500)
                         mergeRemoteHistory()
                     }
@@ -681,7 +672,7 @@ fun SimpMusicApp(
     }
 
     fun playPreviousTrack() {
-        if (playbackState.currentPositionMs > 3000L) {
+        if (player.playbackState.value.currentPositionMs > 3000L) {
             player.seekTo(0L)
         } else if (previousTracks.isNotEmpty()) {
             val prev = previousTracks.removeAt(previousTracks.lastIndex)
@@ -1151,6 +1142,10 @@ fun SimpMusicApp(
             durationMs = lastPlayed.durationMs
         )
     } else playbackState.copy(currentTrack = localNow)
+    // Dipanggil di dalam slot pemutar, sehingga hanya pemutar yang digambar ulang saat posisi berubah.
+    fun atLivePosition(base: PlaybackState): PlaybackState =
+        if ((remoteNow != null && remoteTrack != null) || (localNow == null && lastPlayed != null)) base
+        else base.copy(currentPositionMs = livePlayback.value.currentPositionMs)
     val remoteId = cluster.activeDeviceId
 
     fun playOrResume(track: SpotifyTrack) {
@@ -1582,7 +1577,7 @@ fun SimpMusicApp(
             uiTrack?.let { currentTrack ->
                 SimpBottomMiniPlayer(
                     track = currentTrack,
-                    playbackState = uiPlayback,
+                    playbackState = atLivePosition(uiPlayback),
                     backdrop = backdrop,
                     onTogglePlayPause = {
                         if (remoteNow != null) remote { if (remoteNow.isPlaying) client.connectControl.pause(it) else client.connectControl.resume(it) }
@@ -1631,7 +1626,7 @@ fun SimpMusicApp(
                 Box(Modifier.fillMaxSize().layerBackdrop(fullBackdrop)) {
                 SimpFullPlayer(
                     track = currentTrack,
-                    playbackState = uiPlayback,
+                    playbackState = atLivePosition(uiPlayback),
                     client = client,
                     deviceName = remoteDeviceName,
                     onOpenDevices = { showDevices = true },

@@ -160,6 +160,7 @@ function layout(m,k){
     const x=Math.max(w/2+4,Math.min(W-w/2-4,m.x+Math.cos(v)*R)),y=m.y+Math.sin(v)*R+(twin.indexOf(s)-(twin.length-1)/2)*33;
     return{s,x,y,w}});
 }
+var idle=false,running=true;
 function draw(t){
   if(!drag){
     if(Math.hypot(vx,vy)>2){cx+=vx;cy+=vy;vx*=.9;vy*=.9;goal=P[near()[1]]}
@@ -201,7 +202,7 @@ function draw(t){
     });
     g.globalAlpha=1;
   }
-  requestAnimationFrame(draw);
+  if(!idle)requestAnimationFrame(draw);else running=false;
 }
 c.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,cx,cy,moved:0};vx=vy=0;c.setPointerCapture(e.pointerId)};
 c.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.moved=Math.max(drag.moved,Math.hypot(dx,dy));const px=cx,py=cy;cx=drag.cx-dx*1.3;cy=drag.cy-dy*1.3;vx=cx-px;vy=cy-py;
@@ -215,6 +216,8 @@ c.onpointerup=e=>{if(!drag)return;const b=c.getBoundingClientRect(),x=e.clientX-
   else{const i=A.findIndex(a=>Math.hypot(x-a.x,y-a.y)<a.r+10);if(i>=0)goal=P[i]}};
 c.onpointercancel=()=>{drag=null;goal=P[near()[1]]};
 new ResizeObserver(size).observe(c);size();
+// Berhenti menggambar saat peta tidak terlihat; dipanggil dari aplikasi.
+function setIdle(v){idle=v;if(!idle&&!running){running=true;requestAnimationFrame(draw)}}
 P=spots(A.length);sel=A[0];requestAnimationFrame(draw);Android.ready();
 </script>
 </body>

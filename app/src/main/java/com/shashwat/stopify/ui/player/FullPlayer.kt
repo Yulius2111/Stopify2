@@ -214,6 +214,7 @@ fun SimpFullPlayer(
             lyricsLoading = isLyricsLoading,
             positionMs = positionMs,
             isPlaying = playbackState.isPlaying,
+            animate = !videoMode,
             isFavorite = isFav,
             onToggleFavorite = { onToggleFavorite(track) },
             onTogglePlayPause = onTogglePlayPause,
@@ -240,7 +241,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction, discText) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
