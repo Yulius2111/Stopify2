@@ -46,7 +46,7 @@ internal val MiniDisc = 92.dp
  * (antrian terbuka). Nilainya hanya dibaca saat menggambar, jadi transisinya tidak menyusun ulang layar.
  */
 @Composable
-internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, progress: () -> Float) {
+internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, online: Boolean, progress: () -> Float) {
     val spin = remember { Animatable(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -78,12 +78,21 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
 
         Canvas(Modifier.fillMaxSize()) {
             val p = progress()
-            drawRecord(center(p), radius(p), vinyl, rim, shine = 1f - p)
+            val time = ripple.time.floatValue
+            // Goyangan memudar saat piringan mengecil ke antrian.
+            val wobble = discWobble(time, radius(p)) * (1f - p)
+            drawRecord(center(p) + wobble, radius(p), vinyl, rim, shine = 1f - p, sway = discSway(time))
         }
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) }) {
             val p = progress()
             if (p < 0.625f) drawCoverRipple(center(p), label(p) / 2, lerp(look.accent, Color.White, 0.25f), spin.value, ripple)
+        }
+
+        if (online) Canvas(Modifier.fillMaxSize()) {
+            val p = progress()
+            val wobble = discWobble(ripple.time.floatValue, radius(p)) * (1f - p)
+            drawOnlineLabels(center(p) + wobble, radius(p), spin.value, (1f - p * 1.6f).coerceIn(0f, 1f))
         }
 
         // Satu gambar yang sama digeser dan diperkecil, sambil tetap berputar.
@@ -109,16 +118,30 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
             }
         }
 
-        // Tangkai berporos di kanan: pangkalnya diam, hanya ujungnya berayun dari dalam ke luar piringan.
-        val position by animateFloatAsState(fraction, tween(200), label = "tonearm")
+        // Ganti lagu: ujung tangkai keluar dulu dari piringan, baru masuk lagi ke awal.
+        val arm = remember { Animatable(fraction) }
+        var settledTrack by remember { mutableStateOf(trackId) }
+        val swapping = trackId != settledTrack
+        LaunchedEffect(trackId) {
+            if (trackId != settledTrack) {
+                arm.animateTo(1.35f, tween(350))
+                arm.animateTo(0f, tween(500))
+                settledTrack = trackId
+            }
+        }
+        LaunchedEffect(fraction, swapping) {
+            if (!swapping) arm.animateTo(fraction, tween(200))
+        }
+
+        // Satu tangkai utuh, berporos tepat di tepi kanan layar: pangkalnya diam, ujungnya berayun.
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 4f).coerceIn(0f, 1f) }) {
-            val pivot = Offset(w * 0.96f, bigCenter.y + w * 0.395f)
-            val head = Offset(w * 0.525f, pivot.y + w * 0.045f)
-            rotate(11.8f - 24f * position, pivot) {
+            val pivot = Offset(w, bigCenter.y + w * 0.399f)
+            val head = Offset(w * 0.525f, pivot.y + w * 0.041f)
+            rotate(10.8f - 21.8f * arm.value, pivot) {
                 val path = Path().apply {
                     moveTo(head.x, head.y)
-                    lineTo(w * 0.715f, pivot.y + w * 0.065f)
-                    lineTo(pivot.x, pivot.y)
+                    lineTo(w * 0.715f, pivot.y + w * 0.061f)
+                    lineTo(w * 1.02f, pivot.y - w * 0.004f)
                 }
                 drawPath(path, Color.White, style = Stroke(w * 0.016f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 val hw = w * 0.082f
@@ -127,8 +150,6 @@ internal fun RecordBackdrop(coverUrl: String?, isPlaying: Boolean, look: PlayerL
                     drawRoundRect(Color.White, head - Offset(hw / 2, hh / 2), Size(hw, hh), CornerRadius(hh / 2))
                 }
             }
-            drawCircle(Color.White, w * 0.028f, pivot)
-            drawCircle(rim, w * 0.012f, pivot)
         }
     }
 }

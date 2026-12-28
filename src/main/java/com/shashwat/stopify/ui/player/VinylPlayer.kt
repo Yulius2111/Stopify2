@@ -1,0 +1,339 @@
+package com.shashwat.stopify.ui.player
+
+import android.app.Activity
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import coil.compose.AsyncImage
+import com.shashwat.stopify.data.SpotifyLyricLine
+
+private val Backdrop = Color(0xFF29273F)
+private val Vinyl = Color(0xFF454067)
+private val Rim = Color(0xFF69668A)
+private val Idle = Color.White.copy(alpha = 0.18f)
+
+/** Landscape player: a spinning record on the left, lyrics and transport on the right. */
+@Composable
+internal fun VinylLandscapePlayer(
+    coverUrl: String?,
+    online: Boolean,
+    lines: List<SpotifyLyricLine>,
+    lyricsLoading: Boolean,
+    positionMs: Long,
+    isPlaying: Boolean,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    HideSystemBars()
+
+    val next by rememberUpdatedState(onNext)
+    val previous by rememberUpdatedState(onPrevious)
+    val collapse by rememberUpdatedState(onCollapse)
+
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            spin.animateTo(spin.value + 360f, tween(18_000, easing = LinearEasing))
+            spin.snapTo(spin.value % 360f)
+        }
+    }
+    val ripple = rememberRippleMotion(isPlaying)
+    val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(Backdrop)
+            .pointerInput(Unit) { detectTapGestures { } }
+    ) {
+        // Every size follows one unit so the proportions hold on any landscape screen.
+        val u = min(maxHeight, maxWidth * 0.45f)
+        val top = (maxHeight - u) / 2
+        val cx = u * 0.43f
+        val cy = top + u * 0.382f
+        val label = u * 0.55f
+
+        Canvas(Modifier.fillMaxSize()) {
+            val r = (u * 0.572f).toPx()
+            val time = ripple.time.floatValue
+            drawRecord(Offset(cx.toPx(), cy.toPx()) + discWobble(time, r), r, sway = discSway(time))
+        }
+
+        if (online) Canvas(Modifier.fillMaxSize()) {
+            val r = (u * 0.572f).toPx()
+            drawOnlineLabels(Offset(cx.toPx(), cy.toPx()) + discWobble(ripple.time.floatValue, r), r, spin.value)
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            drawCoverRipple(
+                Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, Color(0xFFB3ABDC),
+                spin.value, ripple
+            )
+        }
+
+        Box(
+            Modifier
+                .offset(x = cx - label / 2, y = cy - label / 2)
+                .size(label)
+                .graphicsLayer { rotationZ = spin.value }
+                .clip(CircleShape)
+                .background(Backdrop)
+        ) {
+            if (!coverUrl.isNullOrEmpty()) {
+                AsyncImage(coverUrl, "Album cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+        }
+
+        Canvas(Modifier.fillMaxSize()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+
+        // Swipe the record sideways for previous / next, or down to close.
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(maxWidth * 0.48f)
+                .pointerInput(Unit) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = { if (total < -120f) next() else if (total > 120f) previous() },
+                        onHorizontalDrag = { _, dx -> total += dx }
+                    )
+                }
+                .pointerInput(Unit) {
+                    var total = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = { if (total > 140f) collapse() },
+                        onVerticalDrag = { _, dy -> total += dy }
+                    )
+                }
+        )
+
+        VinylLyrics(
+            lines, lyricsLoading, positionMs, onSeek, u.value,
+            Modifier
+                .offset(x = maxWidth * 0.51f, y = maxHeight * 0.05f)
+                .width(maxWidth * 0.45f)
+                .height(maxHeight * 0.73f)
+        )
+
+        val button = u * 0.15f
+        val row = maxHeight * 0.865f - button / 2
+        fun place(center: Float) = Modifier.offset(x = maxWidth * center - button / 2, y = row).size(button)
+
+        Glyph(if (isFavorite) "Remove from favourites" else "Add to favourites", place(0.53f), onToggleFavorite) {
+            drawHeart(isFavorite)
+        }
+        Glyph("Previous", place(0.708f), onPrevious) { drawSkip(forward = false) }
+        Glyph(if (isPlaying) "Pause" else "Play", place(0.809f), onTogglePlayPause) {
+            if (isPlaying) drawPause() else drawTriangle(0.28f, 0.2f, 0.52f, 0.6f, Idle)
+        }
+        Glyph("Next", place(0.911f), onNext) { drawSkip(forward = true) }
+    }
+}
+
+@Composable
+private fun VinylLyrics(
+    lines: List<SpotifyLyricLine>,
+    loading: Boolean,
+    positionMs: Long,
+    onSeek: (Long) -> Unit,
+    unit: Float,
+    modifier: Modifier
+) {
+    val size = with(LocalDensity.current) { (unit * 0.058f).dp.toSp() }
+    if (lines.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.CenterStart) {
+            Text(
+                if (loading) "Mencari lirik…" else "Lirik tidak tersedia.",
+                color = Color.White.copy(alpha = 0.6f), fontSize = size
+            )
+        }
+        return
+    }
+    val active = lines.indexOfLast { it.startTimeMs <= positionMs }
+    val state = rememberLazyListState()
+    LaunchedEffect(lines, active) {
+        if (active >= 0) {
+            val height = state.layoutInfo.viewportSize.height
+            state.animateScrollToItem(active, -(height * 0.35f).toInt())
+        }
+    }
+    LazyColumn(
+        state = state,
+        contentPadding = PaddingValues(vertical = (unit * 0.08f).dp),
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent, 0.14f to Color.Black,
+                        0.86f to Color.Black, 1f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+    ) {
+        itemsIndexed(lines) { i, line ->
+            Text(
+                line.words.ifBlank { "♪" },
+                color = Color.White.copy(alpha = if (i == active) 1f else 0.58f),
+                fontSize = size,
+                lineHeight = size * 1.3f,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSeek(line.startTimeMs) }
+                    .padding(vertical = (unit * 0.031f).dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Glyph(description: String, modifier: Modifier, onClick: () -> Unit, draw: DrawScope.() -> Unit) {
+    Canvas(
+        modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(6.dp)
+    ) { draw() }
+}
+
+internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim: Color = Rim, shine: Float = 1f, sway: Float = 0f) {
+    drawCircle(Color.Black.copy(alpha = 0.18f), r * 1.025f, c + Offset(0f, r * 0.02f))
+    drawCircle(rim, r, c)
+    drawCircle(vinyl, r * 0.955f, c)
+    var g = 0.62f
+    while (g < 0.94f) {
+        drawCircle(Color.White.copy(alpha = 0.04f * shine), r * g, c, style = Stroke(r * 0.004f))
+        g += 0.022f
+    }
+    // Two soft reflections that stay put while the label spins.
+    val sheen = Brush.sweepGradient(
+        0f to Color.Transparent, 0.10f to Color.White.copy(alpha = 0.07f), 0.20f to Color.Transparent,
+        0.50f to Color.Transparent, 0.60f to Color.White.copy(alpha = 0.07f), 0.70f to Color.Transparent,
+        1f to Color.Transparent, center = c
+    )
+    rotate(sway, c) { drawCircle(sheen, r * 0.955f, c, alpha = shine) }
+    drawCircle(Color.White.copy(alpha = 0.1f * shine), r * 0.582f, c)
+}
+
+private fun DrawScope.drawTonearm(u: Float, top: Float, angle: Float) {
+    val pivot = Offset(u * 0.81f, 0f)
+    rotate(angle, pivot) {
+        val path = Path().apply {
+            moveTo(u * 0.814f, -u * 0.02f)
+            lineTo(u * 0.868f, top + u * 0.27f)
+            quadraticTo(u * 0.874f, top + u * 0.30f, u * 0.871f, top + u * 0.33f)
+            lineTo(u * 0.851f, top + u * 0.44f)
+        }
+        drawPath(path, Color.White, style = Stroke(u * 0.019f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val head = Offset(u * 0.848f, top + u * 0.47f)
+        val w = u * 0.048f
+        val h = u * 0.092f
+        rotate(12f, head) {
+            drawRoundRect(Color.White, head - Offset(w / 2, h / 2), Size(w, h), CornerRadius(w / 2))
+        }
+    }
+}
+
+private fun DrawScope.drawHeart(filled: Boolean) {
+    val w = size.width
+    val h = size.height
+    val p = Path().apply {
+        moveTo(w * 0.5f, h * 0.82f)
+        cubicTo(w * 0.05f, h * 0.55f, w * 0.12f, h * 0.18f, w * 0.32f, h * 0.18f)
+        cubicTo(w * 0.42f, h * 0.18f, w * 0.48f, h * 0.25f, w * 0.5f, h * 0.31f)
+        cubicTo(w * 0.52f, h * 0.25f, w * 0.58f, h * 0.18f, w * 0.68f, h * 0.18f)
+        cubicTo(w * 0.88f, h * 0.18f, w * 0.95f, h * 0.55f, w * 0.5f, h * 0.82f)
+        close()
+    }
+    if (filled) drawPath(p, Color.White.copy(alpha = 0.85f))
+    else drawPath(p, Idle, style = Stroke(w * 0.08f, join = StrokeJoin.Round))
+}
+
+private fun DrawScope.drawTriangle(x: Float, y: Float, width: Float, height: Float, color: Color) {
+    val w = size.width
+    val h = size.height
+    val p = Path().apply {
+        moveTo(w * x, h * y)
+        lineTo(w * (x + width), h * (y + height / 2))
+        lineTo(w * x, h * (y + height))
+        close()
+    }
+    drawPath(p, color)
+}
+
+private fun DrawScope.drawSkip(forward: Boolean) {
+    rotate(if (forward) 0f else 180f) {
+        // One path colour per half without overlap, so the translucency stays even.
+        drawTriangle(0.06f, 0.24f, 0.44f, 0.52f, Idle)
+        drawTriangle(0.50f, 0.24f, 0.44f, 0.52f, Idle)
+    }
+}
+
+private fun DrawScope.drawPause() {
+    val bar = Size(size.width * 0.22f, size.height * 0.68f)
+    val round = CornerRadius(bar.width / 2)
+    drawRoundRect(Idle, Offset(size.width * 0.2f, size.height * 0.16f), bar, round)
+    drawRoundRect(Idle, Offset(size.width * 0.58f, size.height * 0.16f), bar, round)
+}
+
+@Composable
+private fun HideSystemBars() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}

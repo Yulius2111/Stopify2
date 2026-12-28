@@ -173,13 +173,13 @@ fun TrackOptionsMenu(
                 )
             }
 
-            // 5. Download YT: cari di YouTube Music, lalu kirim link ke Maglev
+            // 5. Download YT: unduh di sini atau lewat Maglev, sesuai Pengaturan
             TrackOptionRow(
                 title = "Download YT",
                 icon = Icons.Rounded.Download,
                 onClick = {
                     onDismissRequest()
-                    YtDownload.start(context, track)
+                    YtDownload.choose(context, track)
                 }
             )
 
@@ -888,6 +888,7 @@ fun SpotifyWebView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             WebView(ctx).apply {
+                com.shashwat.stopify.data.WifiGate.guard(this)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.userAgentString = SpotifyWebClient.USER_AGENT

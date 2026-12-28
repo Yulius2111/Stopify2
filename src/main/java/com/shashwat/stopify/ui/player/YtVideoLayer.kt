@@ -1,11 +1,17 @@
 package com.shashwat.stopify.ui.player
 
 import android.annotation.SuppressLint
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -16,6 +22,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,20 +40,24 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyTrack
+import com.shashwat.stopify.data.VideoPick
 import com.shashwat.stopify.data.YtDownload
 import com.shashwat.stopify.player.SpotifyAudioPlayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val ORIGIN = "https://com.shashwat.stopify"
-private const val PAGE = """<body style="margin:0;background:#000"><div id="v"></div>
+private const val PAGE = """<body style="margin:0;background:#000"><style>body{overflow:hidden}iframe{position:fixed;left:50%;top:50%;border:0}</style><div id="v"></div>
 <script src="https://www.youtube.com/iframe_api"></script><script>
 var p,ready=false,want=null;
-function load(id,t){want=[id,t];if(ready){p.mute();p.loadVideoById(id,t)}}
+function load(id,t){want=[id,t];if(ready){p.mute();p.loadVideoById(id,t);setTimeout(function(){p.unloadModule('captions')},800)}}
 function onYouTubeIframeAPIReady(){p=new YT.Player('v',{width:'100%',height:'100%',
-playerVars:{controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,origin:'$ORIGIN'},
-events:{onReady:function(){ready=true;if(want)load(want[0],want[1])},onError:function(){app.error()}}});
+playerVars:{cc_load_policy:0,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,origin:'$ORIGIN'},
+events:{onReady:function(){ready=true;fit();if(want)load(want[0],want[1])},onError:function(){app.error()}}});
 setInterval(function(){if(ready&&p.getVideoData)app.tick(p.getVideoData().video_id||'',p.getPlayerState(),p.getCurrentTime(),p.getDuration())},250)}
-document.body.style.height='100vh'</script></body>"""
+function fit(){var f=document.querySelector('iframe'),d=window.devicePixelRatio||1,w=1280/d,h=720/d;if(!f||!f.style)return;
+var s=Math.max(innerWidth/w,innerHeight/h);f.style.width=w+'px';f.style.height=(h+240)+'px';f.style.transform='translate(-50%,-50%) scale('+s+')'}
+onresize=fit;document.body.style.height='100vh'</script></body>"""
 
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)
 
@@ -78,11 +90,17 @@ internal fun YtVideoLayer(
     var paused by remember(track.id) { mutableStateOf(false) }
     var ended by remember(track.id) { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(false) }
-    var full by remember { mutableStateOf(false) }
     val videoId = ids?.getOrNull(candidate)
+    var searching by remember(track.id) { mutableStateOf(false) }
+    var clips by remember(track.id) { mutableStateOf<List<VideoPick.Clip>?>(null) }
+    var notice by remember(track.id) { mutableStateOf<String?>(null) }
 
     val web = remember {
         WebView(context).apply {
+                com.shashwat.stopify.data.WifiGate.guard(this)
+            // Tanpa ukuran eksplisit, tinggi halaman bisa terbaca 0 dan videonya tidak tampak.
+            layoutParams = android.view.ViewGroup.LayoutParams(-1, -1)
+            webChromeClient = android.webkit.WebChromeClient()
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -93,19 +111,60 @@ internal fun YtVideoLayer(
             w.loadDataWithBaseURL(ORIGIN, PAGE.replace("\$ORIGIN", ORIGIN), "text/html", "utf-8", null)
         }
     }
+    // Kecerahan hanya untuk layar video; dikembalikan saat video ditutup.
+    var brightness by remember {
+        val own = activity?.window?.attributes?.screenBrightness ?: -1f
+        val system = android.provider.Settings.System.getInt(
+            context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
+        ) / 255f
+        mutableFloatStateOf((if (own >= 0f) own else system).coerceIn(0.01f, 1f))
+    }
+    var dimming by remember { mutableStateOf(false) }
+    fun applyBrightness(value: Float) {
+        activity?.window?.let { it.attributes = it.attributes.apply { screenBrightness = value } }
+    }
     fun js(code: String) = web.evaluateJavascript("if(ready){$code}", null)
 
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     fun close() {
-        if (handed) {
-            player.seekTo((tick.time * 1000).toLong())
-            if (!paused) player.play()
+        if (closing) return
+        if (!handed) { onClose(); return }
+        closing = true
+        handed = false // supaya audio tidak dijeda lagi selama perpindahan
+        player.setVolume(0f)
+        player.seekTo((tick.time * 1000).toLong())
+        if (paused) { player.setVolume(1f); onClose(); return }
+        player.play()
+        scope.launch {
+            // Tunggu audio berbunyi, lalu silang pendek: video mengecil, audio membesar.
+            var waited = 0
+            while (!player.playbackState.value.isPlaying && waited++ < 20) delay(50)
+            for (step in 1..10) {
+                js("p.setVolume(${100 - step * 10})")
+                player.setVolume(step / 10f)
+                delay(40)
+            }
+            onClose()
         }
-        onClose()
+    }
+    /** Pindah lagu dari video: suara video dikecilkan dulu, audio lagu berikutnya masuk halus. */
+    fun leave(action: () -> Unit) {
+        if (!handed) { action(); return }
+        scope.launch {
+            for (step in 1..6) {
+                js("p.setVolume(${100 - step * 100 / 6})")
+                delay(40)
+            }
+            player.fadeIn()
+            action()
+        }
     }
     BackHandler { close() }
+    BackHandler(enabled = clips != null) { clips = null }
     val closeNow by rememberUpdatedState<() -> Unit> { close() }
     fun previous() {
-        if (handed && tick.time > 3f) js("p.seekTo(0,true)") else { if (handed) player.seekTo(0L); onPrevious() }
+        if (handed && tick.time > 3f) js("p.seekTo(0,true)") else leave { if (handed) player.seekTo(0L); onPrevious() }
     }
 
     DisposableEffect(Unit) {
@@ -113,17 +172,74 @@ internal fun YtVideoLayer(
         activity?.lifecycle?.addObserver(observer)
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, web) }
         bars?.hide(WindowInsetsCompat.Type.systemBars())
+        // Isi juga area kamera (poni / lubang kamera).
+        val window = activity?.window
+        val oldCutout = if (android.os.Build.VERSION.SDK_INT >= 28) window?.attributes?.layoutInDisplayCutoutMode else null
+        if (android.os.Build.VERSION.SDK_INT >= 28) window?.let {
+            it.attributes = it.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val oldBrightness = window?.attributes?.screenBrightness ?: -1f
+        // Langsung layar penuh horizontal.
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
+            applyBrightness(oldBrightness)
+            if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
+                it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
+            }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             bars?.show(WindowInsetsCompat.Type.systemBars())
             web.destroy()
+            player.setVolume(1f)
         }
     }
 
     LaunchedEffect(track.id) {
         js("p.stopVideo()")
-        ids = YtDownload.videoIds(track)
+        // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
+        val mine = VideoPick.saved(context, track)
+        if (mine != null) ids = listOf(mine)
+        ids = (listOfNotNull(mine) + YtDownload.videoIds(track)).distinct()
+    }
+
+    // Pencarian berjalan di belakang; lagu / video tetap diputar.
+    LaunchedEffect(track.id, searching) {
+        if (!searching) return@LaunchedEffect
+        notice = null
+        try {
+            val found = VideoPick.search(track)
+            if (found.isEmpty()) notice = "Video klip tidak ditemukan" else clips = found
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notice = "Pencarian gagal, cek internet"
+        }
+        searching = false
+    }
+    LaunchedEffect(notice) { if (notice != null) { delay(3000); notice = null } }
+
+    fun choose(clip: VideoPick.Clip) {
+        VideoPick.save(context, track, clip.id)
+        clips = null
+        showControls = false
+        if (clip.id == videoId) return
+        val rest = ids.orEmpty().filter { it != clip.id }
+        // Lanjut dari waktu yang sama: suara lagu dulu, lalu dipindah ke video baru.
+        player.updateProgress()
+        var at = if (handed) (tick.time * 1000).toLong() else player.playbackState.value.currentPositionMs
+        // Klip lebih pendek dari posisi sekarang: baru mulai dari awal.
+        if (at > (clip.seconds - 5) * 1000L) at = 0L
+        handed = false
+        paused = false
+        ended = false
+        js("p.stopVideo()")
+        player.seekTo(at)
+        player.fadeIn()
+        player.play()
+        candidate = 0
+        ids = listOf(clip.id) + rest
     }
 
     // Audio tetap jalan sambil video dimuat diam-diam, lalu suara dipindah.
@@ -137,16 +253,26 @@ internal fun YtVideoLayer(
         while (!(tick.id == id && tick.state == 1)) delay(100)
         player.updateProgress()
         val drift = player.playbackState.value.currentPositionMs / 1000f - tick.time
-        if (kotlin.math.abs(drift) > 0.3f) js("p.seekTo(${tick.time + drift + 0.2f},true)")
-        js("p.unMute();p.setVolume(100)")
+        if (kotlin.math.abs(drift) > 0.3f) {
+            js("p.seekTo(${tick.time + drift + 0.4f},true)")
+            delay(400)
+            while (tick.state != 1) delay(100)
+        }
+        js("p.setVolume(0);p.unMute()")
+        for (step in 1..15) {
+            js("p.setVolume(${step * 100 / 15})")
+            player.setVolume(1f - step / 15f)
+            delay(80)
+        }
         player.pause()
+        player.setVolume(1f)
         handed = true
-        prefs.edit().putFloat("lead", (lead + drift * 0.3f).coerceIn(0f, 4f)).apply()
+        VideoPick.setLast(context, track, id) // video yang benar-benar diputar
+        prefs.edit().putFloat("lead", (lead + drift * 0.6f).coerceIn(0f, 6f)).apply()
         val ms = SystemClock.elapsedRealtime() - started
         val count = prefs.getInt("count", 0) + 1
         val average = (prefs.getLong("average", ms) * (count - 1) + ms) / count
         prefs.edit().putInt("count", count).putLong("average", average).apply()
-        Toast.makeText(context, "Transisi $ms ms (rata-rata $average ms), selisih ${"%.1f".format(drift)} dtk", Toast.LENGTH_SHORT).show()
     }
 
     // Cegah suara dobel kalau audio dinyalakan dari notifikasi.
@@ -158,36 +284,74 @@ internal fun YtVideoLayer(
         if (left < 20f) nextTrack?.let { YtDownload.videoIds(it) } // siapkan link berikutnya
     }
     // Pindah sedikit sebelum habis supaya layar rekomendasi YouTube tidak muncul.
-    LaunchedEffect(tick.state, tick.time) {
-        if (handed && !ended && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 0.6f))) {
+    LaunchedEffect(tick.state, tick.time, clips) {
+        if (handed && !ended && clips == null && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 0.6f))) {
             ended = true
             js("p.pauseVideo()")
+            player.fadeIn()
             onNext()
         }
     }
 
-    LaunchedEffect(handed, showControls) {
-        if (showControls) { delay(3500); showControls = false }
-        else if (handed && !full) {
-            delay(4000)
-            full = true
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
+    var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(showControls, scrub == null) {
+        if (showControls && scrub == null) { delay(3500); showControls = false }
     }
 
-    val blink by rememberInfiniteTransition(label = "cover").animateFloat(
-        0.35f, 1f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "blink"
-    )
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(audio.isPlaying) {
+        while (audio.isPlaying) {
+            spin.animateTo(spin.value + 360f, tween(12_000, easing = LinearEasing))
+            spin.snapTo(spin.value % 360f)
+        }
+    }
     Box(Modifier.zIndex(10f).fillMaxSize().background(Color.Black)) {
         AndroidView({ web }, Modifier.fillMaxSize())
         AnimatedVisibility(!handed, enter = fadeIn(tween(250)), exit = fadeOut(tween(600))) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                AsyncImage(track.coverUrl, null, Modifier.size(260.dp).alpha(blink))
+                AsyncImage(
+                    track.coverUrl, null,
+                    Modifier.fillMaxHeight().aspectRatio(1f).rotate(spin.value).clip(CircleShape),
+                    contentScale = ContentScale.Crop
+                )
                 if (ids != null && videoId == null) Text("Video tidak tersedia", Modifier.align(Alignment.BottomCenter).padding(48.dp), color = Color.White)
             }
         }
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
-        Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { showControls = !showControls })
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            // Geser atas/bawah di 20% sisi kiri = kecerahan.
+            var active = false
+            detectVerticalDragGestures(
+                onDragStart = { at -> active = at.x < size.width * 0.2f; dimming = active },
+                onDragEnd = { dimming = false },
+                onDragCancel = { dimming = false }
+            ) { change, dy ->
+                if (active) {
+                    change.consume()
+                    brightness = (brightness - dy / (size.height * 0.8f)).coerceIn(0.01f, 1f)
+                    applyBrightness(brightness)
+                }
+            }
+        }.pointerInput(track.id) {
+            detectTapGestures(
+                onTap = { showControls = !showControls },
+                onDoubleTap = { at ->
+                    val jump = if (at.x > size.width / 2) 10 else -10
+                    if (handed) js("p.seekTo(p.getCurrentTime()+($jump),true)")
+                    else player.seekTo((player.playbackState.value.currentPositionMs + jump * 1000).coerceAtLeast(0L))
+                }
+            )
+        })
+        AnimatedVisibility(dimming, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), fadeIn(), fadeOut()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("☀", color = Color.White)
+                Box(
+                    Modifier.width(6.dp).height(140.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) { Box(Modifier.fillMaxWidth().fillMaxHeight(brightness).background(Color.White)) }
+                Text("${(brightness * 100).toInt()}%", color = Color.White)
+            }
+        }
         AnimatedVisibility(showControls, Modifier.align(Alignment.Center), fadeIn(), fadeOut()) {
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Control(PlayerIcons.Rewind, "Previous", ::previous)
@@ -195,12 +359,38 @@ internal fun YtVideoLayer(
                     if (handed) { paused = !paused; js(if (paused) "p.pauseVideo()" else "p.playVideo()") }
                     else player.togglePlayPause()
                 }
-                Control(PlayerIcons.Forward, "Next", onNext)
+                Control(PlayerIcons.Forward, "Next") { leave(onNext) }
             }
         }
-        AnimatedVisibility(showControls, Modifier.align(Alignment.TopStart), fadeIn(), fadeOut()) {
-            Text("✕", Modifier.clickable { close() }.padding(24.dp), color = Color.White)
+        AnimatedVisibility(showControls, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
+            val length = if (handed) tick.length else audio.durationMs / 1000f
+            val at = scrub ?: if (handed) tick.time else audio.currentPositionMs / 1000f
+            fun clock(t: Float) = "%d:%02d".format(t.toInt() / 60, t.toInt() % 60)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(clock(at), color = Color.White)
+                Slider(
+                    value = at.coerceIn(0f, length.coerceAtLeast(1f)),
+                    onValueChange = { scrub = it },
+                    onValueChangeFinished = {
+                        scrub?.let { if (handed) js("p.seekTo($it,true)") else player.seekTo((it * 1000).toLong()) }
+                        scrub = null
+                    },
+                    valueRange = 0f..length.coerceAtLeast(1f),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f))
+                )
+                Text(clock(length), color = Color.White)
+            }
         }
+        AnimatedVisibility(showControls || searching, Modifier.align(Alignment.TopEnd).padding(20.dp), fadeIn(), fadeOut()) {
+            FindMoreButton(searching, { searching = true })
+        }
+        notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(32.dp), color = Color.White) }
+        clips?.let { found -> ClipGrid(found, videoId, ::choose) }
     }
 }
 

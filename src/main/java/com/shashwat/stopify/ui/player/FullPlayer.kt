@@ -136,6 +136,8 @@ fun SimpFullPlayer(
     deviceName: String? = null,
     onOpenDevices: () -> Unit = {},
     audioSessionId: () -> Int = { 0 },
+    onPlayYouTube: (SpotifyTrack, String) -> Unit = { _, _ -> },
+    onPlayOriginal: (SpotifyTrack) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -158,6 +160,9 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
+    var showYouTube by remember(track.id) { mutableStateOf(false) }
+    val ytVersion = com.shashwat.stopify.data.YtDefault.version
+    val ytDefault = remember(track.id, ytVersion) { com.shashwat.stopify.data.YtDefault.get(lyricsContext, track.id) }
     fun setOffset(value: Long) {
         lyricsOffset = value
         offsets.edit().putLong(track.id, value).apply()
@@ -179,6 +184,14 @@ fun SimpFullPlayer(
     val fgMuted = tint.copy(alpha = 0.55f)
     val isFav = isFavorite?.invoke(track) ?: isFavoriteTrack
 
+    // "online" hanya untuk lagu yang di-stream: bukan lagu lokal dan belum diunduh.
+    val online = remember(track.id, playbackState.isBuffering) {
+        !com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) &&
+            com.shashwat.stopify.data.StopifyDownloadManager.getInstance(lyricsContext.applicationContext)
+                .getDownloadedAudioFile(track.id)?.exists() != true &&
+            com.shashwat.stopify.data.YtFiles.uriFor(lyricsContext, track.id) == null
+    }
+
     // Before the orientation branch so the video survives rotation.
     if (videoMode) YtVideoLayer(track, playbackQueue.firstOrNull(), onNext, onPrevious) { videoMode = false }
 
@@ -188,6 +201,7 @@ fun SimpFullPlayer(
     ) {
         VinylLandscapePlayer(
             coverUrl = track.coverUrl,
+            online = online,
             lines = colorLyrics?.lines.orEmpty(),
             lyricsLoading = isLyricsLoading,
             positionMs = positionMs,
@@ -219,7 +233,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction, online) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -334,7 +348,7 @@ fun SimpFullPlayer(
 
             if (playbackState.error != null) {
                 Text(
-                    "Couldn't play this track. Tap to retry.",
+                    "Gagal memutar. Dicoba lagi otomatis, atau ketuk.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
                     modifier = Modifier.clickable { onTogglePlayPause() }.padding(top = 8.dp)
@@ -361,21 +375,25 @@ fun SimpFullPlayer(
             }
 
             // ---- Transport ----
-            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol.
-            colorLyrics?.takeIf { it.lines.isNotEmpty() }?.let { found ->
+            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol. Di sebelahnya label YouTube.
+            val found = colorLyrics?.takeIf { it.lines.isNotEmpty() }
+            if (found != null || ytDefault != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (found.providerDisplayName == "Buatan sendiri" || found.syncType == "UNSYNCED") "Unsynced" else "Synced",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)),
-                    color = grey,
-                    modifier = Modifier
-                )
-                if (found.providerDisplayName == "Buatan sendiri") {
-                    Box(Modifier.padding(start = 6.dp).size(8.dp).background(accent, CircleShape))
-                }
+                    if (found != null) {
+                        Text(
+                            if (found.syncType == "UNSYNCED" || found.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }) "Unsynced" else "Synced",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = grey,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                        if (found.providerDisplayName == "Buatan sendiri") {
+                            Box(Modifier.padding(end = 6.dp).size(8.dp).background(accent, CircleShape))
+                        }
+                    }
+                    if (ytDefault != null) YouTubeBadge { showYouTube = true }
                 }
                 Spacer(Modifier.height(5.dp))
-            } ?: Spacer(Modifier.height(12.dp))
+            } else Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -485,6 +503,41 @@ fun SimpFullPlayer(
             onFindLyrics = { showLyricsSearch = true }
         )
 
+        if (showYouTube) {
+            val context = lyricsContext
+            val prefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
+            val source = remember(track.uri) { com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, track.uri) }
+            YtDefaultDialog(
+                track = track,
+                playlistName = source?.second,
+                onPick = { showYouTube = false; onPlayYouTube(track, it) },
+                onOriginal = {
+                    showYouTube = false
+                    com.shashwat.stopify.data.YtDefault.clear(context, track.id)
+                    onPlayOriginal(track)
+                },
+                onDelete = {
+                    showYouTube = false
+                    val (playlistUri, _) = source ?: return@YtDefaultDialog
+                    if (com.shashwat.stopify.data.PlaylistRemoval.isLiked(playlistUri)) {
+                        if (isFav) onToggleFavorite(track)
+                    } else {
+                        // Disembunyikan di app dulu, supaya tetap hilang walau Spotify menolak.
+                        com.shashwat.stopify.data.PlaylistRemoval.hide(prefs, playlistUri, track.uri)
+                        client?.let { c ->
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                val id = if (playlistUri.contains("local_")) playlistUri else playlistUri.substringAfterLast(":")
+                                c.removeTrackFromPlaylist(id, track.uri, prefs)
+                            }
+                        }
+                    }
+                    playbackQueue.indices.reversed().filter { playbackQueue[it].uri == track.uri }.forEach(onRemoveFromQueue)
+                    onNext()
+                },
+                onDismiss = { showYouTube = false }
+            )
+        }
+
         if (showLyricsSearch) {
             LyricsSearchDialog(
                 track = track,
@@ -517,8 +570,18 @@ fun SimpFullPlayer(
                         // 200 ms: kira-kira jeda reaksi jari.
                         // Geseran ±0,1 dilebur ke waktu tiap baris, lalu kembali ke nol.
                         val at = (player.playbackState.value.currentPositionMs - 200).coerceAtLeast(0L)
+                        // Lirik yang sudah lengkap waktunya: baris yang diketuk dan sesudahnya ikut bergeser,
+                        // jadi jarak antarbaris tetap. Yang belum: hanya baris itu yang dicatat.
+                        val complete = old.syncType == "LINE_SYNCED" &&
+                            old.lines.none { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }
+                        val tapped = old.lines[index].startTimeMs
+                        val shift = if (complete && tapped != Long.MAX_VALUE) at - (tapped - lyricsOffset) else null
                         val lines = old.lines.mapIndexed { i, line ->
                             val time = when {
+                                shift != null && line.startTimeMs != Long.MAX_VALUE -> {
+                                    val plain = (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
+                                    if (i >= index) (plain + shift).coerceAtLeast(0L) else minOf(plain, at)
+                                }
                                 i == index -> at
                                 old.syncType == "UNSYNCED" || line.startTimeMs == Long.MAX_VALUE -> Long.MAX_VALUE
                                 else -> (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
