@@ -2,7 +2,6 @@ package com.shashwat.stopify.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import com.shashwat.stopify.data.LocalMusic
 import com.shashwat.stopify.data.SongDb
 import com.shashwat.stopify.data.SpotifyTrack
@@ -143,7 +143,10 @@ internal object LibraryScan {
         Peta.scope.launch {
             ai = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (SongDb.pending(app).isEmpty()) null
+                    if (SongDb.pending(app).isEmpty()) {
+                        listFile(app).delete()
+                        null
+                    }
                     else SongDb.prompt(app).let { it to saveList(app, it) }
                 }.getOrNull()
             }
@@ -155,7 +158,10 @@ internal object LibraryScan {
         if (running) return
         running = true
         Peta.scope.launch {
-            val added = withContext(Dispatchers.IO) { runCatching { SongDb.scan(app) }.getOrNull() }
+            val added = withContext(Dispatchers.IO) {
+                removeOldLists(app)
+                runCatching { SongDb.scan(app) }.getOrNull()
+            }
             Peta.show(app)
             val summary = if (added == null) "Gagal memindai lagu." else withContext(Dispatchers.IO) {
                 "${SongDb.songs(app).size} lagu, ${SongDb.pending(app).size} belum dirapikan."
@@ -167,19 +173,23 @@ internal object LibraryScan {
     }
 }
 
-/** Simpan daftar ke Download (dan dipakai sebagai lampiran di Google AI). */
+/** Daftar lagu untuk lampiran AI: hanya sementara di cache, database tetap jadi sumbernya. */
+private fun listFile(context: Context) = File(context.cacheDir, "lagu-baru.txt")
+
 private fun saveList(context: Context, text: String): Uri {
-    if (Build.VERSION.SDK_INT >= 29) {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "lagu-baru.txt")
-            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-        }
-        context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { uri ->
-            context.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
-            return uri
-        }
+    val file = listFile(context).apply { writeText(text) }
+    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+}
+
+/** Versi lama menyimpan lagu-baru.txt di Download; bersihkan sisa buatan app ini. */
+private fun removeOldLists(context: Context) {
+    if (Build.VERSION.SDK_INT < 29) return
+    runCatching {
+        context.contentResolver.delete(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?", arrayOf("lagu-baru%.txt")
+        )
     }
-    return Uri.fromFile(File(context.cacheDir, "lagu-baru.txt").apply { writeText(text) })
 }
 
 @Composable
@@ -196,7 +206,13 @@ fun ArtistMap(modifier: Modifier = Modifier, onPlay: (List<SpotifyTrack>, Int) -
 @Composable
 internal fun LibraryAiDialog() {
     LibraryScan.ai?.let { (prompt, attachment) ->
-        key(prompt) { AiDialog(prompt, attachment) { LibraryScan.ai = null } }
+        val app = LocalContext.current.applicationContext
+        key(prompt) {
+            AiDialog(prompt, attachment) {
+                LibraryScan.ai = null
+                listFile(app).delete()
+            }
+        }
     }
 }
 

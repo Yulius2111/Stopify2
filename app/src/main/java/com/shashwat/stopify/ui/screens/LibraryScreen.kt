@@ -241,7 +241,8 @@ fun SimpLibraryScreen(
     val top: @Composable (LibraryFilter) -> Unit = { selectedFilter ->
         val chips = androidx.compose.foundation.lazy.rememberLazyListState((selectedFilter.ordinal - 1).coerceAtLeast(0))
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ScreenHeader(title = "Library", start = 0.dp, end = 0.dp) {
+                // Di tab Artists hanya deretan tab yang tampil.
+                if (selectedFilter != LibraryFilter.ARTISTS || isSearchExpanded) ScreenHeader(title = "Library", start = 0.dp, end = 0.dp) {
                     RoundAction(Icons.Rounded.Refresh, "Refresh", iconModifier = Modifier.rotate(spin.value)) {
                         turns++
                         refreshData(); onRefresh(); rescan++
@@ -460,9 +461,10 @@ fun SimpLibraryScreen(
                         DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
                     }
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
-                    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 84.dp)) {
-                        Box(Modifier.padding(horizontal = PrismTokens.Space.gutter)) { top(selectedFilter) }
-                        ArtistMap(Modifier.weight(1f).fillMaxWidth(), onPlayLocal)
+                    // Peta memenuhi layar; tab dan mini player mengambang di atasnya.
+                    Box(Modifier.fillMaxSize()) {
+                        ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
+                        Box(Modifier.statusBarsPadding().padding(horizontal = PrismTokens.Space.gutter)) { top(selectedFilter) }
                     }
                 } else LazyColumn(
                     modifier = Modifier.fillMaxSize(),
