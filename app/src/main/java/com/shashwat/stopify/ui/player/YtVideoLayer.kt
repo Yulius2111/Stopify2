@@ -196,13 +196,17 @@ internal fun YtVideoLayer(
         showControls = false
         if (clip.id == videoId) return
         val rest = ids.orEmpty().filter { it != clip.id }
-        // Mulai dari awal: suara lagu dulu, lalu dipindah ke video baru.
+        // Lanjut dari waktu yang sama: suara lagu dulu, lalu dipindah ke video baru.
+        player.updateProgress()
+        var at = if (handed) (tick.time * 1000).toLong() else player.playbackState.value.currentPositionMs
+        // Klip lebih pendek dari posisi sekarang: baru mulai dari awal.
+        if (at > (clip.seconds - 5) * 1000L) at = 0L
         handed = false
         paused = false
         ended = false
         js("p.stopVideo()")
         player.setVolume(1f)
-        player.seekTo(0L)
+        player.seekTo(at)
         player.play()
         candidate = 0
         ids = listOf(clip.id) + rest

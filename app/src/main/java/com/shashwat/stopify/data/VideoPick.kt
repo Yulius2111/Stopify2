@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** Pilihan video klip manual: cari di YouTube (tanpa video lirik) lalu ingat pilihannya per lagu. */
 object VideoPick {
-    data class Clip(val id: String, val title: String, val channel: String, val score: Int) {
+    data class Clip(val id: String, val title: String, val channel: String, val score: Int, val seconds: Int) {
         val thumbnail get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     }
 
@@ -72,7 +72,14 @@ object VideoPick {
             }
         }
         if (found.isEmpty()) failure?.let { throw it }
-        found.distinctBy { it.id }.sortedByDescending { it.score }.take(9)
+        // Durasi yang sama dengan lagunya didahulukan, supaya waktunya pas.
+        val length = (track.durationMs / 1000).toInt()
+        fun near(clip: Clip): Int {
+            if (length <= 0) return 0
+            val gap = kotlin.math.abs(clip.seconds - length)
+            return if (gap <= 3) 80 else if (gap <= 10) 50 else if (gap <= 30) 20 else 0
+        }
+        found.distinctBy { it.id }.sortedByDescending { it.score + near(it) }.take(9)
     }
 
     private fun request(query: String, name: String, artist: String): List<Clip> {
@@ -138,6 +145,6 @@ object VideoPick {
         if (verified) score += 30
         if (who.isNotEmpty() && YtMatcher.normalize("$title $channel").contains(who)) score += 40
         if (t.contains(" official audio ") || topic) score -= 20
-        return Clip(id, title, channel, score)
+        return Clip(id, title, channel, score, seconds)
     }
 }

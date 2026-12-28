@@ -96,7 +96,7 @@ internal fun ClipGrid(clips: List<VideoPick.Clip>, current: String?, onPick: (Vi
                             ) {
                                 AsyncImage(clip.thumbnail, clip.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                 Text(
-                                    "${clip.title} • ${clip.channel}",
+                                    "%d:%02d • %s • %s".format(clip.seconds / 60, clip.seconds % 60, clip.title, clip.channel),
                                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                                         .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 3.dp),
                                     color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
