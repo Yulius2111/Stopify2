@@ -146,6 +146,8 @@ fun SimpLibraryScreen(
     onToggleFavorite: (SpotifyTrack) -> Unit = {},
     isFavorite: (SpotifyTrack) -> Boolean = { false },
     userProfile: SpotifyUserProfile? = null,
+    /** false selama ada halaman lain atau pemutar penuh di atas Library. */
+    backEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     homeData: com.shashwat.stopify.data.SpotifyHomeData? = null,
     onRefresh: () -> Unit = {},
@@ -270,6 +272,11 @@ fun SimpLibraryScreen(
                         it.album.contains(searchQuery, ignoreCase = true)
             }
         }
+    }
+
+    // Back di tab Artists kembali ke Local, bukan keluar aplikasi.
+    androidx.activity.compose.BackHandler(enabled = backEnabled && !isSearchExpanded && selectedFilter == LibraryFilter.ARTISTS) {
+        openTab(LibraryFilter.DEVICE)
     }
 
     androidx.activity.compose.BackHandler(enabled = isSearchExpanded) {
@@ -776,8 +783,18 @@ fun SimpLibraryScreen(
         }
 
         val tabScroll = rememberScrollState()
-        LaunchedEffect(pager.currentPage, tabScroll.maxValue) {
-            tabScroll.animateScrollTo(if (selectedFilter == LibraryFilter.ARTISTS) tabScroll.maxValue else 0)
+        // Baris tab tidak pernah bergeser sendiri ke arah profil. Kalau tadi digeser ke profil,
+        // pindah tab (ketuk atau usap) atau pulang dari halaman profil mengembalikannya pelan-pelan.
+        var openedProfile by remember { mutableStateOf(false) }
+        suspend fun returnTabs() {
+            if (tabScroll.value > 0) tabScroll.animateScrollTo(0, androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        LaunchedEffect(pager.currentPage) { returnTabs() }
+        LaunchedEffect(backEnabled) {
+            if (backEnabled && openedProfile) {
+                openedProfile = false
+                returnTabs()
+            }
         }
         Row(
             modifier = Modifier
@@ -794,6 +811,7 @@ fun SimpLibraryScreen(
                 val shuffle = selected && filter == LibraryFilter.ARTISTS && !isSearchExpanded
                 Box {
                 GlassTab(selected = selected, startPadding = if (shuffle) 4.dp else 18.dp, onClick = {
+                    coroutineScope.launch { returnTabs() }
                     if (shuffle) focusMap(context)
                     else {
                         if (isSearchExpanded) closeSearch()
@@ -835,7 +853,10 @@ fun SimpLibraryScreen(
                 }
                 }
             }
-            GlassTab(selected = false, onClick = onOpenSettings) {
+            GlassTab(selected = false, onClick = {
+                openedProfile = true
+                onOpenSettings()
+            }) {
                 if (!userProfile?.avatarUrl.isNullOrEmpty()) {
                     AsyncImage(
                         model = userProfile!!.avatarUrl,

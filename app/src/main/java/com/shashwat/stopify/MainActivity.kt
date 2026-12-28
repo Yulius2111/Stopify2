@@ -1303,6 +1303,8 @@ fun SimpMusicApp(
                     onToggleFavorite = onToggleFavoriteLambda,
                     isFavorite = { favoriteTrackIds.contains(it.id) },
                     userProfile = userProfile,
+                    backEnabled = viewingShowUri == null && !viewingRecents && !viewingSettings && viewingAlbumUri == null &&
+                        viewingPlaylistUri == null && viewingArtistUri == null && !(showFullPlayer && uiTrack != null),
                     onOnlineSearch = { performSearch(it) },
                     onlineResults = { header, query, setQuery ->
                         SimpSearchScreen(
