@@ -158,7 +158,6 @@ fun SimpFullPlayer(
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
     var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
     var showLyricsSearch by remember { mutableStateOf(false) }
-    var startSync by remember(track.id) { mutableStateOf(false) }
     fun setOffset(value: Long) {
         lyricsOffset = value
         offsets.edit().putLong(track.id, value).apply()
@@ -220,7 +219,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying, look, fraction) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -246,8 +245,8 @@ fun SimpFullPlayer(
                     if (wasClosed && sheet.value == 0f && pulled > 100f) collapseNow()
                     else {
                         val velocity = tracker.calculateVelocity().y
-                        // Dari tertutup, tarikan pendek (8% layar) sudah cukup untuk membuka.
-                        settleSheet(velocity, if (wasClosed && sheet.value > 0.08f && velocity <= 0f) 1f else null)
+                        // Dari tertutup, tarikan sangat pendek (3% layar) sudah cukup untuk membuka.
+                        settleSheet(velocity, if (wasClosed && sheet.value > 0.03f && velocity < 250f) 1f else null)
                     }
                 },
                 onDragCancel = { settleSheet(0f) },
@@ -255,7 +254,8 @@ fun SimpFullPlayer(
                     change.consume()
                     pulled += dy
                     tracker.addPosition(change.uptimeMillis, Offset(0f, pulled))
-                    dragSheet(dy)
+                    // Saat membuka, lembar bergerak lebih jauh daripada jari supaya terasa peka
+                    dragSheet(if (wasClosed && dy < 0f) dy * 1.8f else dy)
                 }
             )
         }
@@ -412,7 +412,7 @@ fun SimpFullPlayer(
                     )
                 }
                 if (!colorLyrics?.lines.isNullOrEmpty()) {
-                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { startSync = false; showLyrics = true } }
+                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
                 }
                 Box(Modifier.align(Alignment.CenterEnd)) {
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { videoMode = true }, tint = Color.White.copy(alpha = 0.85f))
@@ -482,25 +482,7 @@ fun SimpFullPlayer(
             onToggleFavorite = { onToggleFavorite(track) },
             isFavorite = isFav,
             onOpenDevices = onOpenDevices,
-            onFindLyrics = { showLyricsSearch = true },
-            lyricsTiming = if (colorLyrics?.syncType == "LINE_SYNCED") {
-                {
-                    LyricsTimingRow(
-                        lyricsOffset, { setOffset(it) }, MaterialTheme.colorScheme.onSurface,
-                        onSelfSync = { showOptions = false; startSync = true; showLyrics = true }
-                    )
-                }
-            } else null,
-            onViewAlbum = {
-                showOptions = false
-                val albUri = track.albumUri ?: if (track.album.isNotBlank()) "spotify:album:${track.id}" else null
-                if (albUri != null) onViewAlbum(albUri)
-            },
-            onViewArtist = {
-                showOptions = false
-                val artUri = track.artistUri ?: if (track.artist.isNotBlank()) "spotify:artist:${track.artist}" else null
-                if (artUri != null) onViewArtist(artUri, track.artist)
-            }
+            onFindLyrics = { showLyricsSearch = true }
         )
 
         if (showLyricsSearch) {
@@ -528,7 +510,6 @@ fun SimpFullPlayer(
                 onClose = { showLyrics = false },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                startSync = startSync,
                 onStamp = { index ->
                     colorLyrics?.let { old ->
                         val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)

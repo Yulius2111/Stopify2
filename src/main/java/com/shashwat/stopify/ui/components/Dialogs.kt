@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.shashwat.stopify.data.LocalMusic
 import com.shashwat.stopify.data.SpotifyPlaylistSummary
 import com.shashwat.stopify.data.SpotifyTrack
 import com.shashwat.stopify.data.SpotifyWebClient
@@ -51,15 +52,12 @@ fun TrackOptionsMenu(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onViewAlbum: (() -> Unit)? = null,
-    onViewArtist: (() -> Unit)? = null,
     onToggleFavorite: (() -> Unit)? = null,
     isFavorite: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
     isDownloaded: Boolean? = null,
     onOpenDevices: (() -> Unit)? = null,
-    onFindLyrics: (() -> Unit)? = null,
-    lyricsTiming: (@Composable () -> Unit)? = null
+    onFindLyrics: (() -> Unit)? = null
 ) {
     if (!expanded) return
 
@@ -131,9 +129,6 @@ fun TrackOptionsMenu(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
-
-            // Hanya ada untuk lirik yang sudah synced.
-            lyricsTiming?.invoke()
 
             // 1. Play Next
             TrackOptionRow(
@@ -223,28 +218,9 @@ fun TrackOptionsMenu(
                 )
             }
 
-            // 5. Show Album
-            if (onViewAlbum != null && track.album.isNotBlank()) {
-                TrackOptionRow(
-                    title = "Show Album",
-                    icon = Icons.Rounded.Album,
-                    onClick = {
-                        onDismissRequest()
-                        onViewAlbum()
-                    }
-                )
-            }
-
-            // 6. Show Artist
-            if (onViewArtist != null && track.artist.isNotBlank()) {
-                TrackOptionRow(
-                    title = "Show Artist",
-                    icon = Icons.Rounded.Person,
-                    onClick = {
-                        onDismissRequest()
-                        onViewArtist()
-                    }
-                )
+            // Hapus file dari HP, hanya untuk lagu lokal
+            if (LocalMusic.isLocal(track.uri)) {
+                DeleteFileRow(uri = track.uri, onDeleted = onDismissRequest)
             }
         }
     }

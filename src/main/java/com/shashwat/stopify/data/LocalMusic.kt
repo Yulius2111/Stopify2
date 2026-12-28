@@ -7,6 +7,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,7 +27,38 @@ object LocalMusic {
     var folders: Map<String, String> = emptyMap()
         private set
 
+    private const val EXCLUDED = "excluded_folders"
+
+    /** Semua folder berisi musik (termasuk yang dikecualikan) beserta jumlah lagunya. */
+    var allFolders: Map<String, Int> = emptyMap()
+        private set
+
+    /** Naik tiap daftar pengecualian berubah, supaya layar yang terbuka memuat ulang. */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun excluded(context: Context): Set<String> =
+        context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE)
+            .getStringSet(EXCLUDED, emptySet())?.toSet() ?: emptySet()
+
+    fun setExcluded(context: Context, folder: String, hide: Boolean) {
+        val next = if (hide) excluded(context) + folder else excluded(context) - folder
+        context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE)
+            .edit().putStringSet(EXCLUDED, next).apply()
+        cached = cached.filter { folders[it.uri] !in next }
+        revision++
+    }
+
     fun isLocal(uri: String) = uri.startsWith("content://")
+
+    /** Dipasang MainActivity: membersihkan antrean dan pemutar setelah file dihapus. */
+    var onDeleted: ((String) -> Unit)? = null
+
+    fun forget(uri: String) {
+        cached = cached.filter { it.uri != uri }
+        revision++
+        onDeleted?.invoke(uri)
+    }
 
     suspend fun load(context: Context): List<SpotifyTrack> = withContext(Dispatchers.IO) {
         val found = mutableListOf<SpotifyTrack>()
@@ -63,7 +97,19 @@ object LocalMusic {
             Log.w("LocalMusic", "Could not read local music", e)
         }
         folders = places
-        cached = found
-        found
+        allFolders = places.values.groupingBy { it }.eachCount()
+        val hidden = excluded(context)
+        // Judul, artis, dan cover diambil dari database bila lagunya sudah tercatat.
+        val known = SongDb.songs(context).associate { (sha, e) -> e.optString("uri") to (sha to e) }
+        cached = found.filter { places[it.uri] !in hidden }.map { track ->
+            val (sha, e) = known[track.uri] ?: return@map track
+            val cover = SongDb.cover(context, sha)
+            track.copy(
+                name = e.optString("title", track.name),
+                artist = e.optString("artist", track.artist),
+                coverUrl = if (cover.exists()) Uri.fromFile(cover).toString() else track.coverUrl
+            )
+        }.sortedBy { it.name.lowercase() }
+        cached
     }
 }

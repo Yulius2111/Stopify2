@@ -110,8 +110,6 @@ fun SimpRecentsScreen(
                 onPlayNext = { onPlayNext(t) },
                 onAddToQueue = { onAddToQueue(t) },
                 onAddToPlaylist = { onAddToPlaylist(t) },
-                onViewAlbum = t.albumUri?.let { a -> { onViewAlbum(a) } },
-                onViewArtist = t.artistUri?.let { a -> { onViewArtist(a, t.artist) } },
                 onToggleFavorite = { onToggleFavorite(t) },
                 isFavorite = isFavorite(t)
             )
