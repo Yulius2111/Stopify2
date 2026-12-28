@@ -357,6 +357,11 @@ fun SimpLibraryScreen(
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 DeviceMusicList(top, searchQuery, rescan, onPlayLocal)
             }
+        } else if (selectedFilter == LibraryFilter.ARTISTS) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 140.dp)) {
+                Box(Modifier.padding(horizontal = PrismTokens.Space.gutter)) { top() }
+                ArtistMap(Modifier.weight(1f).fillMaxWidth())
+            }
         } else LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, top = 0.dp, bottom = 200.dp),
