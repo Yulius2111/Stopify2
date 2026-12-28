@@ -7,6 +7,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,6 +26,28 @@ object LocalMusic {
     /** Folder (path lengkap) tiap lagu, diisi saat scan. Kuncinya uri lagu. */
     var folders: Map<String, String> = emptyMap()
         private set
+
+    private const val EXCLUDED = "excluded_folders"
+
+    /** Semua folder berisi musik (termasuk yang dikecualikan) beserta jumlah lagunya. */
+    var allFolders: Map<String, Int> = emptyMap()
+        private set
+
+    /** Naik tiap daftar pengecualian berubah, supaya layar yang terbuka memuat ulang. */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun excluded(context: Context): Set<String> =
+        context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE)
+            .getStringSet(EXCLUDED, emptySet())?.toSet() ?: emptySet()
+
+    fun setExcluded(context: Context, folder: String, hide: Boolean) {
+        val next = if (hide) excluded(context) + folder else excluded(context) - folder
+        context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE)
+            .edit().putStringSet(EXCLUDED, next).apply()
+        cached = cached.filter { folders[it.uri] !in next }
+        revision++
+    }
 
     fun isLocal(uri: String) = uri.startsWith("content://")
 
@@ -63,7 +88,9 @@ object LocalMusic {
             Log.w("LocalMusic", "Could not read local music", e)
         }
         folders = places
-        cached = found
-        found
+        allFolders = places.values.groupingBy { it }.eachCount()
+        val hidden = excluded(context)
+        cached = found.filter { places[it.uri] !in hidden }
+        cached
     }
 }

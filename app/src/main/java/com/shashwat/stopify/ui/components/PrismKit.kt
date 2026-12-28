@@ -206,10 +206,10 @@ fun PrismChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, Modifier.size(18.dp), tint = fg)
-            Spacer(Modifier.width(6.dp))
+            Icon(icon, if (label.isEmpty()) "Home" else null, Modifier.size(if (label.isEmpty()) 22.dp else 18.dp), tint = fg)
+            if (label.isNotEmpty()) Spacer(Modifier.width(6.dp))
         }
-        Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -228,6 +228,11 @@ fun SimpSettingsScreen(
                 }
             }
 
+            SettingsSectionHeader("Local")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                ExcludedFoldersItem()
+            }
+
             // ── 2. SESSION & TOKEN ──────────────────────────────────
             SettingsSectionHeader("Session & Token")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {

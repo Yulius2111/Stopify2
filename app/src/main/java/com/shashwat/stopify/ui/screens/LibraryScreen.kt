@@ -63,10 +63,10 @@ import kotlinx.coroutines.launch
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
-    DEVICE("Musik di perangkat"),
-    PLAYLISTS("Playlists"),
+    DEVICE("Local"),
     ARTISTS("Artists"),
-    MANUAL_SYNC("Unsynced manual")
+    PLAYLISTS("Playlists"),
+    MANUAL_SYNC("Sync manual")
 }
 
 enum class LibrarySort(val label: String) {
@@ -329,8 +329,12 @@ fun SimpLibraryScreen(
                         val isSelected = selectedFilter == filter
                         PrismChip(
                             selected = isSelected,
-                            label = filter.label,
-                            icon = if (isSelected && filter != LibraryFilter.ALL) Icons.Rounded.Close else null,
+                            label = if (filter == LibraryFilter.ALL) "" else filter.label,
+                            icon = when {
+                                filter == LibraryFilter.ALL -> Icons.Rounded.Home
+                                isSelected -> Icons.Rounded.Close
+                                else -> null
+                            },
                             onClick = {
                                 selectedFilter = if (isSelected && filter != LibraryFilter.ALL) {
                                     LibraryFilter.ALL
