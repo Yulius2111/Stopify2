@@ -1,0 +1,143 @@
+package com.shashwat.stopify.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Pilihan video klip manual: cari di YouTube (tanpa video lirik) lalu ingat pilihannya per lagu. */
+object VideoPick {
+    data class Clip(val id: String, val title: String, val channel: String, val score: Int) {
+        val thumbnail get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+    }
+
+    private const val UNKNOWN = "Artis tidak dikenal"
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    private val NOISE = Regex(
+        """\(.*?\)|\[.*?]|\{.*?\}|\.(mp3|m4a|flac|wav|ogg|aac|opus)\b|\b\d{2,3}\s?kbps\b|\bwww\.\S+|\b\S+\.(com|net|org|id)\b|\bofficial\s+(music\s+video|video|audio|mv)\b|\b(lyrics?|lirik|mp3)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val BANNED = listOf(
+        "lyric", "lyrics", "lirik", "karaoke", "cover", "instrumental", "reaction", "chord", "kunci gitar",
+        "tutorial", "remix", "nightcore", "slowed", "reverb", "sped up", "live"
+    )
+    private val CLIP_WORDS = listOf("official music video", "official video", "video clip", "video klip", "official mv", "music video")
+
+    /** "judika-yang_tersakiti.mp3" menjadi "judika yang tersakiti". */
+    fun clean(text: String): String {
+        val spaced = text.replace('_', ' ')
+        return spaced.replace(NOISE, " ")
+            .replace(Regex("""^\s*\d{1,3}\s*[.\-]\s+"""), "")
+            .replace(Regex("""[\-|~+]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .ifEmpty { spaced.trim() }
+    }
+
+    private fun artistOf(track: SpotifyTrack) = if (track.artist == UNKNOWN) "" else clean(track.artist)
+
+    private fun key(track: SpotifyTrack) = YtMatcher.normalize("${artistOf(track)} ${clean(track.name)}")
+
+    private fun prefs(context: Context) = context.getSharedPreferences("video_pick", Context.MODE_PRIVATE)
+
+    fun saved(context: Context, track: SpotifyTrack): String? = prefs(context).getString(key(track), null)
+
+    fun save(context: Context, track: SpotifyTrack, videoId: String) {
+        prefs(context).edit().putString(key(track), videoId).apply()
+    }
+
+    /** Sampai 9 video klip / audio resmi, yang paling cocok di depan. */
+    suspend fun search(track: SpotifyTrack): List<Clip> = withContext(Dispatchers.IO) {
+        val name = clean(track.name)
+        val artist = artistOf(track)
+        val base = if (artist.isEmpty() || YtMatcher.normalize(name).contains(YtMatcher.normalize(artist))) name
+        else "$artist $name"
+        var failure: Exception? = null
+        val found = listOf("$base official music video", "$base official video clip", base).flatMap { query ->
+            try {
+                request(query, name, artist)
+            } catch (e: Exception) {
+                failure = e
+                emptyList()
+            }
+        }
+        if (found.isEmpty()) failure?.let { throw it }
+        found.distinctBy { it.id }.sortedByDescending { it.score }.take(9)
+    }
+
+    private fun request(query: String, name: String, artist: String): List<Clip> {
+        val client = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20240101.00.00")
+            .put("hl", "id").put("gl", "ID")
+        // params: hanya hasil berjenis video
+        val body = JSONObject().put("context", JSONObject().put("client", client))
+            .put("query", query).put("params", "EgIQAQ%3D%3D")
+        val request = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+            .header("User-Agent", SpotifyWebClient.USER_AGENT)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        return http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw Exception("YouTube HTTP ${response.code}")
+            val out = mutableListOf<Clip>()
+            walk(JSONObject(response.body?.string().orEmpty())) { video -> clip(video, name, artist)?.let(out::add) }
+            out
+        }
+    }
+
+    private fun walk(node: Any?, found: (JSONObject) -> Unit) {
+        when (node) {
+            is JSONObject -> node.keys().forEach { key ->
+                val child = node.opt(key)
+                if (key == "videoRenderer" && child is JSONObject) found(child) else walk(child, found)
+            }
+            is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i), found)
+        }
+    }
+
+    private fun text(video: JSONObject, key: String): String {
+        val node = video.optJSONObject(key) ?: return ""
+        val runs = node.optJSONArray("runs") ?: return node.optString("simpleText")
+        return (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
+    }
+
+    private fun clip(video: JSONObject, name: String, artist: String): Clip? {
+        val id = video.optString("videoId").ifEmpty { return null }
+        val title = text(video, "title")
+        val channel = text(video, "ownerText")
+        val seconds = text(video, "lengthText").split(":", ".").fold(0) { total, part -> total * 60 + (part.toIntOrNull() ?: 0) }
+        if (seconds !in 60..720) return null
+
+        val t = " ${YtMatcher.normalize(title)} "
+        val original = " ${YtMatcher.normalize(name)} "
+        if (BANNED.any { t.contains(" $it ") && !original.contains(" $it ") }) return null
+
+        val words = original.trim().split(" ")
+        val matched = words.count { t.contains(" $it ") }
+        if (matched * 3 < words.size * 2) return null
+
+        val verified = video.optJSONArray("ownerBadges")?.toString()?.contains("VERIFIED") == true
+        val clipWord = CLIP_WORDS.any { t.contains(" $it ") }
+        val official = t.contains(" official ")
+        val topic = channel.endsWith(" - Topic") // audio resmi bergambar diam
+        if (!verified && !clipWord && !official && !topic) return null
+
+        val who = YtMatcher.normalize(artist)
+        var score = matched * 40 / words.size
+        if (clipWord) score += 50
+        if (official) score += 20
+        if (verified) score += 30
+        if (who.isNotEmpty() && YtMatcher.normalize("$title $channel").contains(who)) score += 40
+        if (t.contains(" official audio ") || topic) score -= 20
+        return Clip(id, title, channel, score)
+    }
+}

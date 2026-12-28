@@ -39,6 +39,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyTrack
+import com.shashwat.stopify.data.VideoPick
 import com.shashwat.stopify.data.YtDownload
 import com.shashwat.stopify.player.SpotifyAudioPlayer
 import kotlinx.coroutines.delay
@@ -88,6 +89,9 @@ internal fun YtVideoLayer(
     var ended by remember(track.id) { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(false) }
     val videoId = ids?.getOrNull(candidate)
+    var searching by remember(track.id) { mutableStateOf(false) }
+    var clips by remember(track.id) { mutableStateOf<List<VideoPick.Clip>?>(null) }
+    var notice by remember(track.id) { mutableStateOf<String?>(null) }
 
     val web = remember {
         WebView(context).apply {
@@ -114,6 +118,7 @@ internal fun YtVideoLayer(
         onClose()
     }
     BackHandler { close() }
+    BackHandler(enabled = clips != null) { clips = null }
     val closeNow by rememberUpdatedState<() -> Unit> { close() }
     fun previous() {
         if (handed && tick.time > 3f) js("p.seekTo(0,true)") else { if (handed) player.seekTo(0L); onPrevious() }
@@ -148,7 +153,44 @@ internal fun YtVideoLayer(
 
     LaunchedEffect(track.id) {
         js("p.stopVideo()")
-        ids = YtDownload.videoIds(track)
+        // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
+        val mine = VideoPick.saved(context, track)
+        if (mine != null) ids = listOf(mine)
+        ids = (listOfNotNull(mine) + YtDownload.videoIds(track)).distinct()
+    }
+
+    // Pencarian berjalan di belakang; lagu / video tetap diputar.
+    LaunchedEffect(track.id, searching) {
+        if (!searching) return@LaunchedEffect
+        notice = null
+        try {
+            val found = VideoPick.search(track)
+            if (found.isEmpty()) notice = "Video klip tidak ditemukan" else clips = found
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notice = "Pencarian gagal, cek internet"
+        }
+        searching = false
+    }
+    LaunchedEffect(notice) { if (notice != null) { delay(3000); notice = null } }
+
+    fun choose(clip: VideoPick.Clip) {
+        VideoPick.save(context, track, clip.id)
+        clips = null
+        showControls = false
+        if (clip.id == videoId) return
+        val rest = ids.orEmpty().filter { it != clip.id }
+        // Mulai dari awal: suara lagu dulu, lalu dipindah ke video baru.
+        handed = false
+        paused = false
+        ended = false
+        js("p.stopVideo()")
+        player.setVolume(1f)
+        player.seekTo(0L)
+        player.play()
+        candidate = 0
+        ids = listOf(clip.id) + rest
     }
 
     // Audio tetap jalan sambil video dimuat diam-diam, lalu suara dipindah.
@@ -192,8 +234,8 @@ internal fun YtVideoLayer(
         if (left < 20f) nextTrack?.let { YtDownload.videoIds(it) } // siapkan link berikutnya
     }
     // Pindah sedikit sebelum habis supaya layar rekomendasi YouTube tidak muncul.
-    LaunchedEffect(tick.state, tick.time) {
-        if (handed && !ended && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 0.6f))) {
+    LaunchedEffect(tick.state, tick.time, clips) {
+        if (handed && !ended && clips == null && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 0.6f))) {
             ended = true
             js("p.pauseVideo()")
             onNext()
@@ -269,6 +311,11 @@ internal fun YtVideoLayer(
                 Text(clock(length), color = Color.White)
             }
         }
+        AnimatedVisibility(showControls || searching, Modifier.align(Alignment.TopEnd).padding(20.dp), fadeIn(), fadeOut()) {
+            FindMoreButton(searching, { searching = true })
+        }
+        notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(32.dp), color = Color.White) }
+        clips?.let { found -> ClipGrid(found, videoId, ::choose) }
     }
 }
 
