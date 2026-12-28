@@ -15,13 +15,14 @@ import com.shashwat.stopify.ui.look.MeshPalette
 internal data class PlayerLook(val background: Color, val sheet: Color, val accent: Color)
 
 internal fun playerLookOf(palette: MeshPalette): PlayerLook {
-    val source = palette.colors.firstOrNull { maxOf(it.red, it.green, it.blue) - minOf(it.red, it.green, it.blue) >= 0.08f }
-    val hsl = floatArrayOf(248f, 0.25f, 0.2f)
+    val source = palette.colors.firstOrNull { maxOf(it.red, it.green, it.blue) - minOf(it.red, it.green, it.blue) >= 0.04f }
+    // Cover hitam, putih, atau abu tetap abu: tidak ada warna pengganti.
+    val hsl = floatArrayOf(0f, 0f, 0.2f)
     if (source != null) ColorUtils.colorToHSL(source.toArgb(), hsl)
     val hue = hsl[0]
-    val sat = hsl[1].coerceIn(0.18f, 0.28f)
+    val sat = if (source == null) 0f else hsl[1].coerceIn(0.18f, 0.28f)
     fun tone(s: Float, l: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(hue, s, l)))
-    return PlayerLook(background = tone(sat, 0.2f), sheet = tone(sat, 0.235f), accent = tone(0.26f, 0.69f))
+    return PlayerLook(background = tone(sat, 0.2f), sheet = tone(sat, 0.235f), accent = tone(if (source == null) 0f else 0.26f, 0.69f))
 }
 
 internal object PlayerIcons {

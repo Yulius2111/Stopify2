@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
-import androidx.palette.graphics.Palette
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -208,9 +207,9 @@ internal fun rememberReduceMotion(): Boolean {
 @Composable
 fun rememberArtworkColors(imageUrl: String?): MeshPalette {
     val context = LocalContext.current
-    var palette by remember { mutableStateOf(MeshPalette(FallbackColors)) }
+    var palette by remember { mutableStateOf(MeshPalette(NeutralColors)) }
     LaunchedEffect(imageUrl) {
-        if (imageUrl.isNullOrBlank()) { palette = MeshPalette(FallbackColors); return@LaunchedEffect }
+        if (imageUrl.isNullOrBlank()) { palette = MeshPalette(NeutralColors); return@LaunchedEffect }
         try {
             val req = coil.request.ImageRequest.Builder(context).data(imageUrl).size(PALETTE_PX).allowHardware(false).build()
             val res = coil.Coil.imageLoader(context).execute(req)
@@ -220,8 +219,13 @@ fun rememberArtworkColors(imageUrl: String?): MeshPalette {
                     artworkMeshColors(Bitmap.createScaledBitmap(bmp, PALETTE_PX, PALETTE_PX, true))
                 }
                 palette = MeshPalette(colors)
-            }
-        } catch (e: Exception) { }
+            } else palette = MeshPalette(NeutralColors)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Jangan biarkan warna lagu sebelumnya menempel.
+            palette = MeshPalette(NeutralColors)
+        }
     }
     return palette
 }
@@ -230,68 +234,20 @@ private const val PALETTE_PX = 112
 
 private const val DRIFT_RADIANS = (PI * 0.45f).toFloat()
 
-/**
- * Four mesh colours drawn from the artwork.
- *
- * The named swatches — vibrant, muted and friends — are a convenience over the
- * full set, and on dark or desaturated sleeves every vibrant slot comes back
- * null. Topping the rest up from [FallbackColors] is what left those covers
- * sitting under the stock purple. So the whole swatch list is read instead, and
- * any shortfall is derived from the art's own colours rather than borrowed.
- */
+/** Cover tanpa warna, belum termuat, atau gagal dimuat: netral, bukan ungu. */
+private val NeutralColors = listOf(Color(0xFF808080), Color(0xFF606060), Color(0xFFA0A0A0), Color(0xFF404040))
+
+/** Four colours of the artwork, the theme colour (see [coverTone]) first. */
 fun artworkMeshColors(bitmap: Bitmap): List<Color> {
-    fun swatchesOf(clearFilters: Boolean): List<Color> =
-        Palette.from(bitmap).maximumColorCount(24)
-            .apply { if (clearFilters) clearFilters() }
-            .generate()
-            .swatches
-            .sortedByDescending { it.population }
-            .map { Color(it.rgb) }
-
-    val found = swatchesOf(clearFilters = false).ifEmpty {
-        // The default filter discards near-black and near-white, which on a
-        // monochrome sleeve can be everything there is.
-        swatchesOf(clearFilters = true)
-    }
-
-    val distinct = found.distinctEnough()
-    return when {
-        distinct.isEmpty() -> FallbackColors
-        distinct.size >= 4 -> distinct.take(4)
-        else -> distinct.expandedToFour()
-    }
-}
-
-/** Drop near-duplicates, so the four blobs don't collapse into one wash. */
-private fun List<Color>.distinctEnough(): List<Color> {
-    val kept = mutableListOf<Color>()
-    forEach { color -> if (kept.none { it.isCloseTo(color) }) kept += color }
-    return kept
-}
-
-private fun Color.isCloseTo(other: Color): Boolean {
-    val a = hsl()
-    val b = other.hsl()
-    val hueGap = abs(a[0] - b[0]).let { min(it, 360f - it) }
-    return hueGap < 15f && abs(a[2] - b[2]) < 0.12f
-}
-
-/** Fill the empty slots off the art itself, fanning hue and lightness out. */
-private fun List<Color>.expandedToFour(): List<Color> {
-    val out = toMutableList()
-    var step = 1
-    while (out.size < 4) {
-        out += this[(out.size - size) % size].shifted(24f * step, 0.12f * step)
-        step++
-    }
-    return out
-}
-
-private fun Color.shifted(hue: Float, lightness: Float): Color {
-    val hsl = hsl()
-    hsl[0] = (hsl[0] + hue) % 360f
-    hsl[2] = (hsl[2] + lightness).coerceIn(0.2f, 0.7f)
-    return Color(ColorUtils.HSLToColor(hsl))
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val tone = Color(0xFF000000.toInt() or coverTone(pixels))
+    return listOf(
+        tone,
+        androidx.compose.ui.graphics.lerp(tone, Color.Black, 0.35f),
+        androidx.compose.ui.graphics.lerp(tone, Color.White, 0.3f),
+        androidx.compose.ui.graphics.lerp(tone, Color.Black, 0.6f)
+    )
 }
 
 private fun Color.hsl(): FloatArray =

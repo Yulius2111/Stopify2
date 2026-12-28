@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.palette.graphics.Palette
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -175,13 +174,11 @@ class MainActivity : ComponentActivity() {
                             if (result is SuccessResult) {
                                 val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
                                 if (bitmap != null) {
-                                    val palette = Palette.from(bitmap).generate()
-                                    val rgb = palette.vibrantSwatch?.rgb
-                                        ?: palette.dominantSwatch?.rgb
-                                        ?: palette.mutedSwatch?.rgb
-                                    if (rgb != null) {
-                                        artworkSeedColor = Color(rgb)
-                                    }
+                                    // Hitungan warna yang sama dengan pemutar, supaya seluruh aplikasi serona.
+                                    val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 112, 112, true)
+                                    val pixels = IntArray(112 * 112)
+                                    small.getPixels(pixels, 0, 112, 0, 0, 112, 112)
+                                    artworkSeedColor = Color(0xFF000000.toInt() or com.shashwat.stopify.ui.look.coverTone(pixels))
                                 }
                             }
                         } catch (e: Exception) {
