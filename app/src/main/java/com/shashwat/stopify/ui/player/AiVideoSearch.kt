@@ -53,6 +53,93 @@ private suspend fun WebView.read(): JSONObject? = suspendCancellableCoroutine { 
     }
 }
 
+/** Cover lagu dikecilkan jadi JPEG base64 untuk dilampirkan; null kalau tidak terbaca. */
+private suspend fun coverBase64(context: Context, url: String?): String? = withContext(Dispatchers.IO) {
+    if (url.isNullOrBlank()) return@withContext null
+    runCatching {
+        val bytes = when {
+            url.startsWith("http") -> {
+                val conn = java.net.URL(url).openConnection()
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.getInputStream().use { it.readBytes() }
+            }
+            url.startsWith("/") -> java.io.File(url).readBytes()
+            else -> context.contentResolver.openInputStream(Uri.parse(url))!!.use { it.readBytes() }
+        }
+        val image = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)!!
+        val scale = minOf(1f, 640f / maxOf(image.width, image.height))
+        val small = android.graphics.Bitmap.createScaledBitmap(
+            image, (image.width * scale).toInt(), (image.height * scale).toInt(), true
+        )
+        val out = java.io.ByteArrayOutputStream()
+        small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }.getOrNull()
+}
+
+private suspend fun WebView.js(code: String): String = suspendCancellableCoroutine { next ->
+    evaluateJavascript(code) { next.resume(it.orEmpty().trim('"')) }
+}
+
+private const val BOX = "var box=Array.prototype.filter.call(document.querySelectorAll('textarea')," +
+    "function(t){return t.getClientRects().length>0}).pop();"
+
+/** Melampirkan cover: lewat input file halaman, atau kalau belum ada, lewat "tempel" di kotak tanya. */
+private fun attachScript(base64: String) = """(function(){$BOX if(!box)return 'wait';
+var raw=atob('$base64'),data=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
+var files=new DataTransfer();files.items.add(new File([data],'cover.jpg',{type:'image/jpeg'}));
+var input=Array.prototype.filter.call(document.querySelectorAll('input[type=file]'),
+function(f){return !f.accept||f.accept.indexOf('image')>=0})[0];
+if(input){input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))}
+else{box.focus();box.dispatchEvent(new ClipboardEvent('paste',{clipboardData:files,bubbles:true,cancelable:true}))}
+return 'ok'})()"""
+
+private const val COUNT_IMAGES =
+    "document.querySelectorAll('img[src^=\"blob:\"],img[src^=\"data:\"]').length"
+
+private fun typeScript(prompt: String) = """(function(){$BOX if(!box)return 'wait';
+box.focus();
+Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,${JSONObject.quote(prompt)});
+box.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()"""
+
+private const val SEND = """(function(){$BOX if(!box||!box.value)return 'sent';
+var send=Array.prototype.filter.call(document.querySelectorAll('button,[role=button]'),function(b){
+var label=(b.getAttribute('aria-label')||'').trim();
+return /^(send|kirim|submit)/i.test(label)&&!/feedback|masukan/i.test(label)&&b.getClientRects().length>0&&!b.disabled}).pop();
+if(send)send.click();
+else box.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));
+return 'tried'})()"""
+
+/** Mengetik di kotak AI Mode seperti manual: lampirkan cover, isi pertanyaan, tekan kirim. */
+private suspend fun ask(context: Context, web: WebView, track: SpotifyTrack): Boolean {
+    var tries = 0
+    while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok") {
+        if (++tries > 10) return false
+        delay(1000)
+    }
+    var attached = false
+    coverBase64(context, track.coverUrl)?.let { cover ->
+        val before = web.js(COUNT_IMAGES).toIntOrNull() ?: 0
+        web.js(attachScript(cover))
+        for (i in 1..8) {
+            delay(1000)
+            if ((web.js(COUNT_IMAGES).toIntOrNull() ?: 0) > before) { attached = true; break }
+        }
+        if (attached) delay(2500) // tunggu unggahannya selesai
+        else android.widget.Toast.makeText(context, "Cover tidak terlampir, lanjut tanpa cover", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    val prompt = "Cari video klip resmi di YouTube untuk lagu \"${track.name}\" dari ${track.artist}. " +
+        (if (attached) "Gambar terlampir adalah cover lagunya, cocokkan dengan itu. " else "") +
+        "Balas hanya dengan 1 link video, format youtube.com/watch?v=ID, tanpa penjelasan."
+    web.js(typeScript(prompt))
+    repeat(4) {
+        delay(1200)
+        if (web.js(SEND) == "sent") return true
+    }
+    return false
+}
+
 /** AI bisa mengarang link: videonya harus benar ada dan judulnya cocok dengan judul lagu. */
 private suspend fun matches(videoId: String, song: String): Boolean? = withContext(Dispatchers.IO) {
     try {
@@ -112,9 +199,8 @@ internal fun AiVideoSearch(
 
     DisposableEffect(web) {
         hide()
-        val prompt = "Cari video klip resmi di YouTube untuk lagu \"${track.name}\" dari ${track.artist}. " +
-            "Balas hanya dengan 1 link video, format youtube.com/watch?v=ID, tanpa penjelasan."
-        web.loadUrl("https://www.google.com/search?udm=50&q=" + Uri.encode(prompt))
+        // Halaman AI Mode kosong; pertanyaannya diketik di kotaknya, bukan lewat alamat.
+        web.loadUrl("https://www.google.com/search?udm=50")
         onDispose {
             alive[0] = false
             (web.parent as? ViewGroup)?.removeView(web)
@@ -127,6 +213,7 @@ internal fun AiVideoSearch(
         var waited = 0
         var checking = false
         var found: String? = null
+        var sent = false
         while (found == null && waited < 60_000) {
             delay(1500)
             val page = web.read()
@@ -136,6 +223,14 @@ internal fun AiVideoSearch(
             if (!check && checking) showPeek(false)
             checking = check
             if (check) continue
+            if (!sent) {
+                if (page == null) continue
+                delay(1500) // biarkan halamannya siap dulu
+                // Gagal terkirim: tampilkan, teksnya sudah di kotak tinggal ditekan kirim.
+                if (!ask(context, web, track)) showPeek(true)
+                sent = true
+                continue
+            }
             val ids = VIDEO_ID.findAll(page?.optString("text").orEmpty()).map { it.groupValues[1] }.distinct()
             for (id in ids.filter { it !in rejected }.take(5).toList()) {
                 val ok = matches(id, track.name)
