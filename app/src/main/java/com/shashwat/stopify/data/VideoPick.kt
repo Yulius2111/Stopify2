@@ -44,6 +44,14 @@ object VideoPick {
             .ifEmpty { spaced.trim() }
     }
 
+    /** Buang embel-embel versi: "Tamu Undangan - Hiphop Dangdut Version" jadi "Tamu Undangan". */
+    private val VERSION_TAIL = Regex(
+        """\s*(-\s*)?\b((hip\s?hop|dangdut|koplo|akustik|acoustic)\s+)+(version|versi)\b.*$|\s+-\s+[^-]*\b(version|versi|remaster(ed)?)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun core(name: String) = clean(name.replace(VERSION_TAIL, "").ifBlank { name })
+
     private fun artistOf(track: SpotifyTrack) = if (track.artist == UNKNOWN) "" else clean(track.artist)
 
     private fun key(track: SpotifyTrack) = YtMatcher.normalize("${artistOf(track)} ${clean(track.name)}")
@@ -57,6 +65,11 @@ object VideoPick {
         setLast(context, track, videoId)
     }
 
+    /** Hapus pilihan manual: kembali ke video otomatis. */
+    fun clear(context: Context, track: SpotifyTrack) {
+        prefs(context).edit().remove(key(track)).remove("last:" + key(track)).apply()
+    }
+
     /** Video terakhir yang dipakai untuk lagu ini (diputar atau dipilih), dipakai juga untuk unduhan. */
     fun lastUsed(context: Context, track: SpotifyTrack): String? =
         prefs(context).getString("last:" + key(track), null) ?: saved(context, track)
@@ -65,30 +78,52 @@ object VideoPick {
         prefs(context).edit().putString("last:" + key(track), videoId).apply()
     }
 
-    /** Sampai 9 video klip / audio resmi, yang paling cocok di depan. */
+    /**
+     * Sampai 18 video yang judulnya memuat judul lagu. Yang "official" (dan artisnya cocok) di depan,
+     * sisanya tetap ditampilkan. [track] sebaiknya sudah memakai judul / artis dari database.
+     */
     suspend fun search(track: SpotifyTrack): List<Clip> = withContext(Dispatchers.IO) {
-        val name = clean(track.name)
+        val name = core(track.name)
         val artist = artistOf(track)
         val base = if (artist.isEmpty() || YtMatcher.normalize(name).contains(YtMatcher.normalize(artist))) name
         else "$artist $name"
         var failure: Exception? = null
-        val found = listOf("$base official music video", "$base official video clip", base).flatMap { query ->
-            try {
-                request(query, name, artist)
-            } catch (e: Exception) {
-                failure = e
-                emptyList()
+        val found = listOf("$base official music video", "$base official", base, "$name official", name)
+            .distinct().flatMap { query ->
+                try {
+                    request(query, name, artist)
+                } catch (e: Exception) {
+                    failure = e
+                    emptyList()
+                }
             }
-        }
         if (found.isEmpty()) failure?.let { throw it }
-        // Durasi yang sama dengan lagunya didahulukan, supaya waktunya pas.
         val length = (track.durationMs / 1000).toInt()
         fun near(clip: Clip): Int {
             if (length <= 0) return 0
             val gap = kotlin.math.abs(clip.seconds - length)
-            return if (gap <= 3) 80 else if (gap <= 10) 50 else if (gap <= 30) 20 else 0
+            return if (gap <= 3) 40 else if (gap <= 10) 25 else if (gap <= 30) 10 else 0
         }
-        found.distinctBy { it.id }.sortedByDescending { it.score + near(it) }.take(9)
+        val who = YtMatcher.normalize(artist)
+        fun rank(clip: Clip): Int {
+            val title = " ${YtMatcher.normalize(clip.title)} "
+            val official = title.contains(" official ") || CLIP_WORDS.any { title.contains(" $it ") }
+            val sameArtist = who.isNotEmpty() && YtMatcher.normalize("${clip.title} ${clip.channel}").contains(who)
+            return (if (official) 2 else 0) + (if (sameArtist) 1 else 0)
+        }
+        found.distinctBy { it.id }
+            .sortedWith(compareByDescending<Clip> { rank(it) }.thenByDescending { it.score + near(it) })
+            .take(18)
+    }
+
+    /** Video official untuk diputar otomatis: judulnya cocok, bertanda official, dan artisnya sama. */
+    suspend fun official(track: SpotifyTrack): String? {
+        val who = YtMatcher.normalize(artistOf(track))
+        return search(track).firstOrNull { clip ->
+            val title = " ${YtMatcher.normalize(clip.title)} "
+            (title.contains(" official ") || CLIP_WORDS.any { title.contains(" $it ") }) &&
+                (who.isEmpty() || YtMatcher.normalize("${clip.title} ${clip.channel}").contains(who))
+        }?.id
     }
 
     /** Hasil untuk pilihan suara: tidak harus video resmi, urut dari durasi yang paling dekat. */
@@ -149,13 +184,13 @@ object VideoPick {
 
         val words = original.trim().split(" ")
         val matched = words.count { t.contains(" $it ") }
-        if (strict && matched * 3 < words.size * 2) return null
+        // Judul pendek (sampai 3 kata) harus lengkap, supaya lagu lain tidak ikut muncul.
+        if (strict && matched < if (words.size <= 3) words.size else (words.size * 3 + 3) / 4) return null
 
         val verified = video.optJSONArray("ownerBadges")?.toString()?.contains("VERIFIED") == true
         val clipWord = CLIP_WORDS.any { t.contains(" $it ") }
         val official = t.contains(" official ")
         val topic = channel.endsWith(" - Topic") // audio resmi bergambar diam
-        if (strict && !verified && !clipWord && !official && !topic) return null
 
         val who = YtMatcher.normalize(artist)
         var score = matched * 40 / words.size

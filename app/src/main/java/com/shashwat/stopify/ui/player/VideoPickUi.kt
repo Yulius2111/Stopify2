@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -73,17 +75,25 @@ internal fun FindMoreButton(searching: Boolean, onClick: () -> Unit, modifier: M
     }
 }
 
-/** 9 thumbnail 3x3 memenuhi layar. Tidak ada tombol batal: cukup tekan back. */
+/** Thumbnail 3 kolom, 3 baris per layar, geser ke atas untuk lainnya. Tidak ada tombol batal: cukup tekan back. */
 @Composable
-internal fun ClipGrid(clips: List<VideoPick.Clip>, current: String?, onPick: (VideoPick.Clip) -> Unit) {
-    Column(
+internal fun ClipGrid(
+    clips: List<VideoPick.Clip>,
+    current: String?,
+    onPick: (VideoPick.Clip) -> Unit,
+    onReset: (() -> Unit)? = null
+) {
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) { detectTapGestures { } } // ketukan di sela tidak tembus ke video
-            .padding(14.dp),
+    ) {
+    val rowHeight = (maxHeight - 52.dp) / 3
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        for (row in 0 until 3) {
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (row in 0 until (clips.size + 2) / 3) {
+            Row(Modifier.height(rowHeight).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (column in 0 until 3) {
                     val clip = clips.getOrNull(row * 3 + column)
                     Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -107,5 +117,14 @@ internal fun ClipGrid(clips: List<VideoPick.Clip>, current: String?, onPick: (Vi
                 }
             }
         }
+    }
+    onReset?.let { reset ->
+        Text(
+            "Kembalikan awal",
+            Modifier.align(Alignment.BottomEnd).padding(20.dp).clip(RoundedCornerShape(50))
+                .background(Color.White).clickable(onClick = reset).padding(horizontal = 18.dp, vertical = 10.dp),
+            color = Color.Black, fontSize = 14.sp
+        )
+    }
     }
 }

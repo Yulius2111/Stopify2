@@ -68,7 +68,7 @@ onresize=fit;document.body.style.height='100vh'</script></body>"""
 
 // Disuntikkan ke dalam iframe YouTube: kartu / grid rekomendasi tidak pernah digambar.
 private const val NO_SUGGESTIONS = """(function(){var s=document.createElement('style');
-s.textContent='.ytp-ce-element,.ytp-endscreen-content,.html5-endscreen,.ytp-fullscreen-grid,.ytp-videowall-still,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-cards-button,.ytp-cards-teaser,.iv-branding{display:none!important;visibility:hidden!important;pointer-events:none!important}';
+s.textContent='[class*=ytp-ce-],[class*=videowall],[class*=endscreen],[class*=fullscreen-grid],[class*=suggest],.ytp-ce-element,.ytp-endscreen-content,.html5-endscreen,.ytp-fullscreen-grid,.ytp-videowall-still,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-cards-button,.ytp-cards-teaser,.iv-branding{display:none!important;visibility:hidden!important;pointer-events:none!important}';
 (function add(){var r=document.head||document.documentElement;if(r)r.appendChild(s);else setTimeout(add,30)})()})();"""
 
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)
@@ -98,6 +98,8 @@ internal fun YtVideoLayer(
     val prefs = remember { context.getSharedPreferences("video_sync", 0) }
     var tick by remember { mutableStateOf(Tick()) }
     var ids by remember(track.id) { mutableStateOf<List<String>?>(null) }
+    // Judul dan artis yang sudah dibersihkan database, khusus untuk mencari video.
+    val named = remember(track.id, info) { track.copy(name = info.title, artist = info.artist) }
     var candidate by remember(track.id) { mutableIntStateOf(0) }
     var handed by remember(track.id) { mutableStateOf(false) } // suara sudah pindah ke video
     var paused by remember(track.id) { mutableStateOf(false) }
@@ -228,7 +230,8 @@ internal fun YtVideoLayer(
         // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
         val mine = VideoPick.saved(context, track)
         if (mine != null) ids = listOf(mine)
-        ids = (listOfNotNull(mine) + YtDownload.videoIds(track)).distinct()
+        // Tanpa pilihan sendiri: official dulu kalau ada, baru hasil otomatis.
+        ids = if (mine != null) (listOf(mine) + YtDownload.videoIds(named)).distinct() else autoIds(named)
     }
 
     // Pencarian berjalan di belakang; lagu / video tetap diputar.
@@ -236,7 +239,7 @@ internal fun YtVideoLayer(
         if (!searching) return@LaunchedEffect
         notice = null
         try {
-            val found = VideoPick.search(track)
+            val found = VideoPick.search(named)
             if (found.isEmpty()) notice = "Video klip tidak ditemukan" else clips = found
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -247,17 +250,14 @@ internal fun YtVideoLayer(
     }
     LaunchedEffect(notice) { if (notice != null) { delay(3000); notice = null } }
 
-    fun choose(clip: VideoPick.Clip) {
-        VideoPick.save(context, track, clip.id)
-        clips = null
-        showControls = false
-        if (clip.id == videoId) return
-        val rest = ids.orEmpty().filter { it != clip.id }
+    /** Ganti ke video lain tanpa memutus lagu. [seconds] = panjang klipnya, 0 kalau belum diketahui. */
+    fun switchTo(id: String, seconds: Int, rest: List<String>) {
+        if (id == videoId) { ids = (listOf(id) + rest).distinct(); candidate = 0; return }
         // Lanjut dari waktu yang sama: suara lagu dulu, lalu dipindah ke video baru.
         player.updateProgress()
         var at = if (handed) (tick.time * 1000).toLong() else player.playbackState.value.currentPositionMs
         // Klip lebih pendek dari posisi sekarang: baru mulai dari awal.
-        if (at > (clip.seconds - 5) * 1000L) at = 0L
+        if (seconds > 0 && at > (seconds - 5) * 1000L) at = 0L
         handed = false
         paused = false
         ended = false
@@ -266,7 +266,26 @@ internal fun YtVideoLayer(
         player.fadeIn()
         player.play()
         candidate = 0
-        ids = listOf(clip.id) + rest
+        ids = (listOf(id) + rest).distinct()
+    }
+
+    fun choose(clip: VideoPick.Clip) {
+        VideoPick.save(context, track, clip.id)
+        clips = null
+        showControls = false
+        switchTo(clip.id, clip.seconds, ids.orEmpty().filter { it != clip.id })
+    }
+
+    /** Tombol "Kembalikan awal": pilihan dihapus, video otomatis dipakai lagi. */
+    fun reset() {
+        VideoPick.clear(context, track)
+        clips = null
+        showControls = false
+        scope.launch {
+            val auto = autoIds(named)
+            if (auto.isEmpty()) notice = "Video awal tidak ditemukan, cek internet"
+            else switchTo(auto.first(), 0, auto.drop(1))
+        }
     }
 
     // Audio tetap jalan sambil video dimuat diam-diam, lalu suara dipindah.
@@ -334,7 +353,9 @@ internal fun YtVideoLayer(
     }
     Box(Modifier.zIndex(10f).fillMaxSize().background(Color.Black)) {
         AndroidView({ web }, Modifier.fillMaxSize())
-        AnimatedVisibility(!handed, enter = fadeIn(tween(250)), exit = fadeOut(tween(600))) {
+        val finished = handed && tick.id == videoId &&
+            (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 1.2f))
+        AnimatedVisibility(!handed || finished, enter = fadeIn(tween(150)), exit = fadeOut(tween(600))) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 AsyncImage(
                     track.coverUrl, null,
@@ -437,7 +458,11 @@ internal fun YtVideoLayer(
             }
         }
         notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(32.dp), color = Color.White) }
-        clips?.let { found -> ClipGrid(found, videoId, ::choose) }
+        clips?.let { found ->
+            // Tombol kembali hanya ada kalau lagu ini memang punya pilihan sendiri.
+            val picked = VideoPick.saved(context, track) != null
+            ClipGrid(found, videoId, ::choose, if (picked) ::reset else null)
+        }
     }
 }
 
@@ -459,6 +484,18 @@ private fun holdLandscape(activity: ComponentActivity) {
 }
 
 private var landscapeHold: OrientationEventListener? = null
+
+/** Calon video otomatis: yang official di depan, sisanya cadangan. */
+private suspend fun autoIds(track: SpotifyTrack): List<String> {
+    val official = try {
+        kotlinx.coroutines.withTimeoutOrNull(8_000L) { VideoPick.official(track) }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+    return (listOfNotNull(official) + YtDownload.videoIds(track)).distinct()
+}
 
 @Composable
 private fun Control(icon: ImageVector, description: String, onClick: () -> Unit) {
