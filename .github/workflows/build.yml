@@ -1,8 +1,9 @@
-name: Build Signed Release APK
+name: Unzip lalu Build APK
 
 on:
   push:
     branches: [main]
+    paths: ['*.zip', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:
@@ -10,12 +11,23 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Unzip source terbaru
+        run: |
+          ZIP=$(ls *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$ZIP" ]; then echo "Tidak ada file .zip di halaman utama repo"; exit 1; fi
+          echo "Memakai $ZIP"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
+          SETTINGS=$(find "$RUNNER_TEMP/src" -name settings.gradle.kts | head -n 1)
+          if [ -z "$SETTINGS" ]; then echo "settings.gradle.kts tidak ada di dalam zip"; exit 1; fi
+          echo "APP_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -24,13 +36,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Kunci dibuat sekali lalu disimpan di repo, agar tanda tangan APK selalu sama.
-      - name: Siapkan keystore tetap
+      # Tanda tangan harus tetap sama supaya APK bisa menimpa versi lama.
+      - name: Siapkan keystore
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -f debug.keystore ]; then
+            cp debug.keystore "$APP_DIR/debug.keystore"
+          elif [ ! -f "$APP_DIR/debug.keystore" ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
               -storepass android -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Stopify"
+            cp debug.keystore "$APP_DIR/debug.keystore"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -f debug.keystore
@@ -41,26 +56,29 @@ jobs:
 
       - name: Build release APK
         run: |
+          cd "$APP_DIR"
           chmod +x gradlew
           ./gradlew assembleRelease --stacktrace
 
-      # Artifact untuk alat pengunduh, isinya hanya satu APK.
+      - name: Ambil APK
+        run: |
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' "$APP_DIR/app/build.gradle.kts")
+          cp "$APP_DIR/app/build/outputs/apk/release/app-release.apk" "Stopify2-v$VER.apk"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
       - uses: actions/upload-artifact@v4
         with:
           name: stopify2-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: Stopify2-v*.apk
           if-no-files-found: error
 
-      # Satu APK saja, bisa diunduh langsung dari halaman Releases (bukan ZIP).
       - name: Terbitkan Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          cp app/build/outputs/apk/release/app-release.apk "Stopify2-v$VER.apk"
           if gh release view "v$VER" > /dev/null 2>&1; then
             gh release upload "v$VER" "Stopify2-v$VER.apk" --clobber
           else
             gh release create "v$VER" "Stopify2-v$VER.apk" --target "$GITHUB_SHA" \
-              --title "Stopify2 v$VER" --notes "APK signed untuk semua HP, termasuk Tecno Spark 30C." --latest
+              --title "Stopify2 v$VER" --notes "APK signed." --latest
           fi
