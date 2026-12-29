@@ -93,6 +93,7 @@ import com.shashwat.stopify.ui.theme.spectrumRing
 import com.shashwat.stopify.ui.theme.glassFill
 import com.shashwat.stopify.ui.theme.glassEdge
 import com.shashwat.stopify.ui.components.TrackOptionsMenu
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 fun argbToColor(argb: Int): Color {
@@ -212,6 +213,10 @@ fun SimpFullPlayer(
     var aiVideo by remember { mutableStateOf<Pair<String, String>?>(null) } // id lagu ke id video
     var aiPeek by remember(track.id) { mutableStateOf(false) }
     val aiSearching = aiTrack == track.id
+    // Setelah tombol video diketuk: piringan landscape tetap memutar, videonya dicari di belakang.
+    // Ganti lagu pun begitu lagi, sampai videonya ditutup.
+    var videoWanted by remember { mutableStateOf(false) }
+    var videoFor by remember { mutableStateOf<String?>(null) }
     androidx.compose.animation.AnimatedVisibility(
         visibleState = videoShown,
         modifier = Modifier.zIndex(10f),
@@ -223,20 +228,40 @@ fun SimpFullPlayer(
         YtVideoLayer(
             track, playbackQueue.firstOrNull(), discText, onNext, onPrevious,
             preferred = aiVideo?.takeIf { it.first == track.id }?.second
-        ) { videoMode = false }
+        ) { videoMode = false; videoWanted = false }
     }
 
-    // Tombol video: link dicari dulu lewat AI Mode; selama itu tombolnya berkedip.
-    fun openVideo(slideIn: Boolean) {
-        if (!videoShown.isIdle) return
-        if (aiSearching) { aiPeek = true; return }
+    fun startVideo() {
         val known = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, track)
         val remembered = AiVideoMemory.get(lyricsContext, track.id)
         if (known != null || remembered != null) {
             aiVideo = if (known == null) track.id to remembered!! else null
-            slide = slideIn
+            slide = true
             videoMode = true
         } else aiTrack = track.id
+    }
+    fun openVideo() {
+        if (!videoShown.isIdle) return
+        // Diketuk lagi selagi mencari: batal.
+        if (aiSearching) {
+            videoWanted = false
+            aiTrack = null
+            aiPeek = false
+            return
+        }
+        videoFor = null
+        videoWanted = true
+        if (!sideways) (lyricsContext as? androidx.activity.ComponentActivity)?.let { holdLandscape(it) }
+    }
+    LaunchedEffect(track.id, videoWanted) {
+        if (!videoWanted || videoFor == track.id) return@LaunchedEffect
+        videoFor = track.id
+        if (videoMode) { slide = false; videoMode = false }
+        aiTrack = null
+        delay(900) // piringan tampil dulu
+        val owner = lyricsContext as? androidx.lifecycle.LifecycleOwner
+        while (owner?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == false) delay(500)
+        startVideo()
     }
     if (aiSearching) {
         AiVideoSearch(
@@ -389,7 +414,8 @@ fun SimpFullPlayer(
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
-                onVideo = { openVideo(true) },
+                onVideo = { openVideo() },
+                onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) showLyricsSearch = true },
                 onYouTube = if (ytDefault != null) ({ showYouTube = true }) else null,
@@ -616,11 +642,12 @@ fun SimpFullPlayer(
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                     ImmBare(PlayerIcons.Sync, "Sync lyrics", 28.dp, 44.dp, {
-                        // Belum ada lirik sama sekali: cari dulu.
-                        if (!isLyricsLoading && colorLyrics?.lines.isNullOrEmpty()) showLyricsSearch = true
+                        // Selagi video dicari: intip. Belum ada lirik sama sekali: cari dulu.
+                        if (aiSearching) { aiPeek = true }
+                        else if (!isLyricsLoading && colorLyrics?.lines.isNullOrEmpty()) { showLyricsSearch = true }
                         else { openInSync = true; showLyrics = true }
                     }, tint = Color.White.copy(alpha = 0.85f))
-                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { openVideo(false) }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
+                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }
             }
             Spacer(Modifier.height(12.dp))

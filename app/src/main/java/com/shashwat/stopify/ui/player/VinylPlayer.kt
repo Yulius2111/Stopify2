@@ -76,6 +76,7 @@ internal fun VinylLandscapePlayer(
     onCollapse: () -> Unit,
     onVideo: () -> Unit,
     videoSearching: Boolean,
+    onPeek: () -> Unit,
     onStamp: (Int) -> Unit,
     onFindLyrics: () -> Unit,
     onYouTube: (() -> Unit)?, // null = lagu ini tidak diambil dari YouTube
@@ -215,11 +216,14 @@ internal fun VinylLandscapePlayer(
         }
 
         androidx.compose.material3.IconButton(
-            { if (canSync) syncMode = !syncMode else onFindLyrics() },
+            { if (videoSearching) onPeek() else if (canSync) syncMode = !syncMode else onFindLyrics() },
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 80.dp).size(48.dp)
         ) {
             androidx.compose.material3.Icon(
-                PlayerIcons.Sync, if (syncOn) "Matikan sync lirik" else "Sync lirik", Modifier.size(28.dp),
+                PlayerIcons.Sync,
+                when { videoSearching -> "Intip pencarian video"; syncOn -> "Matikan sync lirik"; else -> "Sync lirik" },
+                // Selagi video dicari, tombol ini berputar dan dipakai untuk mengintip.
+                Modifier.size(28.dp).graphicsLayer { rotationZ = if (videoSearching) spin.value * 8f else 0f },
                 tint = if (syncOn) SyncOnColor else Color.White.copy(alpha = 0.85f)
             )
         }

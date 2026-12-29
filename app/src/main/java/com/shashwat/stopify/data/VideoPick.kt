@@ -116,6 +116,15 @@ object VideoPick {
             .take(18)
     }
 
+    /** Video yang judulnya sama dengan [title] (judul kartu link dari AI Mode). */
+    suspend fun byTitle(title: String): String? = withContext(Dispatchers.IO) {
+        val want = YtMatcher.normalize(title.removeSuffix("YouTube"))
+        request(title, title, "", strict = false).firstOrNull {
+            val found = YtMatcher.normalize(it.title)
+            found.isNotBlank() && (found.contains(want) || want.contains(found))
+        }?.id
+    }
+
     /** Video official untuk diputar otomatis: judulnya cocok, bertanda official, dan artisnya sama. */
     suspend fun official(track: SpotifyTrack): String? {
         val who = YtMatcher.normalize(artistOf(track))

@@ -38,15 +38,25 @@ internal object AiVideoMemory {
     }
 }
 
-private val VIDEO_ID = Regex("""(?:youtube\.com/(?:watch\?(?:[^\s"']*&)?v=|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])""")
-
-// Teks jawaban dulu, baru alamat link di halaman.
+// Semua kemungkinan letak link: alamat tautan, teks jawaban, lalu isi HTML (termasuk kartu dan thumbnail).
+// Judul tautan ikut dibawa, untuk dicari di YouTube kalau alamatnya sama sekali tidak ada.
 private const val READ_PAGE = """(function(){
-var links=Array.prototype.map.call(document.querySelectorAll('a[href]'),function(a){
-try{return decodeURIComponent(a.href)}catch(e){return a.href}});
+var anchors=Array.prototype.slice.call(document.querySelectorAll('a,[role=link]'));
+var text=document.body?document.body.innerText:'';
+function plain(s){s=s.replace(/\\u003d/gi,'=').replace(/\\u0026/gi,'&').replace(/\\\//g,'/').replace(/&amp;/g,'&');
+for(var i=0;i<2;i++)s=s.replace(/%25/g,'%').replace(/%3A/gi,':').replace(/%2F/gi,'/').replace(/%3F/gi,'?').replace(/%3D/gi,'=').replace(/%26/g,'&');
+return s}
+var ids=[],re=/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^\s"'<>]*?&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/|ytimg\.com\/vi(?:_webp)?\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g;
+[anchors.map(function(a){return a.href||''}).join('\n'),text,document.body?document.body.innerHTML:''].forEach(function(part){
+var s=plain(part),m;re.lastIndex=0;while(m=re.exec(s))if(ids.indexOf(m[1])<0)ids.push(m[1])});
+var titles=anchors.map(function(a){return (a.innerText||a.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim()})
+.filter(function(t){return t.length>7&&t.length<150});
 var check=location.pathname.indexOf('/sorry')==0||location.hostname.indexOf('consent.')==0||
 /just a moment/i.test(document.title)||!!document.querySelector('#captcha-form,iframe[src*="challenges.cloudflare.com"]');
-return JSON.stringify({check:check,text:(document.body?document.body.innerText:'')+'\n'+links.join('\n')})})()"""
+return JSON.stringify({check:check,text:text,ids:ids,titles:titles})})()"""
+
+private fun JSONObject?.strings(key: String): List<String> =
+    this?.optJSONArray(key)?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
 
 private suspend fun WebView.read(): JSONObject? = suspendCancellableCoroutine { next ->
     evaluateJavascript(READ_PAGE) { raw ->
@@ -141,6 +151,14 @@ private suspend fun ask(context: Context, web: WebView, track: SpotifyTrack): Bo
     return false
 }
 
+/** Lebih dari separuh kata judul lagu ada di [title]. */
+private fun titleHas(title: String, song: String): Boolean {
+    val words = YtMatcher.normalize(song.substringBefore(" (").substringBefore(" - "))
+        .split(" ").filter { it.isNotBlank() }
+    val all = " " + YtMatcher.normalize(title) + " "
+    return words.isNotEmpty() && words.count { all.contains(" $it ") } * 2 > words.size
+}
+
 /** AI bisa mengarang link: videonya harus benar ada dan judulnya cocok dengan judul lagu. */
 private suspend fun matches(videoId: String, song: String): Boolean? = withContext(Dispatchers.IO) {
     try {
@@ -151,12 +169,8 @@ private suspend fun matches(videoId: String, song: String): Boolean? = withConte
         conn.readTimeout = 8000
         conn.setRequestProperty("User-Agent", SpotifyWebClient.USER_AGENT)
         if (conn.responseCode !in 200..299) return@withContext false
-        val title = " " + YtMatcher.normalize(
-            JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optString("title")
-        ) + " "
-        val words = YtMatcher.normalize(song.substringBefore(" (").substringBefore(" - "))
-            .split(" ").filter { it.isNotBlank() }
-        words.isNotEmpty() && words.count { title.contains(" $it ") } * 2 > words.size
+        val title = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optString("title")
+        titleHas(title, song)
     } catch (e: java.io.IOException) {
         null // jaringan: dicoba lagi di putaran berikutnya
     }
@@ -228,6 +242,7 @@ internal fun AiVideoSearch(
         var checking = false
         var found: String? = null
         var sent = false
+        val oldTitles = mutableSetOf<String>() // tautan yang sudah ada sebelum pertanyaan ini
         var sentText = "" // isi halaman tepat setelah pertanyaan terkirim
         var lastText = ""
         var still = 0L // sudah berapa lama jawabannya tidak bertambah
@@ -250,7 +265,8 @@ internal fun AiVideoSearch(
                 if (page == null) continue
                 delay(1500) // biarkan halamannya siap dulu
                 // Link dari jawaban sebelumnya di chat yang sama tidak dipakai lagi.
-                VIDEO_ID.findAll(page.optString("text")).forEach { rejected += it.groupValues[1] }
+                rejected += page.strings("ids")
+                oldTitles += page.strings("titles")
                 // Gagal terkirim: tampilkan, teksnya sudah di kotak tinggal ditekan kirim.
                 if (!ask(context, web, track)) {
                     AiWeb.reload = true
@@ -267,11 +283,19 @@ internal fun AiVideoSearch(
             still = if (text == lastText && !peeking) still + step else 0L
             lastText = text
             var unknown = false
-            val ids = VIDEO_ID.findAll(text).map { it.groupValues[1] }.distinct()
-            for (id in ids.filter { it !in rejected }.take(5).toList()) {
+            for (id in page.strings("ids").filter { it !in rejected }.take(12)) {
                 val ok = matches(id, track.name)
                 if (ok == true) { found = id; break }
                 if (ok == false) rejected += id else unknown = true
+            }
+            // Tidak ada alamat yang cocok, tapi ada tautan berjudul lagu ini: cari judul itu di YouTube.
+            if (found == null && still >= 2_000L) {
+                val named = page.strings("titles").filter { it !in oldTitles && titleHas(it, track.name) }
+                for (title in named.take(3)) {
+                    oldTitles += title // sekali saja per judul
+                    found = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull()
+                    if (found != null) break
+                }
             }
             // Jawaban sudah selesai (berubah lalu diam 8 detik) tanpa link yang cocok: tidak usah ditunggu lagi.
             if (found == null && !unknown && text != sentText && still >= 8_000L) break

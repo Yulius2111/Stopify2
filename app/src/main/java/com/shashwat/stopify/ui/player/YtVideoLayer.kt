@@ -468,7 +468,7 @@ internal fun YtVideoLayer(
 }
 
 /** Tahan landscape sampai HP benar-benar diputar ke landscape lalu ke tegak, baru ikut sensor lagi. */
-private fun holdLandscape(activity: ComponentActivity) {
+internal fun holdLandscape(activity: ComponentActivity) {
     activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     var wasSideways = false
     object : OrientationEventListener(activity.applicationContext) {
