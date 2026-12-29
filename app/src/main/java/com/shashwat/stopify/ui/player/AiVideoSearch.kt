@@ -42,7 +42,8 @@ private val VIDEO_ID = Regex("""(?:youtube\.com/(?:watch\?(?:[^\s"']*&)?v=|short
 
 // Teks jawaban dulu, baru alamat link di halaman.
 private const val READ_PAGE = """(function(){
-var links=Array.prototype.map.call(document.querySelectorAll('a[href]'),function(a){return a.href});
+var links=Array.prototype.map.call(document.querySelectorAll('a[href]'),function(a){
+try{return decodeURIComponent(a.href)}catch(e){return a.href}});
 var check=location.pathname.indexOf('/sorry')==0||location.hostname.indexOf('consent.')==0||
 /just a moment/i.test(document.title)||!!document.querySelector('#captcha-form,iframe[src*="challenges.cloudflare.com"]');
 return JSON.stringify({check:check,text:(document.body?document.body.innerText:'')+'\n'+links.join('\n')})})()"""
@@ -161,10 +162,33 @@ private suspend fun matches(videoId: String, song: String): Boolean? = withConte
     }
 }
 
+/** Satu WebView AI Mode untuk seterusnya: chatnya tidak ditutup, lagu berikutnya tinggal diteruskan. */
+@SuppressLint("StaticFieldLeak", "SetJavaScriptEnabled")
+private object AiWeb {
+    private var web: WebView? = null
+    var reload = true // muat ulang halaman: pertama kali, atau setelah pencarian gagal
+
+    fun get(context: Context): WebView {
+        web?.let { old ->
+            if (old.context === context) return old
+            (old.parent as? ViewGroup)?.removeView(old)
+            old.destroy()
+        }
+        reload = true
+        return WebView(context).apply {
+            com.shashwat.stopify.data.WifiGate.guard(this)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+        }.also { web = it }
+    }
+}
+
 /**
  * Bertanya ke AI Mode Google di WebView yang tersembunyi di belakang layar aplikasi.
  * [peek] menampilkan WebView aslinya; Back menyembunyikannya lagi, pencarian tetap jalan.
- * [onDone] berisi null kalau 60 detik tidak dapat link yang cocok.
+ * [onDone] berisi null kalau jawabannya selesai tanpa link yang cocok.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -178,18 +202,8 @@ internal fun AiVideoSearch(
     val done by rememberUpdatedState(onDone)
     val showPeek by rememberUpdatedState(onPeek)
     val peeking by rememberUpdatedState(peek)
-    val web = remember(track.id) {
-        WebView(context).apply {
-            com.shashwat.stopify.data.WifiGate.guard(this)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
-        }
-    }
-    val alive = remember(web) { booleanArrayOf(true) }
+    val web = remember(context) { AiWeb.get(context) }
     fun hide() {
-        if (!alive[0]) return
         (web.parent as? ViewGroup)?.removeView(web)
         web.alpha = 0.01f
         // Paling bawah: tertutup tampilan aplikasi, tapi halamannya tetap berjalan.
@@ -198,24 +212,33 @@ internal fun AiVideoSearch(
     }
 
     DisposableEffect(web) {
-        hide()
-        // Halaman AI Mode kosong; pertanyaannya diketik di kotaknya, bukan lewat alamat.
-        web.loadUrl("https://www.google.com/search?udm=50")
-        onDispose {
-            alive[0] = false
-            (web.parent as? ViewGroup)?.removeView(web)
-            web.destroy()
-        }
+        hide() // tetap menempel di belakang setelah pencarian selesai, tidak dimatikan
+        onDispose { }
     }
 
-    LaunchedEffect(web) {
+    LaunchedEffect(web, track.id) {
+        // Halaman AI Mode kosong; pertanyaannya diketik di kotaknya, bukan lewat alamat.
+        if (AiWeb.reload) {
+            web.loadUrl("https://www.google.com/search?udm=50")
+            AiWeb.reload = false
+        }
         val rejected = mutableSetOf<String>()
-        var waited = 0
+        var waited = 0L
+        var last = android.os.SystemClock.elapsedRealtime()
         var checking = false
         var found: String? = null
         var sent = false
-        while (found == null && waited < 60_000) {
-            delay(1500)
+        var sentText = "" // isi halaman tepat setelah pertanyaan terkirim
+        var lastText = ""
+        var still = 0L // sudah berapa lama jawabannya tidak bertambah
+        // Jawaban dibaca terus begitu muncul; angka ini hanya pengaman kalau halamannya macet.
+        while (found == null && waited < if (sent) 30_000L else 20_000L) {
+            delay(1000)
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Waktu tidak dihitung selama halamannya sedang dilihat.
+            val step = now - last
+            if (!peeking && !checking) waited += step
+            last = now
             val page = web.read()
             val check = page?.optBoolean("check") == true
             // Pemeriksaan "bukan robot": tampilkan sekali supaya bisa diklik, tutup sendiri setelah lewat.
@@ -226,20 +249,34 @@ internal fun AiVideoSearch(
             if (!sent) {
                 if (page == null) continue
                 delay(1500) // biarkan halamannya siap dulu
+                // Link dari jawaban sebelumnya di chat yang sama tidak dipakai lagi.
+                VIDEO_ID.findAll(page.optString("text")).forEach { rejected += it.groupValues[1] }
                 // Gagal terkirim: tampilkan, teksnya sudah di kotak tinggal ditekan kirim.
-                if (!ask(context, web, track)) showPeek(true)
+                if (!ask(context, web, track)) {
+                    AiWeb.reload = true
+                    showPeek(true)
+                }
                 sent = true
+                sentText = web.read()?.optString("text").orEmpty()
+                lastText = sentText
+                waited = 0L
+                last = android.os.SystemClock.elapsedRealtime()
                 continue
             }
-            val ids = VIDEO_ID.findAll(page?.optString("text").orEmpty()).map { it.groupValues[1] }.distinct()
+            val text = page?.optString("text").orEmpty()
+            still = if (text == lastText && !peeking) still + step else 0L
+            lastText = text
+            var unknown = false
+            val ids = VIDEO_ID.findAll(text).map { it.groupValues[1] }.distinct()
             for (id in ids.filter { it !in rejected }.take(5).toList()) {
                 val ok = matches(id, track.name)
                 if (ok == true) { found = id; break }
-                if (ok == false) rejected += id
+                if (ok == false) rejected += id else unknown = true
             }
-            // Waktu tidak dihitung selama halamannya sedang dilihat.
-            if (!peeking) waited += 1500
+            // Jawaban sudah selesai (berubah lalu diam 8 detik) tanpa link yang cocok: tidak usah ditunggu lagi.
+            if (found == null && !unknown && text != sentText && still >= 8_000L) break
         }
+        if (found == null) AiWeb.reload = true
         // Hasil ditahan sampai aplikasi ada di depan lagi.
         while ((context as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false) delay(500)
         done(found)
