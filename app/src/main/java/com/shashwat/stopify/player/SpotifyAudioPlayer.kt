@@ -445,6 +445,13 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         LastPlayed.clear(appContext)
     }
 
+    /** Diminta main tapi tidak jalan: masih memuat, atau berhenti karena error. Panggil di main thread. */
+    fun isStalled(): Boolean {
+        val player = exoPlayer ?: return false
+        return player.playWhenReady &&
+            (player.playbackState == Player.STATE_BUFFERING || player.playerError != null)
+    }
+
     fun togglePlayPause() {
         val player = exoPlayer ?: return
         // playWhenReady is the user's intent; isPlaying is false while buffering, which made a tap during

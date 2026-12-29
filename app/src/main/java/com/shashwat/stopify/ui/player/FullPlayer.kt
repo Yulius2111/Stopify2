@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
@@ -147,6 +148,7 @@ fun SimpFullPlayer(
     var videoMode by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
+    var openInSync by remember { mutableStateOf(false) } // dibuka lewat tombol Sync
 
     var colorLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
     var isLyricsLoading by remember(track.id) { mutableStateOf(false) }
@@ -200,12 +202,25 @@ fun SimpFullPlayer(
     }
 
     // Before the orientation branch so the video survives rotation.
-    if (videoMode) YtVideoLayer(track, playbackQueue.firstOrNull(), onNext, onPrevious) { videoMode = false }
+    // Di landscape layar video bergeser masuk dan keluar dari kanan.
+    val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val videoShown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    videoShown.targetState = videoMode
+    var slide by remember { mutableStateOf(false) }
+    androidx.compose.animation.AnimatedVisibility(
+        visibleState = videoShown,
+        modifier = Modifier.zIndex(10f),
+        enter = if (slide) androidx.compose.animation.slideInHorizontally(tween(420)) { it }
+        else androidx.compose.animation.EnterTransition.None,
+        exit = if (slide) androidx.compose.animation.slideOutHorizontally(tween(420)) { it }
+        else androidx.compose.animation.ExitTransition.None
+    ) {
+        YtVideoLayer(track, playbackQueue.firstOrNull(), discText, onNext, onPrevious) { videoMode = false }
+    }
 
     // Landscape gets the record-player layout; portrait keeps the layout below.
-    if (androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-        android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    ) {
+    if (sideways) {
         VinylLandscapePlayer(
             coverUrl = track.coverUrl,
             discText = discText,
@@ -222,6 +237,8 @@ fun SimpFullPlayer(
             onNext = onNext,
             onSeek = onSeekTo,
             onCollapse = onCollapse,
+            // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
+            onVideo = { if (videoShown.isIdle) { slide = true; videoMode = true } },
             modifier = modifier
         )
         return
@@ -438,10 +455,15 @@ fun SimpFullPlayer(
                     )
                 }
                 if (!colorLyrics?.lines.isNullOrEmpty()) {
-                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { showLyrics = true } }
+                    Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { openInSync = false; showLyrics = true } }
                 }
-                Box(Modifier.align(Alignment.CenterEnd)) {
-                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { videoMode = true }, tint = Color.White.copy(alpha = 0.85f))
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                    ImmBare(PlayerIcons.Sync, "Sync lyrics", 28.dp, 44.dp, {
+                        // Belum ada lirik sama sekali: cari dulu.
+                        if (!isLyricsLoading && colorLyrics?.lines.isNullOrEmpty()) showLyricsSearch = true
+                        else { openInSync = true; showLyrics = true }
+                    }, tint = Color.White.copy(alpha = 0.85f))
+                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (videoShown.isIdle) { slide = false; videoMode = true } }, tint = Color.White.copy(alpha = 0.85f))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -569,6 +591,7 @@ fun SimpFullPlayer(
                 currentPositionMs = positionMs + lyricsOffset,
                 onSeekTo = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
                 onClose = { showLyrics = false },
+                startSync = openInSync,
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
                 onStamp = { index ->

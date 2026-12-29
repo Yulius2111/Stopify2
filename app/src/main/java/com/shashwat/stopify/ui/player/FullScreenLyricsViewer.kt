@@ -91,7 +91,8 @@ fun FullScreenLyricsViewer(
     modifier: Modifier = Modifier,
     offsetMs: Long = 0L,
     onOffset: (Long) -> Unit = {},
-    onStamp: (Int) -> Unit = {}
+    onStamp: (Int) -> Unit = {},
+    startSync: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     val themePrimary = scheme.primary
@@ -127,7 +128,7 @@ fun FullScreenLyricsViewer(
     val canSync = lyrics != null && lyrics.lines.isNotEmpty()
     // Menyala sendiri selama masih ada baris yang belum punya waktu.
     var syncMode by remember(track.id, canSync) {
-        mutableStateOf(canSync && lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } })
+        mutableStateOf(canSync && (startSync || lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } }))
     }
 
     LaunchedEffect(activeIndex) {

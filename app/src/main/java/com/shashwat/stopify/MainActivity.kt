@@ -469,7 +469,7 @@ fun SimpMusicApp(
         }
         if (!com.shashwat.stopify.data.WifiGate.allowed) {
             statusLog = "Tidak ada Wi-Fi (mode hanya Wi-Fi aktif)"
-            android.widget.Toast.makeText(appContext, statusLog, android.widget.Toast.LENGTH_SHORT).show()
+            if (appContext.getSystemService(android.os.PowerManager::class.java).isInteractive) android.widget.Toast.makeText(appContext, statusLog, android.widget.Toast.LENGTH_SHORT).show()
             return false
         }
         // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.
@@ -506,7 +506,34 @@ fun SimpMusicApp(
     var playAttempt by remember { mutableIntStateOf(0) }
     var ytOffer by remember { mutableStateOf<SpotifyTrack?>(null) }
 
-    fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true) {
+    // ---- Layar mati: lagu online gagal -> coba sekali lagi -> lompat diam-diam ke lagu offline. ----
+    fun screenOff() = !appContext.getSystemService(android.os.PowerManager::class.java).isInteractive
+
+    fun isOffline(t: SpotifyTrack) = com.shashwat.stopify.data.LocalMusic.isLocal(t.uri) ||
+        com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(t.id) != null ||
+        com.shashwat.stopify.data.YtFiles.uriFor(appContext, t.id) != null
+
+    /** Lagu offline pengganti. Antrean tidak diubah, kecuali lagu yang dipakai keluar seperti biasa. */
+    fun takeOffline(failed: SpotifyTrack): SpotifyTrack? {
+        val queued = playbackQueue.indices.filter { playbackQueue[it].uri != failed.uri && isOffline(playbackQueue[it]) }
+        if (queued.isNotEmpty()) return playbackQueue.removeAt(if (isShuffle) queued.random() else queued.first())
+        // Tidak ada di antrean: ambil acak dari unduhan / file di HP.
+        val saved = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).downloadedTracks.value +
+            com.shashwat.stopify.data.LocalMusic.cached
+        val others = saved.filter { it.uri != failed.uri && isOffline(it) }
+        val recent = previousTracks.takeLast(20).map { it.uri }.toSet()
+        return others.filter { it.uri !in recent }.ifEmpty { others }.randomOrNull()
+    }
+
+    // true selama sebuah lagu masih dicoba dimuat, supaya pengawas layar mati tidak ikut campur.
+    val loading = remember { booleanArrayOf(false) }
+
+    /** CPU ditahan tetap bangun selama memuat; saat layar mati ExoPlayer belum memegang wake lock. */
+    fun awake() = appContext.getSystemService(android.os.PowerManager::class.java)
+        .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "stopify:load")
+        .apply { setReferenceCounted(false); acquire(60_000L) }
+
+    fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true, maxAttempts: Int = 3, resumeAt: Long = 0L) {
         val track = dress(source)
         if (userChosen || player.playbackState.value.currentTrack == null) fillRequest++
         if (userChosen) {
@@ -528,13 +555,20 @@ fun SimpMusicApp(
         }
 
         playJobHolder[0]?.cancel()
+        loading[0] = true
         playJobHolder[0] = coroutineScope.launch {
+            val lock = awake()
             var started = false
             var attempt = 0
-            while (!started && attempt < 3) {
-                if (startStream(track, forceFreshToken = attempt > 0)) {
+            // Layar mati: paling banyak 2 kali (pertama + 1 ulang), tiap kali lebih singkat.
+            while (!started && attempt < (if (screenOff() && !isOffline(track)) minOf(maxAttempts, 2) else maxAttempts)) {
+                val quick = screenOff() && !isOffline(track)
+                val loaded = kotlinx.coroutines.withTimeoutOrNull(if (quick) 12_000L else 120_000L) {
+                    startStream(track, forceFreshToken = attempt > 0 || maxAttempts < 3)
+                } == true
+                if (loaded) {
                     // Watchdog: a track still buffering after 20s, or one that errors, is retried.
-                    val state = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    val state = kotlinx.coroutines.withTimeoutOrNull(if (quick) 10_000L else 20_000L) {
                         player.playbackState.first { it.currentTrack?.id == track.id && (!it.isBuffering || it.error != null) }
                     }
                     if (state != null && state.error == null) started = true
@@ -543,10 +577,22 @@ fun SimpMusicApp(
                 }
                 attempt++
             }
+            // Sengaja tidak di finally: kalau dibatalkan lagu baru, penandanya milik lagu baru itu.
+            loading[0] = false
             if (!started) {
-                player.notifyFailed(track, "Couldn't load this track. Tap play to try again.")
+                if (screenOff() && !isOffline(track)) {
+                    // Tanpa notifikasi: langsung lompat ke offline.
+                    val offline = takeOffline(track)
+                    if (offline != null) playTrackInternal(offline, userChosen = false)
+                    else player.pause()
+                } else {
+                    player.notifyFailed(track, "Couldn't load this track. Tap play to try again.")
+                }
+                if (lock.isHeld) lock.release()
                 return@launch
             }
+            if (resumeAt > 0L) player.seekTo(resumeAt)
+            if (lock.isHeld) lock.release()
 
             if (addToHistory && !com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
                 launch {
@@ -567,6 +613,7 @@ fun SimpMusicApp(
     fun playFromYouTube(track: SpotifyTrack, resumeAt: Long, videoId: String? = null) {
         ytOffer = null
         playJobHolder[0]?.cancel()
+        loading[0] = false
         playJobHolder[0] = coroutineScope.launch {
             player.pause()
             player.notifyLoading(track)
@@ -610,6 +657,7 @@ fun SimpMusicApp(
             .collectLatest { (id, stalled, _) ->
                 if (id == null || !stalled) return@collectLatest
                 delay((prefs?.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 20) ?: 20) * 1000L)
+                if (screenOff()) return@collectLatest // diurus pengawas layar mati
                 val state = player.playbackState.value
                 val track = state.currentTrack ?: return@collectLatest
                 if (track.id != id || com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
@@ -622,6 +670,27 @@ fun SimpMusicApp(
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
                 if (prefs?.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false) == true) ytOffer = track
                 else playFromYouTube(track, resumeAt)
+            }
+    }
+
+    // Layar mati dan lagu online macet / error di tengah jalan atau saat pindah otomatis.
+    LaunchedEffect(Unit) {
+        player.playbackState
+            .map { Triple(it.currentTrack?.id, it.isPlaying, it.error) }
+            .distinctUntilChanged()
+            .collectLatest { (id, isPlaying, error) ->
+                if (id == null || isPlaying) return@collectLatest
+                // Tunggu sebentar; error langsung ditangani supaya CPU tidak keburu tidur.
+                if (error == null) delay(10_000L)
+                val state = player.playbackState.value
+                val track = state.currentTrack ?: return@collectLatest
+                if (track.id != id || loading[0] || !screenOff() || client.connectCluster.value.playingElsewhere ||
+                    isOffline(track) || (error == null && !player.isStalled())
+                ) return@collectLatest
+                playTrackInternal(
+                    track, addToHistory = false, addToPrevious = false, userChosen = false,
+                    maxAttempts = 1, resumeAt = state.currentPositionMs
+                )
             }
     }
 

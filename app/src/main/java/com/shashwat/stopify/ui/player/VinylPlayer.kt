@@ -67,6 +67,7 @@ internal fun VinylLandscapePlayer(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onCollapse: () -> Unit,
+    onVideo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     HideSystemBars()
@@ -164,10 +165,19 @@ internal fun VinylLandscapePlayer(
         VinylLyrics(
             lines, lyricsLoading, positionMs, onSeek, u.value,
             Modifier
-                .offset(x = maxWidth * 0.51f, y = maxHeight * 0.05f)
+                .offset(x = maxWidth * 0.51f, y = maxHeight * 0.14f)
                 .width(maxWidth * 0.45f)
-                .height(maxHeight * 0.73f)
+                .height(maxHeight * 0.64f)
         )
+
+        androidx.compose.material3.IconButton(
+            onVideo,
+            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 24.dp).size(48.dp)
+        ) {
+            androidx.compose.material3.Icon(
+                PlayerIcons.Video, "Video", Modifier.size(32.dp), tint = Color.White.copy(alpha = 0.85f)
+            )
+        }
 
         val button = u * 0.15f
         val row = maxHeight * 0.865f - button / 2

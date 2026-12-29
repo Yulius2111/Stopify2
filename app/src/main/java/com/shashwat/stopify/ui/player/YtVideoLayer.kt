@@ -9,6 +9,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.view.OrientationEventListener
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -59,6 +66,11 @@ function fit(){var f=document.querySelector('iframe'),d=window.devicePixelRatio|
 var s=Math.max(innerWidth/w,innerHeight/h);f.style.width=w+'px';f.style.height=(h+240)+'px';f.style.transform='translate(-50%,-50%) scale('+s+')'}
 onresize=fit;document.body.style.height='100vh'</script></body>"""
 
+// Disuntikkan ke dalam iframe YouTube: kartu / grid rekomendasi tidak pernah digambar.
+private const val NO_SUGGESTIONS = """(function(){var s=document.createElement('style');
+s.textContent='.ytp-ce-element,.ytp-endscreen-content,.html5-endscreen,.ytp-fullscreen-grid,.ytp-videowall-still,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-cards-button,.ytp-cards-teaser,.iv-branding{display:none!important;visibility:hidden!important;pointer-events:none!important}';
+(function add(){var r=document.head||document.documentElement;if(r)r.appendChild(s);else setTimeout(add,30)})()})();"""
+
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)
 
 private class VideoBridge(val web: WebView, val onTick: (Tick) -> Unit, val onError: () -> Unit) {
@@ -73,6 +85,7 @@ private class VideoBridge(val web: WebView, val onTick: (Tick) -> Unit, val onEr
 internal fun YtVideoLayer(
     track: SpotifyTrack,
     nextTrack: SpotifyTrack?,
+    info: DiscText,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onClose: () -> Unit
@@ -106,6 +119,11 @@ internal fun YtVideoLayer(
             settings.mediaPlaybackRequiresUserGesture = false
             setBackgroundColor(android.graphics.Color.BLACK)
         }.also { w ->
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    w, NO_SUGGESTIONS, setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
+                )
+            }
             w.addJavascriptInterface(VideoBridge(w, { tick = it }, { candidate++; handed = false }), "app")
             // Base URL https mencegah YouTube error 153.
             w.loadDataWithBaseURL(ORIGIN, PAGE.replace("\$ORIGIN", ORIGIN), "text/html", "utf-8", null)
@@ -122,6 +140,10 @@ internal fun YtVideoLayer(
     var dimming by remember { mutableStateOf(false) }
     fun applyBrightness(value: Float) {
         activity?.window?.let { it.attributes = it.attributes.apply { screenBrightness = value } }
+    }
+    // Dibuka dari landscape: ditutup pun tetap kembali ke landscape.
+    val fromLandscape = remember {
+        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     }
     fun js(code: String) = web.evaluateJavascript("if(ready){$code}", null)
 
@@ -182,6 +204,7 @@ internal fun YtVideoLayer(
         }
         val oldBrightness = window?.attributes?.screenBrightness ?: -1f
         // Langsung layar penuh horizontal.
+        landscapeHold?.disable()
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
@@ -189,8 +212,12 @@ internal fun YtVideoLayer(
             if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
                 it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
             }
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            bars?.show(WindowInsetsCompat.Type.systemBars())
+            if (fromLandscape && activity != null) {
+                holdLandscape(activity) // bar sistem tetap tersembunyi untuk pemutar landscape
+            } else {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                bars?.show(WindowInsetsCompat.Type.systemBars())
+            }
             web.destroy()
             player.setVolume(1f)
         }
@@ -389,10 +416,49 @@ internal fun YtVideoLayer(
         AnimatedVisibility(showControls || searching, Modifier.align(Alignment.TopEnd).padding(20.dp), fadeIn(), fadeOut()) {
             FindMoreButton(searching, { searching = true })
         }
+        // Judul, artis, dan status; muncul bersama tombol saat layar diketuk.
+        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopStart), fadeIn(), fadeOut()) {
+            Column(Modifier.fillMaxWidth(0.65f).padding(horizontal = 48.dp, vertical = 24.dp)) {
+                Text(
+                    info.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        info.artist, Modifier.weight(1f, fill = false), color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (info.offline) " • offline" else " • online",
+                        color = if (info.offline) Color.White.copy(alpha = 0.6f) else Color(0xFF2ECC71),
+                        fontSize = 15.sp, maxLines = 1
+                    )
+                }
+            }
+        }
         notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(32.dp), color = Color.White) }
         clips?.let { found -> ClipGrid(found, videoId, ::choose) }
     }
 }
+
+/** Tahan landscape sampai HP benar-benar diputar ke landscape lalu ke tegak, baru ikut sensor lagi. */
+private fun holdLandscape(activity: ComponentActivity) {
+    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    var wasSideways = false
+    object : OrientationEventListener(activity.applicationContext) {
+        override fun onOrientationChanged(degrees: Int) {
+            if (degrees == ORIENTATION_UNKNOWN) return
+            if (degrees in 60..120 || degrees in 240..300) wasSideways = true
+            else if (wasSideways && (degrees <= 25 || degrees >= 335)) {
+                disable()
+                // Video dibuka lagi: orientasinya diurus oleh layar video.
+                if (!activity.isDestroyed) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }.also { landscapeHold?.disable(); landscapeHold = it }.enable()
+}
+
+private var landscapeHold: OrientationEventListener? = null
 
 @Composable
 private fun Control(icon: ImageVector, description: String, onClick: () -> Unit) {
