@@ -37,8 +37,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -48,6 +50,7 @@ import com.shashwat.stopify.data.SpotifyLyricLine
 private val Vinyl = Color(0xFF454067)
 private val Rim = Color(0xFF69668A)
 private val Idle = Color.White.copy(alpha = 0.18f)
+private val SyncOnColor = Color(0xFF3DDC84)
 
 /** Landscape player: a spinning record on the left, lyrics and transport on the right. */
 @Composable
@@ -57,6 +60,9 @@ internal fun VinylLandscapePlayer(
     look: PlayerLook,
     lines: List<SpotifyLyricLine>,
     lyricsLoading: Boolean,
+    synced: Boolean,
+    canSync: Boolean,
+    trackId: String,
     positionMs: Long,
     isPlaying: Boolean,
     animate: Boolean,
@@ -68,10 +74,18 @@ internal fun VinylLandscapePlayer(
     onSeek: (Long) -> Unit,
     onCollapse: () -> Unit,
     onVideo: () -> Unit,
-    onSync: () -> Unit,
+    onStamp: (Int) -> Unit,
+    onFindLyrics: () -> Unit,
+    offsetMs: Long,
+    onOffset: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     HideSystemBars()
+
+    // Mode sync langsung di layar ini; mati lagi saat ganti lagu.
+    var syncMode by remember(trackId) { mutableStateOf(false) }
+    val syncOn = syncMode && canSync
+    androidx.activity.compose.BackHandler(enabled = syncOn) { syncMode = false }
 
     val next by rememberUpdatedState(onNext)
     val previous by rememberUpdatedState(onPrevious)
@@ -164,19 +178,38 @@ internal fun VinylLandscapePlayer(
         )
 
         VinylLyrics(
-            lines, lyricsLoading, positionMs, onSeek, u.value,
+            lines, lyricsLoading, synced, syncOn, positionMs, onSeek, onStamp, u.value,
             Modifier
                 .offset(x = maxWidth * 0.51f, y = maxHeight * 0.14f)
                 .width(maxWidth * 0.45f)
                 .height(maxHeight * 0.64f)
         )
 
+        // Baris atas: "− 0 +" untuk lirik yang sudah synced, petunjuk saat mode sync menyala.
+        Row(
+            Modifier
+                .offset(x = maxWidth * 0.51f, y = 18.dp)
+                .width((maxWidth * 0.49f - 136.dp).coerceAtLeast(0.dp))
+                .height(36.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (synced && canSync) LyricsTimingRow(offsetMs, onOffset, Color.White, Modifier.padding(end = 10.dp))
+            if (syncOn) {
+                Text(
+                    "Ketuk baris saat mulai dinyanyikan",
+                    color = SyncOnColor, fontSize = 12.sp, maxLines = 2, lineHeight = 15.sp,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         androidx.compose.material3.IconButton(
-            onSync,
+            { if (canSync) syncMode = !syncMode else onFindLyrics() },
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 80.dp).size(48.dp)
         ) {
             androidx.compose.material3.Icon(
-                PlayerIcons.Sync, "Sync lyrics", Modifier.size(28.dp), tint = Color.White.copy(alpha = 0.85f)
+                PlayerIcons.Sync, if (syncOn) "Matikan sync lirik" else "Sync lirik", Modifier.size(28.dp),
+                tint = if (syncOn) SyncOnColor else Color.White.copy(alpha = 0.85f)
             )
         }
         androidx.compose.material3.IconButton(
@@ -207,8 +240,11 @@ internal fun VinylLandscapePlayer(
 private fun VinylLyrics(
     lines: List<SpotifyLyricLine>,
     loading: Boolean,
+    synced: Boolean,
+    syncMode: Boolean,
     positionMs: Long,
     onSeek: (Long) -> Unit,
+    onStamp: (Int) -> Unit,
     unit: Float,
     modifier: Modifier
 ) {
@@ -222,7 +258,7 @@ private fun VinylLyrics(
         }
         return
     }
-    val active = lines.indexOfLast { it.startTimeMs <= positionMs }
+    val active = if (synced) lines.indexOfLast { it.startTimeMs <= positionMs } else -1
     val state = rememberLazyListState()
     LaunchedEffect(lines, active) {
         if (active >= 0) {
@@ -255,7 +291,9 @@ private fun VinylLyrics(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSeek(line.startTimeMs) }
+                    .clickable(enabled = syncMode || (synced && line.startTimeMs != Long.MAX_VALUE)) {
+                        if (syncMode) onStamp(i) else onSeek(line.startTimeMs)
+                    }
                     .padding(vertical = (unit * 0.031f).dp)
             )
         }

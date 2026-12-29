@@ -219,6 +219,40 @@ fun SimpFullPlayer(
         YtVideoLayer(track, playbackQueue.firstOrNull(), discText, onNext, onPrevious) { videoMode = false }
     }
 
+    // Mencatat waktu baris yang diketuk; dipakai layar lirik penuh dan layar piringan.
+    fun stampLine(index: Int) {
+        colorLyrics?.let { old ->
+            val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
+            player.updateProgress()
+            // 200 ms: kira-kira jeda reaksi jari.
+            // Geseran ±0,1 dilebur ke waktu tiap baris, lalu kembali ke nol.
+            val at = (player.playbackState.value.currentPositionMs - 200).coerceAtLeast(0L)
+            // Lirik yang sudah lengkap waktunya: baris yang diketuk dan sesudahnya ikut bergeser,
+            // jadi jarak antarbaris tetap. Yang belum: hanya baris itu yang dicatat.
+            val complete = old.syncType == "LINE_SYNCED" &&
+                old.lines.none { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }
+            val tapped = old.lines[index].startTimeMs
+            val shift = if (complete && tapped != Long.MAX_VALUE) at - (tapped - lyricsOffset) else null
+            val lines = old.lines.mapIndexed { i, line ->
+                val time = when {
+                    shift != null && line.startTimeMs != Long.MAX_VALUE -> {
+                        val plain = (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
+                        if (i >= index) (plain + shift).coerceAtLeast(0L) else minOf(plain, at)
+                    }
+                    i == index -> at
+                    old.syncType == "UNSYNCED" || line.startTimeMs == Long.MAX_VALUE -> Long.MAX_VALUE
+                    else -> (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
+                }
+                line.copy(startTimeMs = time)
+            }
+            val made = old.copy(syncType = "LINE_SYNCED", lines = lines, providerDisplayName = "Buatan sendiri")
+            colorLyrics = made
+            setOffset(0L)
+            com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
+            com.shashwat.stopify.data.LyricsFinder.saveHomemade(lyricsContext, track, made)
+        }
+    }
+
     // Dipakai di tampilan tegak maupun landscape.
     @Composable
     fun LyricsSheets() {
@@ -250,38 +284,7 @@ fun SimpFullPlayer(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                onStamp = { index ->
-                    colorLyrics?.let { old ->
-                        val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
-                        player.updateProgress()
-                        // 200 ms: kira-kira jeda reaksi jari.
-                        // Geseran ±0,1 dilebur ke waktu tiap baris, lalu kembali ke nol.
-                        val at = (player.playbackState.value.currentPositionMs - 200).coerceAtLeast(0L)
-                        // Lirik yang sudah lengkap waktunya: baris yang diketuk dan sesudahnya ikut bergeser,
-                        // jadi jarak antarbaris tetap. Yang belum: hanya baris itu yang dicatat.
-                        val complete = old.syncType == "LINE_SYNCED" &&
-                            old.lines.none { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }
-                        val tapped = old.lines[index].startTimeMs
-                        val shift = if (complete && tapped != Long.MAX_VALUE) at - (tapped - lyricsOffset) else null
-                        val lines = old.lines.mapIndexed { i, line ->
-                            val time = when {
-                                shift != null && line.startTimeMs != Long.MAX_VALUE -> {
-                                    val plain = (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
-                                    if (i >= index) (plain + shift).coerceAtLeast(0L) else minOf(plain, at)
-                                }
-                                i == index -> at
-                                old.syncType == "UNSYNCED" || line.startTimeMs == Long.MAX_VALUE -> Long.MAX_VALUE
-                                else -> (line.startTimeMs - lyricsOffset).coerceAtLeast(0L)
-                            }
-                            line.copy(startTimeMs = time)
-                        }
-                        val made = old.copy(syncType = "LINE_SYNCED", lines = lines, providerDisplayName = "Buatan sendiri")
-                        colorLyrics = made
-                        setOffset(0L)
-                        com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
-                        com.shashwat.stopify.data.LyricsFinder.saveHomemade(lyricsContext, track, made)
-                    }
-                }
+                onStamp = { stampLine(it) }
             )
         }
     }
@@ -295,7 +298,10 @@ fun SimpFullPlayer(
                 look = look,
                 lines = colorLyrics?.lines.orEmpty(),
                 lyricsLoading = isLyricsLoading,
-                positionMs = positionMs,
+                synced = colorLyrics?.syncType == "LINE_SYNCED",
+                canSync = !isLyricsLoading && !colorLyrics?.lines.isNullOrEmpty(),
+                trackId = track.id,
+                positionMs = positionMs + lyricsOffset,
                 isPlaying = playbackState.isPlaying,
                 animate = !videoMode,
                 isFavorite = isFav,
@@ -303,14 +309,14 @@ fun SimpFullPlayer(
                 onTogglePlayPause = onTogglePlayPause,
                 onPrevious = onPrevious,
                 onNext = onNext,
-                onSeek = onSeekTo,
+                onSeek = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
+                onStamp = { stampLine(it) },
+                offsetMs = lyricsOffset,
+                onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
                 onVideo = { if (videoShown.isIdle) { slide = true; videoMode = true } },
-                onSync = {
-                    if (!isLyricsLoading && colorLyrics?.lines.isNullOrEmpty()) showLyricsSearch = true
-                    else { openInSync = true; showLyrics = true }
-                },
+                onFindLyrics = { if (!isLyricsLoading) showLyricsSearch = true },
                 modifier = Modifier
             )
             LyricsSheets()
