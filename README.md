@@ -10,6 +10,11 @@
 
 ## Catatan update (kumulatif)
 
+### 119
+- Link di jawaban AI dipercaya walau nama artisnya beda; yang judulnya cocok tetap didahulukan.
+- Jawaban AI ditunggu paling lama 15 detik.
+- Video tidak ketemu: tetap di layar video, audio diputar, tidak di-skip, muncul toast.
+
 ### 117
 - Mode video: lagu yang tidak dapat video dikeluarkan dari antrean (menggantikan pencarian cadangan di 116).
 - Jawaban AI ditunggu diam 5 detik (paling lama 15 detik) supaya link yang belakangan tidak terlewat.

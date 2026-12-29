@@ -250,7 +250,7 @@ private suspend fun askOne(context: Context, web: WebView, song: SpotifyTrack): 
 
 /**
  * Mencari link video SATU lagu lewat AI Mode. [onDone] dipanggil sekali: id videonya,
- * atau null kalau tidak ketemu (pemanggil memakai pencarian YouTube biasa).
+ * atau null kalau jawabannya tanpa link (pemanggil memakai pencarian YouTube biasa).
  */
 @Composable
 internal fun AiVideoSeek(
@@ -289,7 +289,9 @@ internal fun AiVideoSeek(
             var sentText = ""
             var lastText = ""
             var still = 0L
-            while (result == null && waited < if (sent) 25_000L else 20_000L) {
+            // Link di jawaban yang judulnya tidak cocok: tetap dipakai kalau tidak ada yang lebih pas.
+            var spare: String? = null
+            while (result == null && waited < if (sent) 15_000L else 20_000L) {
                 delay(1000)
                 val now = android.os.SystemClock.elapsedRealtime()
                 val step = now - last
@@ -324,19 +326,23 @@ internal fun AiVideoSeek(
                     if (info == null) { unknown = true; continue }
                     checked += id
                     if (ownerOf(info.first, info.second, listOf(song)) != null) { result = id; break }
+                    if (spare == null && info.first.isNotBlank()) spare = id
                 }
-                val answered = text != sentText && still >= 6_000L
+                // Jawaban sudah diam, atau waktunya hampir habis: kartu link tetap sempat dibaca.
+                val answered = text != sentText && (still >= 6_000L || sent && waited >= 14_000L)
                 if (result == null && answered) {
                     // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
                     for (title in page.strings("titles").filter { it !in triedTitles }) {
                         triedTitles += title
-                        if (ownerOf(title, "", listOf(song)) == null) continue
+                        if (!titleHas(title, song.name)) continue
                         result = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull()
                         if (result != null) break
                     }
-                    if (result == null && !unknown && page.strings("ids").all { it in checked }) break
+                    // Jawaban AI dipercaya, walau nama artisnya beda dari data lagu.
+                    if (result == null) result = spare
                 }
             }
+            if (result == null) result = spare // waktu habis
             finished = true
         } finally {
             // Dibatalkan atau tidak ada hasil: berikutnya mulai chat baru.

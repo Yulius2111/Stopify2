@@ -257,16 +257,13 @@ internal fun YtVideoLayer(
     }
     LaunchedEffect(ids, videoId) {
         if (ids != null && videoId == null) {
-            android.widget.Toast.makeText(context, "Video tidak tersedia", android.widget.Toast.LENGTH_SHORT).show()
-            // Sudah di layar video: tetap di sini, lagunya berbunyi dari audio. Tidak balik ke pemutar.
-            if (!revealed) onClose()
-            else {
-                js("p.stopVideo()")
-                handed = false
-                fresh = false
-                player.fadeIn()
-                player.play()
-            }
+            android.widget.Toast.makeText(context, "Video tidak ketemu, lagunya diputar dari audio", android.widget.Toast.LENGTH_SHORT).show()
+            // Tetap di layar video, lagunya berbunyi dari audio. Tidak di-skip, tidak balik ke pemutar.
+            js("p.stopVideo()")
+            handed = false
+            fresh = false
+            player.fadeIn()
+            player.play()
         }
     }
 
@@ -425,8 +422,8 @@ internal fun YtVideoLayer(
         LaunchedEffect(tick, videoId) { if (videoId != null && tick.id == videoId && tick.state == 1) started = true }
         // Cover berputar selama video lagu ini belum benar-benar jalan (saat dibuka maupun Next).
         val unavailable = videoId == null && ids != null
-        if ((!revealed || !started) && !unavailable) SpinningCover(track.coverUrl)
-        if (revealed && videoId == null && ids != null) Text("Video tidak tersedia", Modifier.align(Alignment.Center), color = Color.White)
+        if (!revealed || !started || unavailable) SpinningCover(track.coverUrl)
+        if (unavailable) Text("Video tidak tersedia", Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = Color.White)
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.
