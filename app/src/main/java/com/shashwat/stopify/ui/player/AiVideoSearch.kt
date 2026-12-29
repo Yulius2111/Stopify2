@@ -131,7 +131,7 @@ private suspend fun ask(context: Context, web: WebView, track: SpotifyTrack): Bo
     }
     val prompt = "Cari video klip resmi di YouTube untuk lagu \"${track.name}\" dari ${track.artist}. " +
         (if (attached) "Gambar terlampir adalah cover lagunya, cocokkan dengan itu. " else "") +
-        "Balas hanya dengan 1 link video, format youtube.com/watch?v=ID, tanpa penjelasan."
+        "Balas hanya dengan 1 link video"
     web.js(typeScript(prompt))
     repeat(4) {
         delay(1200)
