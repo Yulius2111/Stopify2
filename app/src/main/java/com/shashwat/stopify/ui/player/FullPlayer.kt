@@ -202,11 +202,10 @@ fun SimpFullPlayer(
         )
     }
 
-    // Tombol video: tetap di pemutar selagi link dicari, lalu langsung tampil saat video sudah jalan.
-    // Lagu berikutnya dicari selagi video lagu ini diputar.
+    // Tombol video: langsung ke layar video landscape (cover berputar) selagi link dicari.
+    // Link dicari satu lagu saja; lagu berikutnya baru dicari setelah video ditonton 70%.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    var videoShowing by remember { mutableStateOf(false) }
     var aiPeek by remember { mutableStateOf(false) }
     val links = remember { mutableStateMapOf<String, String>() } // id lagu ke id video; "" = tidak ketemu
     val videoScope = rememberCoroutineScope()
@@ -215,9 +214,6 @@ fun SimpFullPlayer(
     val upNext = playbackQueue.firstOrNull()
     val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
     val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }
-    // Daftar 7 lagu (beserta cover) yang sedang ditanyakan, dan yang sudah pernah ikut ditanyakan.
-    var batch by remember { mutableStateOf<List<SpotifyTrack>?>(null) }
-    val asked = remember { mutableStateMapOf<String, Boolean>() }
     fun named(t: SpotifyTrack): SpotifyTrack {
         val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, t)
         return t.copy(
@@ -225,79 +221,54 @@ fun SimpFullPlayer(
             artist = saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: t.artist
         )
     }
-    fun covered(t: SpotifyTrack) = t.id in asked || !linkOf(t).isNullOrEmpty()
-    // Langsung tanya saat video diketuk; isi lagi kalau persediaan di depan tinggal 1.
-    val queueKey = if (videoMode) track.id + playbackQueue.take(8).joinToString { it.id } else ""
-    LaunchedEffect(videoMode, batch == null, queueKey) {
-        if (!videoMode || batch != null) return@LaunchedEffect
-        if (covered(track) && playbackQueue.takeWhile { covered(it) }.size > 1) return@LaunchedEffect
-        val need = (listOf(track) + playbackQueue).distinctBy { it.id }.filter { !covered(it) }.take(7)
-        if (need.isNotEmpty()) batch = need.map { named(it) }
+    var nearEndOf by remember { mutableStateOf<String?>(null) } // lagu yang videonya sudah lewat 70%
+    // Lagu yang sekarang perlu dicari linknya: lagu ini dulu, lalu lagu berikutnya.
+    val seeking = when {
+        !videoMode -> null
+        linkOf(track) == null -> track
+        nearEndOf == track.id -> upNext?.takeIf { linkOf(it) == null }
+        else -> null
     }
-    // Link belum ada padahal tidak bisa ditunggu (Next ditekan, atau AI tidak menemukan):
-    // pakai pencarian YouTube biasa.
-    LaunchedEffect(track.id, batch) {
-        if (!videoMode || linkOf(track) != null) return@LaunchedEffect
-        val missed = batch == null && track.id in asked
-        if (missed || (videoShowing && batch != null)) {
-            val id = autoIds(named(track)).firstOrNull().orEmpty()
-            if (linkOf(track) == null) links[track.id] = id
-        }
-    }
-    val aiSearching = videoMode && !videoShowing
+    val aiSearching = seeking != null
     fun closeVideo() {
         videoMode = false
-        videoShowing = false
         aiPeek = false
-        // Kembali ke pemutar: daftarnya dihapus, ketuk video lagi mulai dari awal.
-        batch = null
-        asked.clear()
+        nearEndOf = null
         links.clear()
     }
     if (videoMode) {
-        // Selama belum siap, layer video ada di belakang pemutar.
-        Box(Modifier.zIndex(if (videoShowing) 10f else -1f)) {
+        Box(Modifier.zIndex(10f)) {
             YtVideoLayer(
                 track, upNext, discText, onNext, onPrevious,
                 preferred = link,
                 nextReady = !nextLink.isNullOrEmpty(),
-                onReveal = { videoShowing = true }
+                onNearEnd = { nearEndOf = track.id }
             ) { closeVideo() }
         }
     }
     fun openVideo() {
-        // Diketuk lagi selagi mencari: batal.
-        if (videoMode) {
-            if (!videoShowing) closeVideo()
-            return
-        }
+        if (videoMode) return
         newAiChat()
         videoMode = true
     }
-    batch?.let { songs ->
-        AiVideoBatch(
-            songs, peek = aiPeek, onPeek = { aiPeek = it },
-            onFound = { song, id ->
-                AiVideoMemory.put(lyricsContext, song.id, id)
-                links[song.id] = id
-            },
-            onDone = {
-                aiPeek = false
-                songs.forEach { asked[it.id] = true }
-                batch = null
-                // Yang tidak dapat video dikeluarkan dari antrean. Kalau tidak ada satu pun yang dapat
-                // (internet / AI bermasalah), antrean dibiarkan supaya tidak terkuras.
-                val missed = songs.filter { linkOf(it).isNullOrEmpty() }.map { it.id }.toSet()
-                if (videoMode && missed.size < songs.size && missed.isNotEmpty()) {
-                    val skipNow = track.id in missed && playbackQueue.any { it.id !in missed }
-                    playbackQueue.indices.reversed().filter { playbackQueue[it].id in missed }.forEach(onRemoveFromQueue)
-                    android.widget.Toast.makeText(
-                        lyricsContext, "${missed.size} lagu tanpa video dilewati", android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                    if (skipNow) onNext()
+    seeking?.let { wanted ->
+        key(wanted.id) {
+            AiVideoSeek(
+                named(wanted), peek = aiPeek, onPeek = { aiPeek = it },
+                onDone = { id ->
+                    if (id != null) {
+                        AiVideoMemory.put(lyricsContext, wanted.id, id)
+                        links[wanted.id] = id
+                    } else {
+                        // AI tidak menemukan: pakai pencarian YouTube biasa.
+                        videoScope.launch {
+                            val found = autoIds(named(wanted)).firstOrNull().orEmpty()
+                            if (videoMode) links[wanted.id] = found
+                        }
+                    }
                 }
-            }
-        )
+            )
+        }
     }
     // Mencatat waktu baris yang diketuk; dipakai layar lirik penuh dan layar piringan.
     fun stampLine(index: Int) {
@@ -422,7 +393,7 @@ fun SimpFullPlayer(
                 trackId = track.id,
                 positionMs = positionMs + lyricsOffset,
                 isPlaying = playbackState.isPlaying,
-                animate = !videoShowing,
+                animate = !videoMode,
                 isFavorite = isFav,
                 onToggleFavorite = { onToggleFavorite(track) },
                 onTogglePlayPause = onTogglePlayPause,
@@ -461,7 +432,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoShowing, look, fraction, discText) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }

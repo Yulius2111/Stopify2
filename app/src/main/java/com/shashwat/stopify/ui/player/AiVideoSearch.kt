@@ -16,8 +16,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
 import com.shashwat.stopify.data.SpotifyTrack
 import com.shashwat.stopify.data.SpotifyWebClient
 import com.shashwat.stopify.data.YtMatcher
@@ -228,65 +226,40 @@ private fun ownerOf(title: String, channel: String, songs: List<SpotifyTrack>): 
         ?: same.singleOrNull()?.takeIf { YtMatcher.normalize(it.name).contains(' ') }
 }
 
-/** Melampirkan beberapa cover sekaligus, urut sesuai daftar. */
-private fun attachManyScript(covers: List<String>) = """(function(){$BOX if(!box)return 'wait';
-var files=new DataTransfer();${JSONArray(covers)}.forEach(function(b,n){
-var raw=atob(b),data=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
-files.items.add(new File([data],'cover'+(n+1)+'.jpg',{type:'image/jpeg'}))});
-var input=Array.prototype.filter.call(document.querySelectorAll('input[type=file]'),
-function(f){return !f.accept||f.accept.indexOf('image')>=0})[0];
-if(input){input.multiple=true;input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))}
-else{box.focus();box.dispatchEvent(new ClipboardEvent('paste',{clipboardData:files,bubbles:true,cancelable:true}))}
-return 'ok'})()"""
-
-/** Satu unggahan: lampirkan cover (paling banyak [PER_UPLOAD]), tulis daftarnya, kirim. */
-private suspend fun askMany(context: Context, web: WebView, songs: List<SpotifyTrack>): Boolean {
+/** Lampirkan cover lagunya, tulis pertanyaannya, kirim. */
+private suspend fun askOne(context: Context, web: WebView, song: SpotifyTrack): Boolean {
     var tries = 0
     while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok") {
         if (++tries > 10) return false
         delay(1000)
     }
-    val covers = songs.map { coverBase64(context, it.coverUrl) }
-    val files = covers.filterNotNull()
+    val cover = coverBase64(context, song.coverUrl)
     var attached = false
-    if (files.isNotEmpty()) {
+    if (cover != null) {
         val before = web.js(COUNT_IMAGES).toIntOrNull() ?: 0
-        web.js(attachManyScript(files))
-        var shown = 0
-        for (i in 1..15) {
+        web.js(attachScript(cover))
+        for (i in 1..8) {
             delay(1000)
-            shown = (web.js(COUNT_IMAGES).toIntOrNull() ?: 0) - before
-            if (shown >= files.size) break
+            if ((web.js(COUNT_IMAGES).toIntOrNull() ?: 0) > before) { attached = true; break }
         }
-        attached = shown > 0
-        if (attached) delay(4000) // tunggu semua unggahannya selesai
-        else android.widget.Toast.makeText(context, "Cover tidak terlampir, lanjut tanpa cover", android.widget.Toast.LENGTH_SHORT).show()
+        if (attached) delay(2000) // tunggu unggahannya selesai
     }
-    var picture = 0
-    val list = songs.mapIndexed { i, song ->
-        val mark = if (attached && covers[i] != null) " (cover: gambar ${++picture})" else ""
-        "${i + 1}. ${song.name} - ${song.artist}$mark"
-    }.joinToString("\n")
     val note = if (attached) "Gambar terlampir adalah cover lagunya, cocokkan dengan itu. " else ""
-    return typeAndSend(web, "Cari video klip resmi di YouTube untuk lagu-lagu ini. ${note}Balas link saja:\n$list")
+    return typeAndSend(web, "Cari video klip resmi di YouTube untuk lagu ini. ${note}Balas link saja:\n${song.name} - ${song.artist}")
 }
 
-private const val PER_UPLOAD = 10
-
 /**
- * Daftar lagu dibagi per unggahan (paling banyak 10 cover), tiap bagian ditanyakan bergantian.
- * Tiap link yang cocok langsung dilaporkan lewat [onFound]; [onDone] dipanggil sekali di akhir.
+ * Mencari link video SATU lagu lewat AI Mode. [onDone] dipanggil sekali: id videonya,
+ * atau null kalau tidak ketemu (pemanggil memakai pencarian YouTube biasa).
  */
 @Composable
-internal fun AiVideoBatch(
-    songs: List<SpotifyTrack>,
+internal fun AiVideoSeek(
+    song: SpotifyTrack,
     peek: Boolean,
     onPeek: (Boolean) -> Unit,
-    onFound: (SpotifyTrack, String) -> Unit,
-    onDone: () -> Unit
+    onDone: (String?) -> Unit
 ) {
     val context = LocalContext.current
-    val found by rememberUpdatedState(onFound)
     val done by rememberUpdatedState(onDone)
     val showPeek by rememberUpdatedState(onPeek)
     val peeking by rememberUpdatedState(peek)
@@ -297,94 +270,80 @@ internal fun AiVideoBatch(
         onDispose { }
     }
 
-    LaunchedEffect(web, songs) {
-        var total = 0
+    LaunchedEffect(web, song.id) {
+        var result: String? = null
+        var finished = false
         try {
-            for (part in songs.chunked(PER_UPLOAD)) {
-                val left = part.toMutableList()
-                // Chat yang sama diteruskan; link jawaban lama dilewati lewat "checked".
-                if (AiWeb.reload) {
-                    web.loadUrl("https://www.google.com/search?udm=50")
-                    AiWeb.reload = false
-                    delay(2500)
-                }
-                val checked = mutableSetOf<String>()
-                val triedTitles = mutableSetOf<String>()
-                var waited = 0L
-                var last = android.os.SystemClock.elapsedRealtime()
-                var checking = false
-                var sent = false
-                var sentText = ""
-                var lastText = ""
-                var still = 0L
-                var firstHit = 0L // saat link / judul pertama yang cocok muncul
-                while (left.isNotEmpty() && waited < if (sent) 45_000L else 30_000L) {
-                    delay(1000)
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    val step = now - last
-                    if (!peeking && !checking) waited += step
-                    last = now
-                    val page = web.read()
-                    val check = page?.optBoolean("check") == true
-                    if (check && !checking) showPeek(true)
-                    if (!check && checking) showPeek(false)
-                    checking = check
-                    if (check) continue
-                    if (!sent) {
-                        if (page == null) continue
-                        delay(1500)
-                        checked += page.strings("ids")
-                        triedTitles += page.strings("titles")
-                        if (!askMany(context, web, part)) showPeek(true)
-                        sent = true
-                        sentText = web.read()?.optString("text").orEmpty()
-                        lastText = sentText
-                        waited = 0L
-                        last = android.os.SystemClock.elapsedRealtime()
-                        continue
-                    }
-                    val text = page?.optString("text").orEmpty()
-                    still = if (text == lastText) still + step else 0L
-                    lastText = text
-                    var unknown = false
-                    for (id in page.strings("ids").filter { it !in checked }.take(8)) {
-                        val info = videoInfo(id)
-                        if (info == null) { unknown = true; continue }
-                        checked += id
-                        val song = ownerOf(info.first, info.second, left) ?: continue
-                        left -= song
-                        found(song, id)
-                    }
-                    val cards = page?.strings("titles").orEmpty().filter { it !in triedTitles }
-                    if (firstHit == 0L && (left.size < part.size || cards.any { ownerOf(it, "", left) != null })) firstHit = now
-                    // Sudah ada yang cocok: cukup tunggu teks diam sebentar, paling lama 15 detik.
-                    val answered = text != sentText &&
-                        if (firstHit > 0L) still >= 5_000L || now - firstHit >= 15_000L else still >= 12_000L
-                    // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
-                    if (answered) {
-                        for (title in page.strings("titles").filter { it !in triedTitles }) {
-                            triedTitles += title
-                            val song = ownerOf(title, "", left) ?: continue
-                            val id = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull() ?: continue
-                            left -= song
-                            found(song, id)
-                        }
-                        if (!unknown && page.strings("ids").all { it in checked }) break
-                    }
-                }
-                total += part.size - left.size
-                // Tidak ada hasil sama sekali: halamannya dianggap macet, berikutnya chat baru.
-                if (left.size == part.size) AiWeb.reload = true
+            // Chat yang sama diteruskan; link jawaban lama dilewati lewat "checked".
+            if (AiWeb.reload) {
+                web.loadUrl("https://www.google.com/search?udm=50")
+                AiWeb.reload = false
+                delay(2500)
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            AiWeb.reload = true
-            throw e
+            val checked = mutableSetOf<String>()
+            val triedTitles = mutableSetOf<String>()
+            var waited = 0L
+            var last = android.os.SystemClock.elapsedRealtime()
+            var checking = false
+            var sent = false
+            var sentText = ""
+            var lastText = ""
+            var still = 0L
+            while (result == null && waited < if (sent) 25_000L else 20_000L) {
+                delay(1000)
+                val now = android.os.SystemClock.elapsedRealtime()
+                val step = now - last
+                if (!peeking && !checking) waited += step
+                last = now
+                val page = web.read()
+                val check = page?.optBoolean("check") == true
+                if (check && !checking) showPeek(true)
+                if (!check && checking) showPeek(false)
+                checking = check
+                if (check) continue
+                if (!sent) {
+                    if (page == null) continue
+                    delay(1500)
+                    checked += page.strings("ids")
+                    triedTitles += page.strings("titles")
+                    // Gagal mengetik / mengirim: langsung ke pencarian biasa.
+                    if (!askOne(context, web, song)) break
+                    sent = true
+                    sentText = web.read()?.optString("text").orEmpty()
+                    lastText = sentText
+                    waited = 0L
+                    last = android.os.SystemClock.elapsedRealtime()
+                    continue
+                }
+                val text = page?.optString("text").orEmpty()
+                still = if (text == lastText) still + step else 0L
+                lastText = text
+                var unknown = false
+                for (id in page.strings("ids").filter { it !in checked }.take(8)) {
+                    val info = videoInfo(id)
+                    if (info == null) { unknown = true; continue }
+                    checked += id
+                    if (ownerOf(info.first, info.second, listOf(song)) != null) { result = id; break }
+                }
+                val answered = text != sentText && still >= 6_000L
+                if (result == null && answered) {
+                    // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
+                    for (title in page.strings("titles").filter { it !in triedTitles }) {
+                        triedTitles += title
+                        if (ownerOf(title, "", listOf(song)) == null) continue
+                        result = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull()
+                        if (result != null) break
+                    }
+                    if (result == null && !unknown && page.strings("ids").all { it in checked }) break
+                }
+            }
+            finished = true
+        } finally {
+            // Dibatalkan atau tidak ada hasil: berikutnya mulai chat baru.
+            if (!finished || result == null) AiWeb.reload = true
         }
-        while ((context as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false) delay(500)
-        android.widget.Toast.makeText(
-            context, "$total dari ${songs.size} link video siap", android.widget.Toast.LENGTH_SHORT
-        ).show()
-        done()
+        showPeek(false)
+        done(result)
     }
 
     if (peek) AiPeek(context, web) { onPeek(false) }

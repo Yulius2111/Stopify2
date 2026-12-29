@@ -91,7 +91,7 @@ internal fun YtVideoLayer(
     onPrevious: () -> Unit,
     preferred: String?, // link lagu ini; null = masih dicari, "" = pakai pencarian otomatis
     nextReady: Boolean, // link lagu berikutnya sudah siap
-    onReveal: () -> Unit, // video sudah jalan, boleh ditampilkan
+    onNearEnd: () -> Unit, // sudah 70%: cari video lagu berikutnya
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -213,21 +213,20 @@ internal fun YtVideoLayer(
             }
         }
         val oldBrightness = window?.attributes?.screenBrightness ?: -1f
-        // Sedang landscape: diteruskan. Sedang potrait: tetap potrait, tidak dipaksa berputar.
+        // Video selalu landscape. "wide": sudah landscape sebelum video dibuka.
         val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        if (wide) {
-            landscapeHold?.disable()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
+        landscapeHold?.disable()
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        bars?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
             applyBrightness(oldBrightness)
             if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
                 it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
             }
-            // Landscape: bar sistem tetap tersembunyi untuk pemutar landscape.
-            if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-                if (wide) activity?.let { holdLandscape(it) }
+            // Dibuka dari landscape: tetap landscape. Dari potrait: kembali ke potrait.
+            if (wide) {
+                activity?.let { holdLandscape(it) }
             } else {
                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 bars?.show(WindowInsetsCompat.Type.systemBars())
@@ -358,7 +357,6 @@ internal fun YtVideoLayer(
             while (tick.state != 1) delay(100)
         }
         revealed = true
-        onReveal()
         js("p.setVolume(0);p.unMute()")
         for (step in 1..15) {
             js("p.setVolume(${step * 100 / 15})")
@@ -401,6 +399,7 @@ internal fun YtVideoLayer(
     LaunchedEffect(tick) {
         if (!handed || tick.id != videoId || tick.length <= 0f) return@LaunchedEffect
         val left = tick.length - tick.time
+        if (tick.length > 0f && tick.time >= tick.length * 0.7f) onNearEnd()
         if (left < 20f) nextTrack?.let { YtDownload.videoIds(it) } // siapkan link berikutnya
     }
     // Pindah sedikit sebelum habis supaya layar rekomendasi YouTube tidak muncul.
@@ -424,7 +423,9 @@ internal fun YtVideoLayer(
         AndroidView({ web }, Modifier.fillMaxSize())
         var started by remember(track.id, videoId) { mutableStateOf(false) }
         LaunchedEffect(tick, videoId) { if (videoId != null && tick.id == videoId && tick.state == 1) started = true }
-        if (revealed && !started) SpinningCover(track.coverUrl)
+        // Cover berputar selama video lagu ini belum benar-benar jalan (saat dibuka maupun Next).
+        val unavailable = videoId == null && ids != null
+        if ((!revealed || !started) && !unavailable) SpinningCover(track.coverUrl)
         if (revealed && videoId == null && ids != null) Text("Video tidak tersedia", Modifier.align(Alignment.Center), color = Color.White)
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -537,7 +538,7 @@ private fun SpinningCover(url: String?) {
         coil.compose.AsyncImage(
             model = url, contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.aspectRatio(1f).graphicsLayer { rotationZ = angle }.clip(CircleShape)
+            modifier = Modifier.fillMaxHeight(0.72f).aspectRatio(1f, matchHeightConstraintsFirst = true).graphicsLayer { rotationZ = angle }.clip(CircleShape)
         )
     }
 }
