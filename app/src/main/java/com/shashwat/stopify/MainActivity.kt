@@ -1165,7 +1165,9 @@ fun SimpMusicApp(
     }
     // Another device took over: stop here instead of playing two things at once.
     LaunchedEffect(cluster.activeDeviceId) {
-        if (cluster.playingElsewhere && playbackState.isPlaying &&
+        // Web player tersembunyi milik aplikasi sendiri (dipakai ambil token, mis. saat cari lirik)
+        // bukan "perangkat lain": lagunya jangan dijeda karena itu.
+        if (cluster.playingElsewhere && cluster.activeDeviceId != client.webPlayerDeviceId && playbackState.isPlaying &&
             System.currentTimeMillis() - localPlayStartedAt > 6000L
         ) {
             player.pause()

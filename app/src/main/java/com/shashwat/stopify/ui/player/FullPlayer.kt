@@ -208,6 +208,10 @@ fun SimpFullPlayer(
     val videoShown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     videoShown.targetState = videoMode
     var slide by remember { mutableStateOf(false) }
+    var aiTrack by remember { mutableStateOf<String?>(null) } // lagu yang videonya sedang dicari
+    var aiVideo by remember { mutableStateOf<Pair<String, String>?>(null) } // id lagu ke id video
+    var aiPeek by remember(track.id) { mutableStateOf(false) }
+    val aiSearching = aiTrack == track.id
     androidx.compose.animation.AnimatedVisibility(
         visibleState = videoShown,
         modifier = Modifier.zIndex(10f),
@@ -216,7 +220,38 @@ fun SimpFullPlayer(
         exit = if (slide) androidx.compose.animation.slideOutHorizontally(tween(420)) { it }
         else androidx.compose.animation.ExitTransition.None
     ) {
-        YtVideoLayer(track, playbackQueue.firstOrNull(), discText, onNext, onPrevious) { videoMode = false }
+        YtVideoLayer(
+            track, playbackQueue.firstOrNull(), discText, onNext, onPrevious,
+            preferred = aiVideo?.takeIf { it.first == track.id }?.second
+        ) { videoMode = false }
+    }
+
+    // Tombol video: link dicari dulu lewat AI Mode; selama itu tombolnya berkedip.
+    fun openVideo(slideIn: Boolean) {
+        if (!videoShown.isIdle) return
+        if (aiSearching) { aiPeek = true; return }
+        val known = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, track)
+        val remembered = AiVideoMemory.get(lyricsContext, track.id)
+        if (known != null || remembered != null) {
+            aiVideo = if (known == null) track.id to remembered!! else null
+            slide = slideIn
+            videoMode = true
+        } else aiTrack = track.id
+    }
+    if (aiSearching) {
+        AiVideoSearch(
+            track.copy(name = discText.title, artist = discText.artist),
+            peek = aiPeek,
+            onPeek = { aiPeek = it }
+        ) { id ->
+            if (id != null) AiVideoMemory.put(lyricsContext, track.id, id)
+            else android.widget.Toast.makeText(lyricsContext, "AI Mode tidak dapat link, pakai pencarian biasa", android.widget.Toast.LENGTH_SHORT).show()
+            aiVideo = id?.let { track.id to it }
+            aiTrack = null
+            aiPeek = false
+            slide = true
+            videoMode = true
+        }
     }
 
     // Mencatat waktu baris yang diketuk; dipakai layar lirik penuh dan layar piringan.
@@ -250,6 +285,45 @@ fun SimpFullPlayer(
             setOffset(0L)
             com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
             com.shashwat.stopify.data.LyricsFinder.saveHomemade(lyricsContext, track, made)
+        }
+    }
+
+    // Dialog pilihan YouTube; dipakai di tampilan tegak maupun landscape.
+    @Composable
+    fun YouTubeSheet() {
+        if (showYouTube) {
+            val context = lyricsContext
+            val prefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
+            val source = remember(track.uri) { com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, track.uri) }
+            YtDefaultDialog(
+                track = track,
+                playlistName = source?.second,
+                onPick = { showYouTube = false; onPlayYouTube(track, it) },
+                onOriginal = {
+                    showYouTube = false
+                    com.shashwat.stopify.data.YtDefault.clear(context, track.id)
+                    onPlayOriginal(track)
+                },
+                onDelete = {
+                    showYouTube = false
+                    val (playlistUri, _) = source ?: return@YtDefaultDialog
+                    if (com.shashwat.stopify.data.PlaylistRemoval.isLiked(playlistUri)) {
+                        if (isFav) onToggleFavorite(track)
+                    } else {
+                        // Disembunyikan di app dulu, supaya tetap hilang walau Spotify menolak.
+                        com.shashwat.stopify.data.PlaylistRemoval.hide(prefs, playlistUri, track.uri)
+                        client?.let { c ->
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                val id = if (playlistUri.contains("local_")) playlistUri else playlistUri.substringAfterLast(":")
+                                c.removeTrackFromPlaylist(id, track.uri, prefs)
+                            }
+                        }
+                    }
+                    playbackQueue.indices.reversed().filter { playbackQueue[it].uri == track.uri }.forEach(onRemoveFromQueue)
+                    onNext()
+                },
+                onDismiss = { showYouTube = false }
+            )
         }
     }
 
@@ -315,10 +389,13 @@ fun SimpFullPlayer(
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
-                onVideo = { if (videoShown.isIdle) { slide = true; videoMode = true } },
+                onVideo = { openVideo(true) },
+                videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) showLyricsSearch = true },
+                onYouTube = if (ytDefault != null) ({ showYouTube = true }) else null,
                 modifier = Modifier
             )
+            YouTubeSheet()
             LyricsSheets()
         }
         return
@@ -543,7 +620,7 @@ fun SimpFullPlayer(
                         if (!isLyricsLoading && colorLyrics?.lines.isNullOrEmpty()) showLyricsSearch = true
                         else { openInSync = true; showLyrics = true }
                     }, tint = Color.White.copy(alpha = 0.85f))
-                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (videoShown.isIdle) { slide = false; videoMode = true } }, tint = Color.White.copy(alpha = 0.85f))
+                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { openVideo(false) }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -613,40 +690,7 @@ fun SimpFullPlayer(
             onFindLyrics = { showLyricsSearch = true }
         )
 
-        if (showYouTube) {
-            val context = lyricsContext
-            val prefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
-            val source = remember(track.uri) { com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, track.uri) }
-            YtDefaultDialog(
-                track = track,
-                playlistName = source?.second,
-                onPick = { showYouTube = false; onPlayYouTube(track, it) },
-                onOriginal = {
-                    showYouTube = false
-                    com.shashwat.stopify.data.YtDefault.clear(context, track.id)
-                    onPlayOriginal(track)
-                },
-                onDelete = {
-                    showYouTube = false
-                    val (playlistUri, _) = source ?: return@YtDefaultDialog
-                    if (com.shashwat.stopify.data.PlaylistRemoval.isLiked(playlistUri)) {
-                        if (isFav) onToggleFavorite(track)
-                    } else {
-                        // Disembunyikan di app dulu, supaya tetap hilang walau Spotify menolak.
-                        com.shashwat.stopify.data.PlaylistRemoval.hide(prefs, playlistUri, track.uri)
-                        client?.let { c ->
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                                val id = if (playlistUri.contains("local_")) playlistUri else playlistUri.substringAfterLast(":")
-                                c.removeTrackFromPlaylist(id, track.uri, prefs)
-                            }
-                        }
-                    }
-                    playbackQueue.indices.reversed().filter { playbackQueue[it].uri == track.uri }.forEach(onRemoveFromQueue)
-                    onNext()
-                },
-                onDismiss = { showYouTube = false }
-            )
-        }
+        YouTubeSheet()
 
         LyricsSheets()
     }

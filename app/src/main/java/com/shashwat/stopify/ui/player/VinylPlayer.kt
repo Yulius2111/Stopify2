@@ -3,6 +3,7 @@ package com.shashwat.stopify.ui.player
 import android.app.Activity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -74,8 +75,10 @@ internal fun VinylLandscapePlayer(
     onSeek: (Long) -> Unit,
     onCollapse: () -> Unit,
     onVideo: () -> Unit,
+    videoSearching: Boolean,
     onStamp: (Int) -> Unit,
     onFindLyrics: () -> Unit,
+    onYouTube: (() -> Unit)?, // null = lagu ini tidak diambil dari YouTube
     offsetMs: Long,
     onOffset: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -189,7 +192,7 @@ internal fun VinylLandscapePlayer(
         Row(
             Modifier
                 .offset(x = maxWidth * 0.51f, y = 18.dp)
-                .width((maxWidth * 0.49f - 136.dp).coerceAtLeast(0.dp))
+                .width((maxWidth * 0.49f - if (onYouTube != null) 204.dp else 136.dp).coerceAtLeast(0.dp))
                 .height(36.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -201,6 +204,14 @@ internal fun VinylLandscapePlayer(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        // Label YouTube di sebelah kiri tombol sync, sama seperti di tampilan tegak.
+        if (onYouTube != null) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 132.dp).height(48.dp),
+                contentAlignment = Alignment.Center
+            ) { YouTubeBadge(onYouTube) }
         }
 
         androidx.compose.material3.IconButton(
@@ -217,7 +228,7 @@ internal fun VinylLandscapePlayer(
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 24.dp).size(48.dp)
         ) {
             androidx.compose.material3.Icon(
-                PlayerIcons.Video, "Video", Modifier.size(32.dp), tint = Color.White.copy(alpha = 0.85f)
+                PlayerIcons.Video, "Video", Modifier.size(32.dp), tint = Color.White.copy(alpha = blinkAlpha(videoSearching))
             )
         }
 
@@ -234,6 +245,19 @@ internal fun VinylLandscapePlayer(
         }
         Glyph("Next", place(0.911f), onNext) { drawSkip(forward = true) }
     }
+}
+
+/** Kedip selama [active]; diam 85% kalau tidak. */
+@Composable
+internal fun blinkAlpha(active: Boolean): Float {
+    if (!active) return 0.85f
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "blink")
+    val alpha by pulse.animateFloat(
+        1f, 0.15f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(500), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "blinkAlpha"
+    )
+    return alpha
 }
 
 @Composable

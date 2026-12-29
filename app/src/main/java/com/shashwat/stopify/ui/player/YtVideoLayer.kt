@@ -88,6 +88,7 @@ internal fun YtVideoLayer(
     info: DiscText,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    preferred: String? = null, // link dari AI Mode untuk lagu ini
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -228,7 +229,7 @@ internal fun YtVideoLayer(
     LaunchedEffect(track.id) {
         js("p.stopVideo()")
         // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
-        val mine = VideoPick.saved(context, track)
+        val mine = VideoPick.saved(context, track) ?: preferred
         if (mine != null) ids = listOf(mine)
         // Tanpa pilihan sendiri: official dulu kalau ada, baru hasil otomatis.
         ids = if (mine != null) (listOf(mine) + YtDownload.videoIds(named)).distinct() else autoIds(named)
