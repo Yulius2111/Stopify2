@@ -215,17 +215,42 @@ fun SimpFullPlayer(
     val upNext = playbackQueue.firstOrNull()
     val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
     val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }
+    // Lagu yang sedang ditanyakan sekaligus, dan yang sudah pernah ikut ditanyakan.
+    var batch by remember { mutableStateOf<List<SpotifyTrack>?>(null) }
+    val asked = remember { mutableStateMapOf<String, Boolean>() }
     val target = when {
-        !videoMode -> null
+        !videoMode || batch != null -> null
         link == null -> track
-        upNext != null && nextLink == null -> upNext
+        videoShowing && upNext != null && nextLink == null && upNext.id in asked -> upNext
         else -> null
+    }
+    fun named(t: SpotifyTrack): SpotifyTrack {
+        val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, t)
+        return t.copy(
+            name = saved?.first?.takeIf { it.isNotBlank() } ?: t.name,
+            artist = saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: t.artist
+        )
+    }
+    // Video lagu pertama sudah jalan: langsung tanyakan 20 lagu berikutnya sekaligus.
+    val queueKey = if (videoMode) playbackQueue.take(20).joinToString { it.id } else ""
+    LaunchedEffect(videoShowing, link != null, batch == null, queueKey) {
+        if (!videoShowing || link == null || batch != null) return@LaunchedEffect
+        val need = playbackQueue.take(20).distinctBy { it.id }.filter { it.id !in asked && linkOf(it).isNullOrEmpty() }
+        if (need.isNotEmpty()) batch = need.map { named(it) }
+    }
+    // Next ditekan sebelum linknya datang: jangan menunggu, pakai pencarian YouTube biasa.
+    LaunchedEffect(track.id, batch != null) {
+        if (videoShowing && batch != null && linkOf(track) == null) {
+            val id = autoIds(named(track)).firstOrNull().orEmpty()
+            if (linkOf(track) == null) links[track.id] = id
+        }
     }
     val aiSearching = videoMode && !videoShowing
     fun closeVideo() {
         videoMode = false
         videoShowing = false
         aiPeek = false
+        batch = null
     }
     if (videoMode) {
         // Selama belum siap, layer video ada di belakang pemutar.
@@ -248,12 +273,22 @@ fun SimpFullPlayer(
         videoMode = true
         if (!sideways) (lyricsContext as? androidx.activity.ComponentActivity)?.let { holdLandscape(it) }
     }
-    if (target != null) {
-        val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, target)
-        val named = target.copy(
-            name = saved?.first?.takeIf { it.isNotBlank() } ?: target.name,
-            artist = saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: target.artist
+    batch?.let { songs ->
+        AiVideoBatch(
+            songs, peek = aiPeek, onPeek = { aiPeek = it },
+            onFound = { song, id ->
+                AiVideoMemory.put(lyricsContext, song.id, id)
+                links[song.id] = id
+            },
+            onDone = {
+                aiPeek = false
+                songs.forEach { asked[it.id] = true }
+                batch = null
+            }
         )
+    }
+    if (target != null) {
+        val named = named(target)
         AiVideoSearch(named, peek = aiPeek, onPeek = { aiPeek = it }) { id ->
             aiPeek = false
             if (id != null) {

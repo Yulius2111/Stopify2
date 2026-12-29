@@ -143,7 +143,16 @@ private suspend fun ask(context: Context, web: WebView, track: SpotifyTrack): Bo
     val prompt = "Cari video klip resmi di YouTube untuk lagu \"${track.name}\" dari ${track.artist}. " +
         (if (attached) "Gambar terlampir adalah cover lagunya, cocokkan dengan itu. " else "") +
         "Balas hanya dengan 1 link video"
-    web.js(typeScript(prompt))
+    return typeAndSend(web, prompt)
+}
+
+/** Menunggu kotak tanya, mengisinya, lalu menekan kirim. */
+private suspend fun typeAndSend(web: WebView, prompt: String): Boolean {
+    var tries = 0
+    while (web.js(typeScript(prompt)) != "ok") {
+        if (++tries > 10) return false
+        delay(1000)
+    }
     repeat(4) {
         delay(1200)
         if (web.js(SEND) == "sent") return true
@@ -182,6 +191,14 @@ private object AiWeb {
     private var web: WebView? = null
     var reload = true // muat ulang halaman: pertama kali, atau setelah pencarian gagal
 
+    fun hide(context: Context, view: WebView) {
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.alpha = 0.01f
+        // Paling bawah: tertutup tampilan aplikasi, tapi halamannya tetap berjalan.
+        (context as? Activity)?.findViewById<ViewGroup>(android.R.id.content)
+            ?.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
+    }
+
     fun get(context: Context): WebView {
         web?.let { old ->
             if (old.context === context) return old
@@ -217,16 +234,8 @@ internal fun AiVideoSearch(
     val showPeek by rememberUpdatedState(onPeek)
     val peeking by rememberUpdatedState(peek)
     val web = remember(context) { AiWeb.get(context) }
-    fun hide() {
-        (web.parent as? ViewGroup)?.removeView(web)
-        web.alpha = 0.01f
-        // Paling bawah: tertutup tampilan aplikasi, tapi halamannya tetap berjalan.
-        (context as? Activity)?.findViewById<ViewGroup>(android.R.id.content)
-            ?.addView(web, 0, ViewGroup.LayoutParams(-1, -1))
-    }
-
     DisposableEffect(web) {
-        hide() // tetap menempel di belakang setelah pencarian selesai, tidak dimatikan
+        AiWeb.hide(context, web) // tetap menempel di belakang setelah pencarian selesai, tidak dimatikan
         onDispose { }
     }
 
@@ -306,16 +315,158 @@ internal fun AiVideoSearch(
         done(found)
     }
 
-    if (peek) {
-        Dialog(onDismissRequest = { onPeek(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) {
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-                    (web.parent as? ViewGroup)?.removeView(web)
-                    web.alpha = 1f
-                    web
-                })
-                DisposableEffect(web) { onDispose { hide() } }
-            }
+    if (peek) AiPeek(context, web) { onPeek(false) }
+}
+
+/** Menampilkan WebView AI Mode yang biasanya tersembunyi. */
+@Composable
+private fun AiPeek(context: Context, web: WebView, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = {
+                (web.parent as? ViewGroup)?.removeView(web)
+                web.alpha = 1f
+                web
+            })
+            DisposableEffect(web) { onDispose { AiWeb.hide(context, web) } }
         }
     }
+}
+
+/** Judul dan kanal video; null kalau jaringannya gagal, pasangan kosong kalau videonya tidak ada. */
+private suspend fun videoInfo(videoId: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+    try {
+        val url = "https://www.youtube.com/oembed?format=json&url=" +
+            Uri.encode("https://www.youtube.com/watch?v=$videoId")
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        conn.setRequestProperty("User-Agent", SpotifyWebClient.USER_AGENT)
+        if (conn.responseCode !in 200..299) return@withContext "" to ""
+        val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        json.optString("title") to json.optString("author_name")
+    } catch (e: java.io.IOException) {
+        null
+    } catch (e: org.json.JSONException) {
+        "" to ""
+    }
+}
+
+/**
+ * Lagu pemilik video ini. Jawaban AI tidak diminta berformat, jadi urutannya tidak dipercaya:
+ * dicocokkan dari judul videonya. Yang artisnya juga cocok didahulukan.
+ */
+private fun ownerOf(title: String, channel: String, songs: List<SpotifyTrack>): SpotifyTrack? {
+    val same = songs.filter { titleHas(title, it.name) }
+    val who = " " + YtMatcher.normalize("$title $channel").replace(" ", "") + " "
+    val byArtist = same.filter {
+        val artist = YtMatcher.normalize(it.artist.substringBefore(",")).replace(" ", "")
+        artist.isNotEmpty() && who.contains(artist)
+    }
+    // Judul satu kata terlalu umum: tanpa artis yang cocok tidak dipakai.
+    return byArtist.maxByOrNull { it.name.length }
+        ?: same.singleOrNull()?.takeIf { YtMatcher.normalize(it.name).contains(' ') }
+}
+
+/**
+ * Sekali tanya untuk banyak lagu (daftar bernomor, hanya minta link).
+ * Tiap link yang cocok langsung dilaporkan lewat [onFound]; [onDone] dipanggil sekali di akhir.
+ */
+@Composable
+internal fun AiVideoBatch(
+    songs: List<SpotifyTrack>,
+    peek: Boolean,
+    onPeek: (Boolean) -> Unit,
+    onFound: (SpotifyTrack, String) -> Unit,
+    onDone: () -> Unit
+) {
+    val context = LocalContext.current
+    val found by rememberUpdatedState(onFound)
+    val done by rememberUpdatedState(onDone)
+    val showPeek by rememberUpdatedState(onPeek)
+    val peeking by rememberUpdatedState(peek)
+    val web = remember(context) { AiWeb.get(context) }
+
+    DisposableEffect(web) {
+        AiWeb.hide(context, web)
+        onDispose { }
+    }
+
+    LaunchedEffect(web, songs) {
+        val left = songs.toMutableList()
+        try {
+            // Halaman baru supaya link jawaban lama tidak ikut terbaca.
+            web.loadUrl("https://www.google.com/search?udm=50")
+            delay(2500)
+            val prompt = "Cari video klip resmi di YouTube untuk lagu-lagu ini, balas link saja:\n" +
+                songs.mapIndexed { i, song -> "${i + 1}. ${song.name} - ${song.artist}" }.joinToString("\n")
+            val checked = mutableSetOf<String>()
+            val triedTitles = mutableSetOf<String>()
+            var waited = 0L
+            var last = android.os.SystemClock.elapsedRealtime()
+            var checking = false
+            var sent = false
+            var sentText = ""
+            var lastText = ""
+            var still = 0L
+            while (left.isNotEmpty() && waited < if (sent) 120_000L else 30_000L) {
+                delay(1000)
+                val now = android.os.SystemClock.elapsedRealtime()
+                val step = now - last
+                if (!peeking && !checking) waited += step
+                last = now
+                val page = web.read()
+                val check = page?.optBoolean("check") == true
+                if (check && !checking) showPeek(true)
+                if (!check && checking) showPeek(false)
+                checking = check
+                if (check) continue
+                if (!sent) {
+                    if (page == null) continue
+                    checked += page.strings("ids")
+                    triedTitles += page.strings("titles")
+                    if (!typeAndSend(web, prompt)) showPeek(true)
+                    sent = true
+                    sentText = web.read()?.optString("text").orEmpty()
+                    lastText = sentText
+                    waited = 0L
+                    last = android.os.SystemClock.elapsedRealtime()
+                    continue
+                }
+                val text = page?.optString("text").orEmpty()
+                still = if (text == lastText && !peeking) still + step else 0L
+                lastText = text
+                var unknown = false
+                for (id in page.strings("ids").filter { it !in checked }.take(8)) {
+                    val info = videoInfo(id)
+                    if (info == null) { unknown = true; continue }
+                    checked += id
+                    val song = ownerOf(info.first, info.second, left) ?: continue
+                    left -= song
+                    found(song, id)
+                }
+                val answered = text != sentText && still >= 10_000L
+                // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
+                if (answered) {
+                    for (title in page.strings("titles").filter { it !in triedTitles }) {
+                        triedTitles += title
+                        val song = ownerOf(title, "", left) ?: continue
+                        val id = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull() ?: continue
+                        left -= song
+                        found(song, id)
+                    }
+                    if (!unknown && page.strings("ids").all { it in checked }) break
+                }
+            }
+        } finally {
+            AiWeb.reload = true
+        }
+        while ((context as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false) delay(500)
+        android.widget.Toast.makeText(
+            context, "${songs.size - left.size} dari ${songs.size} link video siap", android.widget.Toast.LENGTH_SHORT
+        ).show()
+        done()
+    }
+
+    if (peek) AiPeek(context, web) { onPeek(false) }
 }

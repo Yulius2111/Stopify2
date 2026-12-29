@@ -245,7 +245,15 @@ internal fun YtVideoLayer(
     LaunchedEffect(ids, videoId) {
         if (ids != null && videoId == null) {
             android.widget.Toast.makeText(context, "Video tidak tersedia", android.widget.Toast.LENGTH_SHORT).show()
-            onClose()
+            // Sudah di layar video: tetap di sini, lagunya berbunyi dari audio. Tidak balik ke pemutar.
+            if (!revealed) onClose()
+            else {
+                js("p.stopVideo()")
+                handed = false
+                fresh = false
+                player.fadeIn()
+                player.play()
+            }
         }
     }
 
@@ -377,7 +385,7 @@ internal fun YtVideoLayer(
 
     Box(Modifier.zIndex(10f).fillMaxSize().background(Color.Black)) {
         AndroidView({ web }, Modifier.fillMaxSize())
-        if (revealed && videoId == null) Text("Mencari video…", Modifier.align(Alignment.Center), color = Color.White)
+        if (revealed && videoId == null) Text(if (ids == null) "Mencari video…" else "Video tidak tersedia", Modifier.align(Alignment.Center), color = Color.White)
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.
