@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 120
+- Kode dikembalikan ke versi 118 (lebih stabil). Semua perubahan 119 dibatalkan.
+
 ### 119
 - Link di jawaban AI dipercaya walau nama artisnya beda; yang judulnya cocok tetap didahulukan.
 - Jawaban AI ditunggu paling lama 15 detik.
