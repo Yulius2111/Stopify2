@@ -317,7 +317,8 @@ internal fun AiVideoBatch(
                 var sentText = ""
                 var lastText = ""
                 var still = 0L
-                while (left.isNotEmpty() && waited < if (sent) 120_000L else 30_000L) {
+                var firstHit = 0L // saat link / judul pertama yang cocok muncul
+                while (left.isNotEmpty() && waited < if (sent) 45_000L else 30_000L) {
                     delay(1000)
                     val now = android.os.SystemClock.elapsedRealtime()
                     val step = now - last
@@ -343,7 +344,7 @@ internal fun AiVideoBatch(
                         continue
                     }
                     val text = page?.optString("text").orEmpty()
-                    still = if (text == lastText && !peeking) still + step else 0L
+                    still = if (text == lastText) still + step else 0L
                     lastText = text
                     var unknown = false
                     for (id in page.strings("ids").filter { it !in checked }.take(8)) {
@@ -354,7 +355,11 @@ internal fun AiVideoBatch(
                         left -= song
                         found(song, id)
                     }
-                    val answered = text != sentText && still >= 10_000L
+                    val cards = page?.strings("titles").orEmpty().filter { it !in triedTitles }
+                    if (firstHit == 0L && (left.size < part.size || cards.any { ownerOf(it, "", left) != null })) firstHit = now
+                    // Sudah ada yang cocok: cukup tunggu teks diam sebentar, paling lama 15 detik.
+                    val answered = text != sentText &&
+                        if (firstHit > 0L) still >= 5_000L || now - firstHit >= 15_000L else still >= 12_000L
                     // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
                     if (answered) {
                         for (title in page.strings("titles").filter { it !in triedTitles }) {

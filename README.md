@@ -10,6 +10,15 @@
 
 ## Catatan update (kumulatif)
 
+### 117
+- Mode video: lagu yang tidak dapat video dikeluarkan dari antrean (menggantikan pencarian cadangan di 116).
+- Jawaban AI ditunggu diam 5 detik (paling lama 15 detik) supaya link yang belakangan tidak terlewat.
+
+### 116
+- Pencarian video AI: link diproses begitu jawabannya muncul, juga saat halaman AI sedang dibuka.
+- Lagu tanpa link dipetakan di belakang lewat pencarian YTDown.
+- Tombol acak di atas Queue: lagu online cukup mengacak antrean, peta artis hanya untuk lagu offline.
+
 ### 89
 - Perpindahan video ke audio pakai fade pendek.
 - Lirik penuh: tombol Sync selalu ada (otomatis ON untuk unsynced). Ketuk baris untuk menyetel waktunya.

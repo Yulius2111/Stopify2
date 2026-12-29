@@ -285,6 +285,17 @@ fun SimpFullPlayer(
                 aiPeek = false
                 songs.forEach { asked[it.id] = true }
                 batch = null
+                // Yang tidak dapat video dikeluarkan dari antrean. Kalau tidak ada satu pun yang dapat
+                // (internet / AI bermasalah), antrean dibiarkan supaya tidak terkuras.
+                val missed = songs.filter { linkOf(it).isNullOrEmpty() }.map { it.id }.toSet()
+                if (videoMode && missed.size < songs.size && missed.isNotEmpty()) {
+                    val skipNow = track.id in missed && playbackQueue.any { it.id !in missed }
+                    playbackQueue.indices.reversed().filter { playbackQueue[it].id in missed }.forEach(onRemoveFromQueue)
+                    android.widget.Toast.makeText(
+                        lyricsContext, "${missed.size} lagu tanpa video dilewati", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    if (skipNow) onNext()
+                }
             }
         )
     }
