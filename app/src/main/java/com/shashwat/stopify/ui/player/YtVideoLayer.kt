@@ -88,7 +88,9 @@ internal fun YtVideoLayer(
     info: DiscText,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
-    preferred: String? = null, // link dari AI Mode untuk lagu ini
+    preferred: String?, // link lagu ini; null = masih dicari, "" = pakai pencarian otomatis
+    nextReady: Boolean, // link lagu berikutnya sudah siap
+    onReveal: () -> Unit, // video sudah jalan, boleh ditampilkan
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -106,11 +108,20 @@ internal fun YtVideoLayer(
     var paused by remember(track.id) { mutableStateOf(false) }
     var ended by remember(track.id) { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(false) }
+    var revealed by remember { mutableStateOf(false) }
+    // Lagu pindah selagi video tampil dan linknya sudah siap: video langsung main dengan suaranya.
+    var fresh by remember(track.id) { mutableStateOf(revealed && !preferred.isNullOrEmpty()) }
     val videoId = ids?.getOrNull(candidate)
     var searching by remember(track.id) { mutableStateOf(false) }
     var clips by remember(track.id) { mutableStateOf<List<VideoPick.Clip>?>(null) }
     var notice by remember(track.id) { mutableStateOf<String?>(null) }
 
+    // WebView hidup lintas lagu, jadi penanganan error harus selalu memakai state lagu sekarang.
+    val failed by rememberUpdatedState<() -> Unit> {
+        if (handed) { player.fadeIn(); player.play() }
+        handed = false
+        candidate++
+    }
     val web = remember {
         WebView(context).apply {
                 com.shashwat.stopify.data.WifiGate.guard(this)
@@ -127,7 +138,7 @@ internal fun YtVideoLayer(
                     w, NO_SUGGESTIONS, setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
                 )
             }
-            w.addJavascriptInterface(VideoBridge(w, { tick = it }, { candidate++; handed = false }), "app")
+            w.addJavascriptInterface(VideoBridge(w, { tick = it }, { failed() }), "app")
             // Base URL https mencegah YouTube error 153.
             w.loadDataWithBaseURL(ORIGIN, PAGE.replace("\$ORIGIN", ORIGIN), "text/html", "utf-8", null)
         }
@@ -143,10 +154,6 @@ internal fun YtVideoLayer(
     var dimming by remember { mutableStateOf(false) }
     fun applyBrightness(value: Float) {
         activity?.window?.let { it.attributes = it.attributes.apply { screenBrightness = value } }
-    }
-    // Dibuka dari landscape: ditutup pun tetap kembali ke landscape.
-    val fromLandscape = remember {
-        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     }
     fun js(code: String) = web.evaluateJavascript("if(ready){$code}", null)
 
@@ -181,7 +188,7 @@ internal fun YtVideoLayer(
                 js("p.setVolume(${100 - step * 100 / 6})")
                 delay(40)
             }
-            player.fadeIn()
+            if (nextReady) player.setVolume(0f) else player.fadeIn()
             action()
         }
     }
@@ -193,7 +200,7 @@ internal fun YtVideoLayer(
     }
 
     DisposableEffect(Unit) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) closeNow() }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && revealed) closeNow() }
         activity?.lifecycle?.addObserver(observer)
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, web) }
         bars?.hide(WindowInsetsCompat.Type.systemBars())
@@ -215,12 +222,8 @@ internal fun YtVideoLayer(
             if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
                 it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
             }
-            if (fromLandscape && activity != null) {
-                holdLandscape(activity) // bar sistem tetap tersembunyi untuk pemutar landscape
-            } else {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                bars?.show(WindowInsetsCompat.Type.systemBars())
-            }
+            // Tetap landscape; bar sistem tetap tersembunyi untuk pemutar landscape.
+            activity?.let { holdLandscape(it) }
             web.destroy()
             player.setVolume(1f)
         }
@@ -228,11 +231,22 @@ internal fun YtVideoLayer(
 
     LaunchedEffect(track.id) {
         js("p.stopVideo()")
+        // Belum siap: lagu berbunyi dari audio dulu.
+        if (revealed && !fresh) player.fadeIn()
+    }
+    LaunchedEffect(track.id, preferred) {
+        if (ids != null) return@LaunchedEffect
         // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
-        val mine = VideoPick.saved(context, track) ?: preferred
+        val mine = VideoPick.saved(context, track) ?: preferred?.ifEmpty { null }
+        if (mine == null && preferred == null) return@LaunchedEffect // masih dicari
         if (mine != null) ids = listOf(mine)
-        // Tanpa pilihan sendiri: official dulu kalau ada, baru hasil otomatis.
         ids = if (mine != null) (listOf(mine) + YtDownload.videoIds(named)).distinct() else autoIds(named)
+    }
+    LaunchedEffect(ids, videoId) {
+        if (ids != null && videoId == null) {
+            android.widget.Toast.makeText(context, "Video tidak tersedia", android.widget.Toast.LENGTH_SHORT).show()
+            onClose()
+        }
     }
 
     // Pencarian berjalan di belakang; lagu / video tetap diputar.
@@ -260,6 +274,7 @@ internal fun YtVideoLayer(
         // Klip lebih pendek dari posisi sekarang: baru mulai dari awal.
         if (seconds > 0 && at > (seconds - 5) * 1000L) at = 0L
         handed = false
+        fresh = false
         paused = false
         ended = false
         js("p.stopVideo()")
@@ -292,6 +307,17 @@ internal fun YtVideoLayer(
     // Audio tetap jalan sambil video dimuat diam-diam, lalu suara dipindah.
     LaunchedEffect(videoId) {
         val id = videoId ?: return@LaunchedEffect
+        while (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false) delay(300)
+        if (fresh) {
+            fresh = false
+            player.setVolume(0f)
+            player.pause()
+            handed = true
+            web.evaluateJavascript("load('$id',0)", null)
+            js("p.unMute();p.setVolume(100)")
+            VideoPick.setLast(context, track, id)
+            return@LaunchedEffect
+        }
         delay(300) // tunggu posisi lagu yang baru terbaca
         player.updateProgress()
         val lead = prefs.getFloat("lead", 0.8f)
@@ -305,6 +331,8 @@ internal fun YtVideoLayer(
             delay(400)
             while (tick.state != 1) delay(100)
         }
+        revealed = true
+        onReveal()
         js("p.setVolume(0);p.unMute()")
         for (step in 1..15) {
             js("p.setVolume(${step * 100 / 15})")
@@ -323,7 +351,7 @@ internal fun YtVideoLayer(
     }
 
     // Cegah suara dobel kalau audio dinyalakan dari notifikasi.
-    LaunchedEffect(audio.isPlaying) { if (handed && audio.isPlaying) player.pause() }
+    LaunchedEffect(audio.isPlaying, handed) { if (handed && audio.isPlaying) player.pause() }
 
     LaunchedEffect(tick) {
         if (!handed || tick.id != videoId || tick.length <= 0f) return@LaunchedEffect
@@ -335,37 +363,21 @@ internal fun YtVideoLayer(
         if (handed && !ended && clips == null && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 0.6f))) {
             ended = true
             js("p.pauseVideo()")
-            player.fadeIn()
+            if (nextReady) player.setVolume(0f) else player.fadeIn()
             onNext()
         }
     }
+    // Lagunya ternyata tidak pindah (mis. ulang satu lagu): suara audio dikembalikan.
+    LaunchedEffect(track.id, ended) { if (ended) { delay(1500); player.fadeIn() } }
 
     var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
     LaunchedEffect(showControls, scrub == null) {
         if (showControls && scrub == null) { delay(3500); showControls = false }
     }
 
-    val spin = remember { Animatable(0f) }
-    LaunchedEffect(audio.isPlaying) {
-        while (audio.isPlaying) {
-            spin.animateTo(spin.value + 360f, tween(12_000, easing = LinearEasing))
-            spin.snapTo(spin.value % 360f)
-        }
-    }
     Box(Modifier.zIndex(10f).fillMaxSize().background(Color.Black)) {
         AndroidView({ web }, Modifier.fillMaxSize())
-        val finished = handed && tick.id == videoId &&
-            (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 1.2f))
-        AnimatedVisibility(!handed || finished, enter = fadeIn(tween(150)), exit = fadeOut(tween(600))) {
-            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                AsyncImage(
-                    track.coverUrl, null,
-                    Modifier.fillMaxHeight().aspectRatio(1f).rotate(spin.value).clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-                if (ids != null && videoId == null) Text("Video tidak tersedia", Modifier.align(Alignment.BottomCenter).padding(48.dp), color = Color.White)
-            }
-        }
+        if (revealed && videoId == null) Text("Mencari video…", Modifier.align(Alignment.Center), color = Color.White)
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.
@@ -487,7 +499,7 @@ internal fun holdLandscape(activity: ComponentActivity) {
 private var landscapeHold: OrientationEventListener? = null
 
 /** Calon video otomatis: yang official di depan, sisanya cadangan. */
-private suspend fun autoIds(track: SpotifyTrack): List<String> {
+internal suspend fun autoIds(track: SpotifyTrack): List<String> {
     val official = try {
         kotlinx.coroutines.withTimeoutOrNull(8_000L) { VideoPick.official(track) }
     } catch (e: kotlinx.coroutines.CancellationException) {

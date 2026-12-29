@@ -202,80 +202,64 @@ fun SimpFullPlayer(
         )
     }
 
-    // Before the orientation branch so the video survives rotation.
-    // Di landscape layar video bergeser masuk dan keluar dari kanan.
+    // Tombol video: tetap di pemutar selagi link dicari, lalu langsung tampil saat video sudah jalan.
+    // Lagu berikutnya dicari selagi video lagu ini diputar.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val videoShown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
-    videoShown.targetState = videoMode
-    var slide by remember { mutableStateOf(false) }
-    var aiTrack by remember { mutableStateOf<String?>(null) } // lagu yang videonya sedang dicari
-    var aiVideo by remember { mutableStateOf<Pair<String, String>?>(null) } // id lagu ke id video
-    var aiPeek by remember(track.id) { mutableStateOf(false) }
-    val aiSearching = aiTrack == track.id
-    // Setelah tombol video diketuk: piringan landscape tetap memutar, videonya dicari di belakang.
-    // Ganti lagu pun begitu lagi, sampai videonya ditutup.
-    var videoWanted by remember { mutableStateOf(false) }
-    var videoFor by remember { mutableStateOf<String?>(null) }
-    androidx.compose.animation.AnimatedVisibility(
-        visibleState = videoShown,
-        modifier = Modifier.zIndex(10f),
-        enter = if (slide) androidx.compose.animation.slideInHorizontally(tween(420)) { it }
-        else androidx.compose.animation.EnterTransition.None,
-        exit = if (slide) androidx.compose.animation.slideOutHorizontally(tween(420)) { it }
-        else androidx.compose.animation.ExitTransition.None
-    ) {
-        YtVideoLayer(
-            track, playbackQueue.firstOrNull(), discText, onNext, onPrevious,
-            preferred = aiVideo?.takeIf { it.first == track.id }?.second
-        ) { videoMode = false; videoWanted = false }
+    var videoShowing by remember { mutableStateOf(false) }
+    var aiPeek by remember { mutableStateOf(false) }
+    val links = remember { mutableStateMapOf<String, String>() } // id lagu ke id video; "" = tidak ketemu
+    val videoScope = rememberCoroutineScope()
+    fun linkOf(t: SpotifyTrack): String? = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, t)
+        ?: AiVideoMemory.get(lyricsContext, t.id) ?: links[t.id]
+    val upNext = playbackQueue.firstOrNull()
+    val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
+    val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }
+    val target = when {
+        !videoMode -> null
+        link == null -> track
+        upNext != null && nextLink == null -> upNext
+        else -> null
     }
-
-    fun startVideo() {
-        val known = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, track)
-        val remembered = AiVideoMemory.get(lyricsContext, track.id)
-        if (known != null || remembered != null) {
-            aiVideo = if (known == null) track.id to remembered!! else null
-            slide = true
-            videoMode = true
-        } else aiTrack = track.id
+    val aiSearching = videoMode && !videoShowing
+    fun closeVideo() {
+        videoMode = false
+        videoShowing = false
+        aiPeek = false
+    }
+    if (videoMode) {
+        // Selama belum siap, layer video ada di belakang pemutar.
+        Box(Modifier.zIndex(if (videoShowing) 10f else -1f)) {
+            YtVideoLayer(
+                track, upNext, discText, onNext, onPrevious,
+                preferred = link,
+                nextReady = !nextLink.isNullOrEmpty(),
+                onReveal = { videoShowing = true }
+            ) { closeVideo() }
+        }
     }
     fun openVideo() {
-        if (!videoShown.isIdle) return
         // Diketuk lagi selagi mencari: batal.
-        if (aiSearching) {
-            videoWanted = false
-            aiTrack = null
-            aiPeek = false
+        if (videoMode) {
+            if (!videoShowing) closeVideo()
             return
         }
-        videoFor = null
-        videoWanted = true
+        links.entries.removeAll { it.value.isEmpty() }
+        videoMode = true
         if (!sideways) (lyricsContext as? androidx.activity.ComponentActivity)?.let { holdLandscape(it) }
     }
-    LaunchedEffect(track.id, videoWanted) {
-        if (!videoWanted || videoFor == track.id) return@LaunchedEffect
-        videoFor = track.id
-        if (videoMode) { slide = false; videoMode = false }
-        aiTrack = null
-        delay(900) // piringan tampil dulu
-        val owner = lyricsContext as? androidx.lifecycle.LifecycleOwner
-        while (owner?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == false) delay(500)
-        startVideo()
-    }
-    if (aiSearching) {
-        AiVideoSearch(
-            track.copy(name = discText.title, artist = discText.artist),
-            peek = aiPeek,
-            onPeek = { aiPeek = it }
-        ) { id ->
-            if (id != null) AiVideoMemory.put(lyricsContext, track.id, id)
-            else android.widget.Toast.makeText(lyricsContext, "AI Mode tidak dapat link, pakai pencarian biasa", android.widget.Toast.LENGTH_SHORT).show()
-            aiVideo = id?.let { track.id to it }
-            aiTrack = null
+    if (target != null) {
+        val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, target)
+        val named = target.copy(
+            name = saved?.first?.takeIf { it.isNotBlank() } ?: target.name,
+            artist = saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: target.artist
+        )
+        AiVideoSearch(named, peek = aiPeek, onPeek = { aiPeek = it }) { id ->
             aiPeek = false
-            slide = true
-            videoMode = true
+            if (id != null) {
+                AiVideoMemory.put(lyricsContext, target.id, id)
+                links[target.id] = id
+            } else videoScope.launch { links[target.id] = autoIds(named).firstOrNull().orEmpty() }
         }
     }
 
@@ -402,7 +386,7 @@ fun SimpFullPlayer(
                 trackId = track.id,
                 positionMs = positionMs + lyricsOffset,
                 isPlaying = playbackState.isPlaying,
-                animate = !videoMode,
+                animate = !videoShowing,
                 isFavorite = isFav,
                 onToggleFavorite = { onToggleFavorite(track) },
                 onTogglePlayPause = onTogglePlayPause,
@@ -441,7 +425,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoShowing, look, fraction, discText) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
