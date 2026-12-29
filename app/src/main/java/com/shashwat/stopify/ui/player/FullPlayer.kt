@@ -215,15 +215,9 @@ fun SimpFullPlayer(
     val upNext = playbackQueue.firstOrNull()
     val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
     val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }
-    // Lagu yang sedang ditanyakan sekaligus, dan yang sudah pernah ikut ditanyakan.
+    // Daftar 7 lagu (beserta cover) yang sedang ditanyakan, dan yang sudah pernah ikut ditanyakan.
     var batch by remember { mutableStateOf<List<SpotifyTrack>?>(null) }
     val asked = remember { mutableStateMapOf<String, Boolean>() }
-    val target = when {
-        !videoMode || batch != null -> null
-        link == null -> track
-        videoShowing && upNext != null && nextLink == null && upNext.id in asked -> upNext
-        else -> null
-    }
     fun named(t: SpotifyTrack): SpotifyTrack {
         val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, t)
         return t.copy(
@@ -231,16 +225,21 @@ fun SimpFullPlayer(
             artist = saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: t.artist
         )
     }
-    // Video lagu pertama sudah jalan: langsung tanyakan 20 lagu berikutnya sekaligus.
-    val queueKey = if (videoMode) playbackQueue.take(20).joinToString { it.id } else ""
-    LaunchedEffect(videoShowing, link != null, batch == null, queueKey) {
-        if (!videoShowing || link == null || batch != null) return@LaunchedEffect
-        val need = playbackQueue.take(20).distinctBy { it.id }.filter { it.id !in asked && linkOf(it).isNullOrEmpty() }
+    fun covered(t: SpotifyTrack) = t.id in asked || !linkOf(t).isNullOrEmpty()
+    // Langsung tanya saat video diketuk; isi lagi kalau persediaan di depan tinggal 1.
+    val queueKey = if (videoMode) track.id + playbackQueue.take(8).joinToString { it.id } else ""
+    LaunchedEffect(videoMode, batch == null, queueKey) {
+        if (!videoMode || batch != null) return@LaunchedEffect
+        if (covered(track) && playbackQueue.takeWhile { covered(it) }.size > 1) return@LaunchedEffect
+        val need = (listOf(track) + playbackQueue).distinctBy { it.id }.filter { !covered(it) }.take(7)
         if (need.isNotEmpty()) batch = need.map { named(it) }
     }
-    // Next ditekan sebelum linknya datang: jangan menunggu, pakai pencarian YouTube biasa.
-    LaunchedEffect(track.id, batch != null) {
-        if (videoShowing && batch != null && linkOf(track) == null) {
+    // Link belum ada padahal tidak bisa ditunggu (Next ditekan, atau AI tidak menemukan):
+    // pakai pencarian YouTube biasa.
+    LaunchedEffect(track.id, batch) {
+        if (!videoMode || linkOf(track) != null) return@LaunchedEffect
+        val missed = batch == null && track.id in asked
+        if (missed || (videoShowing && batch != null)) {
             val id = autoIds(named(track)).firstOrNull().orEmpty()
             if (linkOf(track) == null) links[track.id] = id
         }
@@ -250,7 +249,10 @@ fun SimpFullPlayer(
         videoMode = false
         videoShowing = false
         aiPeek = false
+        // Kembali ke pemutar: daftarnya dihapus, ketuk video lagi mulai dari awal.
         batch = null
+        asked.clear()
+        links.clear()
     }
     if (videoMode) {
         // Selama belum siap, layer video ada di belakang pemutar.
@@ -269,9 +271,8 @@ fun SimpFullPlayer(
             if (!videoShowing) closeVideo()
             return
         }
-        links.entries.removeAll { it.value.isEmpty() }
+        newAiChat()
         videoMode = true
-        if (!sideways) (lyricsContext as? androidx.activity.ComponentActivity)?.let { holdLandscape(it) }
     }
     batch?.let { songs ->
         AiVideoBatch(
@@ -287,17 +288,6 @@ fun SimpFullPlayer(
             }
         )
     }
-    if (target != null) {
-        val named = named(target)
-        AiVideoSearch(named, peek = aiPeek, onPeek = { aiPeek = it }) { id ->
-            aiPeek = false
-            if (id != null) {
-                AiVideoMemory.put(lyricsContext, target.id, id)
-                links[target.id] = id
-            } else videoScope.launch { links[target.id] = autoIds(named).firstOrNull().orEmpty() }
-        }
-    }
-
     // Mencatat waktu baris yang diketuk; dipakai layar lirik penuh dan layar piringan.
     fun stampLine(index: Int) {
         colorLyrics?.let { old ->

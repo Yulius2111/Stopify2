@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.annotation.SuppressLint
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -203,7 +204,6 @@ internal fun YtVideoLayer(
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && revealed) closeNow() }
         activity?.lifecycle?.addObserver(observer)
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, web) }
-        bars?.hide(WindowInsetsCompat.Type.systemBars())
         // Isi juga area kamera (poni / lubang kamera).
         val window = activity?.window
         val oldCutout = if (android.os.Build.VERSION.SDK_INT >= 28) window?.attributes?.layoutInDisplayCutoutMode else null
@@ -213,19 +213,33 @@ internal fun YtVideoLayer(
             }
         }
         val oldBrightness = window?.attributes?.screenBrightness ?: -1f
-        // Langsung layar penuh horizontal.
-        landscapeHold?.disable()
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // Sedang landscape: diteruskan. Sedang potrait: tetap potrait, tidak dipaksa berputar.
+        val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (wide) {
+            landscapeHold?.disable()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         onDispose {
             activity?.lifecycle?.removeObserver(observer)
             applyBrightness(oldBrightness)
             if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
                 it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
             }
-            // Tetap landscape; bar sistem tetap tersembunyi untuk pemutar landscape.
-            activity?.let { holdLandscape(it) }
+            // Landscape: bar sistem tetap tersembunyi untuk pemutar landscape.
+            if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                if (wide) activity?.let { holdLandscape(it) }
+            } else {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                bars?.show(WindowInsetsCompat.Type.systemBars())
+            }
             web.destroy()
             player.setVolume(1f)
+        }
+    }
+
+    LaunchedEffect(revealed) {
+        if (revealed) activity?.window?.let {
+            WindowCompat.getInsetsController(it, web).hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -300,9 +314,13 @@ internal fun YtVideoLayer(
         switchTo(clip.id, clip.seconds, ids.orEmpty().filter { it != clip.id })
     }
 
+    var valid by remember(track.id, videoId) { mutableStateOf(false) }
+
     /** Tombol "Kembalikan awal": pilihan dihapus, video otomatis dipakai lagi. */
     fun reset() {
         VideoPick.clear(context, track)
+        com.shashwat.stopify.data.SongDb.markVideo(context.applicationContext, named, null)
+        valid = true // yang sudah dihapus tidak langsung dicatat lagi
         clips = null
         showControls = false
         scope.launch {
@@ -358,6 +376,25 @@ internal fun YtVideoLayer(
         prefs.edit().putInt("count", count).putLong("average", average).apply()
     }
 
+    // Ditonton lebih dari 50%: link dicatat valid. Yang dihitung waktu benar-benar diputar, loncatan tidak.
+    var watched by remember(track.id, videoId) { mutableFloatStateOf(0f) }
+    var lastAt by remember(track.id, videoId) { mutableFloatStateOf(-1f) }
+    LaunchedEffect(tick) {
+        val id = videoId ?: return@LaunchedEffect
+        if (!handed || tick.id != id || tick.state != 1) { lastAt = -1f; return@LaunchedEffect }
+        val step = tick.time - lastAt
+        if (lastAt >= 0f && step > 0f && step < 2f) watched += step
+        lastAt = tick.time
+        if (!valid && tick.length > 0f && watched > tick.length * 0.5f) {
+            valid = true
+            VideoPick.save(context, track, id)
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                com.shashwat.stopify.data.SongDb.markVideo(context.applicationContext, named, id)
+                if (named.name != track.name) com.shashwat.stopify.data.SongDb.markVideo(context.applicationContext, track, id)
+            }
+        }
+    }
+
     // Cegah suara dobel kalau audio dinyalakan dari notifikasi.
     LaunchedEffect(audio.isPlaying, handed) { if (handed && audio.isPlaying) player.pause() }
 
@@ -385,7 +422,10 @@ internal fun YtVideoLayer(
 
     Box(Modifier.zIndex(10f).fillMaxSize().background(Color.Black)) {
         AndroidView({ web }, Modifier.fillMaxSize())
-        if (revealed && videoId == null) Text(if (ids == null) "Mencari video…" else "Video tidak tersedia", Modifier.align(Alignment.Center), color = Color.White)
+        var started by remember(track.id, videoId) { mutableStateOf(false) }
+        LaunchedEffect(tick, videoId) { if (videoId != null && tick.id == videoId && tick.state == 1) started = true }
+        if (revealed && !started) SpinningCover(track.coverUrl)
+        if (revealed && videoId == null && ids != null) Text("Video tidak tersedia", Modifier.align(Alignment.Center), color = Color.White)
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.
@@ -484,6 +524,21 @@ internal fun YtVideoLayer(
             val picked = VideoPick.saved(context, track) != null
             ClipGrid(found, videoId, ::choose, if (picked) ::reset else null)
         }
+    }
+}
+
+/** Layar transisi: cover bulat berputar di latar hitam. */
+@Composable
+private fun SpinningCover(url: String?) {
+    val angle by rememberInfiniteTransition(label = "cover").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(8000, easing = LinearEasing)), label = "angle"
+    )
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        coil.compose.AsyncImage(
+            model = url, contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.aspectRatio(1f).graphicsLayer { rotationZ = angle }.clip(CircleShape)
+        )
     }
 }
 

@@ -115,6 +115,28 @@ object SongDb {
         )
     }
 
+    /** Link video yang sudah terbukti benar (ditonton lebih dari separuh); null = dihapus lagi. */
+    @Synchronized
+    fun markVideo(context: Context, track: SpotifyTrack, videoId: String?) {
+        fun key(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val db = read(context)
+        var changed = false
+        db.keys().forEach { sha ->
+            val e = db.getJSONObject(sha)
+            val copies = e.optJSONArray("uris")
+            val same = e.optString("uri") == track.uri ||
+                (copies != null && (0 until copies.length()).any { copies.getString(it) == track.uri }) ||
+                (key(track.name).isNotEmpty() && key(e.optString("title")) == key(track.name) &&
+                    key(e.optString("artist")) == key(track.artist))
+            if (!same) return@forEach
+            if (videoId == null) e.remove("video")
+            else e.put("video", "https://www.youtube.com/watch?v=$videoId").put("videoValid", true)
+            if (videoId == null) e.remove("videoValid")
+            changed = true
+        }
+        if (changed) write(context, db)
+    }
+
     fun songs(context: Context): List<Pair<String, JSONObject>> {
         val db = read(context)
         return db.keys().asSequence().map { it to db.getJSONObject(it) }.filter { it.second.optBoolean("here") }.toList()
@@ -305,6 +327,8 @@ object SongDb {
         val latest = read(context)
         db.keys().forEach { key ->
             val now = latest.optJSONObject(key)
+            // Link video yang dicatat selama scan juga tidak boleh tertimpa.
+            if (now != null && now.has("video")) db.getJSONObject(key).put("video", now.getString("video")).put("videoValid", true)
             if (now != null && now.optBoolean("parsed")) {
                 db.getJSONObject(key).put("artist", now.getString("artist")).put("title", now.getString("title")).put("parsed", true)
             }
