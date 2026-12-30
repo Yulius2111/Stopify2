@@ -45,6 +45,21 @@ object SpotifyLink {
             fun like(uri: String, liked: Boolean) {
                 main.post { handleLike(uri, liked) }
             }
+
+            @JavascriptInterface
+            fun swipe(free: Boolean) {
+                main.post { (web.parent as? DiscoveryHost)?.free = free }
+            }
+
+            @JavascriptInterface
+            fun reload() {
+                main.post { (web.parent as? DiscoveryHost)?.reload() ?: web.reload() }
+            }
+
+            @JavascriptInterface
+            fun ready() {
+                main.post { (web.parent as? DiscoveryHost)?.uncover() }
+            }
         }, "StopifyLink")
         WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, setOf("https://open.spotify.com"))
     }
@@ -152,6 +167,38 @@ object SpotifyLink {
                 waiting = setTimeout(function() { waiting = 0; closePopups(); }, 500);
             }).observe(document, { childList: true, subtree: true });
 
+            // Dialog "You are listening on": langsung lanjut tanpa sempat tampil (pemutarnya milik aplikasi).
+            function autoContinue() {
+                var buttons = document.querySelectorAll('button');
+                for (var n = 0; n < buttons.length; n++) {
+                    var b = buttons[n];
+                    if (!/^(continue|lanjutkan)$/i.test(b.textContent.trim())) continue;
+                    var box = b.parentElement;
+                    for (var i = 0; box && i < 4; i++, box = box.parentElement) {
+                        if (!/you are listening on|listen on this (phone|device)|anda mendengarkan di/i.test(box.textContent)) continue;
+                        for (var o = box; o && o !== document.body; o = o.parentElement) {
+                            if (getComputedStyle(o).position === 'fixed' || o.tagName === 'DIALOG') {
+                                o.style.opacity = '0';
+                                break;
+                            }
+                        }
+                        b.click();
+                        return;
+                    }
+                }
+            }
+            new MutationObserver(autoContinue).observe(document, { childList: true, subtree: true });
+
+            // Geser di judul atau area kosong memindahkan tab; daftar yang bisa digeser tetap milik web.
+            document.addEventListener('touchstart', function(event) {
+                var free = true;
+                for (var e = event.target; e && e.nodeType === 1; e = e.parentElement) {
+                    if (e.tagName === 'INPUT' || (e.scrollWidth > e.clientWidth + 8 &&
+                        /auto|scroll/.test(getComputedStyle(e).overflowX))) { free = false; break; }
+                }
+                StopifyLink.swipe(free);
+            }, { capture: true, passive: true });
+
             // Tampilan bersih: gaya ini menyembunyikan menu bawah, pemutar web, iklan, dan footer.
             // Nama elemennya diambil dari HTML asli web player mobile.
             var style = document.createElement('style');
@@ -220,23 +267,27 @@ object SpotifyLink {
                 armed = false;
                 if (!cancelled && pulled > 120) {
                     reloading = true;
-                    showSpinner(72, true);
+                    dropSpinner();
                     try { sessionStorage.setItem('stopifyReload', '1'); } catch (e) {}
-                    setTimeout(function() { location.reload(); }, 250);
+                    // Halaman lama difoto dulu oleh aplikasi, baru dimuat ulang (tidak berkedip).
+                    setTimeout(function() { StopifyLink.reload(); reloading = false; }, 80);
                 } else dropSpinner();
             }
             document.addEventListener('touchend', function() { release(false); }, true);
             document.addEventListener('touchcancel', function() { release(true); }, true);
 
-            // Loading tetap tampil setelah muat ulang sampai isi halaman muncul (maksimal 10 detik).
+            // Foto halaman lama baru dibuka setelah gambar halaman baru muncul (maksimal 10 detik).
             try {
                 if (sessionStorage.getItem('stopifyReload')) {
                     sessionStorage.removeItem('stopifyReload');
                     var tries = 0;
                     var wait = setInterval(function() {
-                        if (!spinner) showSpinner(72, true);
-                        var ready = document.querySelectorAll('.mainContent img').length > 2;
-                        if (ready || ++tries > 50) { clearInterval(wait); dropSpinner(); }
+                        var loaded = Array.prototype.filter.call(document.querySelectorAll('.mainContent img'),
+                            function(img) { return img.complete && img.naturalWidth > 0; }).length;
+                        if (loaded > 2 || ++tries > 50) {
+                            clearInterval(wait);
+                            setTimeout(function() { StopifyLink.ready(); }, 300);
+                        }
                     }, 200);
                 }
             } catch (e) {}

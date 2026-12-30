@@ -539,12 +539,20 @@ fun SpotifyLoginWebView(
     initialCookies: String = "",
     onCookiesFound: (String) -> Unit,
     onTokenFound: (String) -> Unit,
-    onClientTokenFound: (String) -> Unit = {}
+    onClientTokenFound: (String) -> Unit = {},
+    keepAlive: Boolean = false,
+    onSwipe: (Float) -> Unit = {},
+    onSwipeEnd: (Float) -> Unit = {}
 ) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
+        update = { host ->
+            host.onSwipe = onSwipe
+            host.onSwipeEnd = onSwipeEnd
+        },
         factory = { ctx ->
-            WebView(ctx).apply {
+            val session = initialCookies.substringAfter("sp_dc=", "").substringBefore(';')
+            DiscoveryHost.obtain(ctx, session, keepAlive) { WebView(ctx).apply {
                 com.shashwat.stopify.data.WifiGate.guard(this)
                 layoutParams = android.view.ViewGroup.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -715,7 +723,7 @@ fun SpotifyLoginWebView(
                 } else {
                     loadUrl("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F")
                 }
-            }
+            } }
         }
     )
 }

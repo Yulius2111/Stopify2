@@ -387,7 +387,12 @@ fun SimpLibraryScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         // Tiap tab satu halaman: ikut jari, mengecil sedikit saat digeser.
-        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded && pager.currentPage != LibraryFilter.PLAYLISTS.ordinal, modifier = Modifier.fillMaxSize()) { page ->
+        HorizontalPager(
+            state = pager,
+            userScrollEnabled = !isSearchExpanded && pager.settledPage != LibraryFilter.PLAYLISTS.ordinal,
+            // Dari Home, Discovery disiapkan lebih dulu supaya tidak berkedip saat dibuka.
+            beyondViewportPageCount = if (pager.settledPage == LibraryFilter.ALL.ordinal) 1 else 0,
+            modifier = Modifier.fillMaxSize()) { page ->
             val selectedFilter = LibraryFilter.values()[page]
             // Filter and sort playlists & folders
             val filteredPlaylists = remember(playlists, searchQuery, selectedSort, selectedFilter) {
@@ -433,6 +438,15 @@ fun SimpLibraryScreen(
                         clip = false
                         return@graphicsLayer
                     }
+                    // Discovery (web) hanya bergeser: tanpa mengecil atau memudar, supaya tidak berkedip.
+                    if (position < LibraryFilter.ALL.ordinal) {
+                        translationX = 0f
+                        alpha = 1f
+                        scaleX = 1f
+                        scaleY = 1f
+                        clip = false
+                        return@graphicsLayer
+                    }
                     val away = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                     val moving = (away * 5f).coerceAtMost(1f)
                     scaleX = 1f - 0.1f * moving
@@ -448,7 +462,7 @@ fun SimpLibraryScreen(
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
-                    SpotifyDiscovery(client)
+                    SpotifyDiscovery(client, pager)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
                     SideEffect { setMapCovered(!backEnabled) }
                     ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
@@ -1535,7 +1549,9 @@ fun DownloadJobRow(job: com.shashwat.stopify.data.DownloadJob, onCancel: () -> U
 
 /** Tab Discovery: web player Spotify satu halaman penuh, di antara tab atas dan mini player. */
 @Composable
-private fun SpotifyDiscovery(client: SpotifyWebClient) {
+private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.foundation.pager.PagerState) {
+    val scope = rememberCoroutineScope()
+    val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
     Box(
         Modifier.fillMaxSize().background(Color(0xFF121212))
             .statusBarsPadding().navigationBarsPadding()
@@ -1544,7 +1560,15 @@ private fun SpotifyDiscovery(client: SpotifyWebClient) {
         SpotifyLoginWebView(
             initialCookies = client.cookieHeaderString,
             onCookiesFound = {},
-            onTokenFound = {}
+            onTokenFound = {},
+            keepAlive = true,
+            onSwipe = { pager.dispatchRawDelta(it) },
+            onSwipeEnd = { velocity ->
+                val here = LibraryFilter.PLAYLISTS.ordinal
+                val moved = pager.currentPage + pager.currentPageOffsetFraction - here
+                val next = velocity < -fling || (moved > 0.35f && velocity <= fling)
+                scope.launch { pager.animateScrollToPage(if (next) here + 1 else here) }
+            }
         )
     }
 }
