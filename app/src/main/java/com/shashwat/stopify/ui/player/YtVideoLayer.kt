@@ -86,11 +86,6 @@ private const val NO_SUGGESTIONS = """(function(){var s=document.createElement('
 s.textContent='[class*=ytp-ce-],[class*=videowall],[class*=endscreen],[class*=fullscreen-grid],[class*=suggest],.ytp-ce-element,.ytp-endscreen-content,.html5-endscreen,.ytp-fullscreen-grid,.ytp-videowall-still,.ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-cards-button,.ytp-cards-teaser,.iv-branding{display:none!important;visibility:hidden!important;pointer-events:none!important}';
 (function add(){var r=document.head||document.documentElement;if(r)r.appendChild(s);else setTimeout(add,30)})()})();"""
 
-// Disuntikkan juga: YouTube mengecilkan lagu yang keras, volume videonya disamakan lagi dengan volume pemutar.
-private const val TRUE_VOLUME = """(function(){function fix(e){var v=e.target,m=document.getElementById('movie_player');
-if(v.tagName!=='VIDEO'||!m||!m.getVolume)return;var w=m.getVolume()/100;if(Math.abs(v.volume-w)>0.01)v.volume=w}
-addEventListener('volumechange',fix,true);addEventListener('playing',fix,true)})();"""
-
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)
 
 private class VideoBridge(val web: WebView, val onTick: (Tick) -> Unit, val onError: () -> Unit) {
@@ -156,7 +151,7 @@ internal fun YtVideoLayer(
         }.also { w ->
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(
-                    w, NO_SUGGESTIONS + TRUE_VOLUME, setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
+                    w, NO_SUGGESTIONS, setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
                 )
             }
             w.addJavascriptInterface(VideoBridge(w, { tick = it }, { failed() }), "app")
@@ -188,34 +183,16 @@ internal fun YtVideoLayer(
         player.setVolume(0f)
         player.seekTo((tick.time * 1000).toLong())
         if (paused) { player.setVolume(1f); onClose(); return }
-        player.setFocusHandling(false)
         player.play()
         scope.launch {
             // Tunggu audio berbunyi, lalu silang pendek: video mengecil, audio membesar.
             var waited = 0
             while (!player.playbackState.value.isPlaying && waited++ < 20) delay(50)
-            delay(150)
-            // Samakan posisi: audio baru berbunyi agak belakangan, videonya sudah jalan terus.
-            val answer = kotlinx.coroutines.CompletableDeferred<Float?>()
-            web.evaluateJavascript("p.getCurrentTime()") { answer.complete(it.toFloatOrNull()) }
-            val now = answer.await()
-            if (now != null) {
-                player.updateProgress()
-                val drift = now - player.playbackState.value.currentPositionMs / 1000f
-                if (kotlin.math.abs(drift) > 0.12f) {
-                    player.seekTo(((now + drift) * 1000).toLong().coerceAtLeast(0L))
-                    delay(150)
-                    waited = 0
-                    while (!player.playbackState.value.isPlaying && waited++ < 20) delay(50)
-                }
-            }
             for (step in 1..10) {
                 js("p.setVolume(${100 - step * 10})")
                 player.setVolume(step / 10f)
                 delay(40)
             }
-            js("p.pauseVideo()")
-            player.setFocusHandling(true)
             onClose()
         }
     }
@@ -270,7 +247,6 @@ internal fun YtVideoLayer(
                 bars?.show(WindowInsetsCompat.Type.systemBars())
             }
             web.destroy()
-            player.setFocusHandling(true)
             player.setVolume(1f)
         }
     }
@@ -282,7 +258,6 @@ internal fun YtVideoLayer(
     }
 
     LaunchedEffect(track.id) {
-        player.setFocusHandling(true)
         js("p.stopVideo()")
         // Belum siap: lagu berbunyi dari audio dulu.
         if (revealed && !fresh) player.fadeIn()
@@ -396,7 +371,6 @@ internal fun YtVideoLayer(
             while (tick.state != 1) delay(100)
         }
         revealed = true
-        player.setFocusHandling(false)
         js("p.setVolume(0);p.unMute()")
         for (step in 1..15) {
             js("p.setVolume(${step * 100 / 15})")
@@ -404,7 +378,6 @@ internal fun YtVideoLayer(
             delay(80)
         }
         player.pause()
-        player.setFocusHandling(true)
         player.setVolume(1f)
         handed = true
         VideoPick.setLast(context, track, id) // video yang benar-benar diputar

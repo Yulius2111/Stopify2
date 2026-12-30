@@ -476,15 +476,6 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         exoPlayer?.play()
     }
 
-    /** Dimatikan sebentar saat silang audio/video, supaya audio tidak diputus ketika video bersuara. */
-    fun setFocusHandling(on: Boolean) {
-        val attributes = AudioAttributes.Builder()
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .setUsage(C.USAGE_MEDIA)
-            .build()
-        exoPlayer?.setAudioAttributes(attributes, on)
-    }
-
     fun play() {
         exoPlayer?.play()
     }
