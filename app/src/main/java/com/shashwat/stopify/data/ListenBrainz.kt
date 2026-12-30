@@ -286,7 +286,7 @@ object ListenBrainz {
         val app = context.applicationContext
         val token = token(app) ?: return@withContext
         val name = user(app) ?: return@withContext
-        if (!force && System.currentTimeMillis() - lastSync < 60_000L) return@withContext
+        if (!force && System.currentTimeMillis() - lastSync < 15_000L) return@withContext
         mutex.withLock<Unit> {
             status = "Menyinkronkan..."
             try {

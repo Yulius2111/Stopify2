@@ -7,6 +7,7 @@ import com.shashwat.stopify.data.WifiGate
 class StopifyApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.shashwat.stopify.data.Liked.app = this
         WifiGate.install(this)
         com.shashwat.stopify.data.Offline.install(this)
         SongDb.warmUp(this)

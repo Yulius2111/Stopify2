@@ -2226,6 +2226,7 @@ class SpotifyWebClient {
                         put("durationMs", track.durationMs)
                         put("albumUri", track.albumUri ?: "")
                         put("artistUri", track.artistUri ?: "")
+                        put("at", System.currentTimeMillis())
                     }
                     metaObj.put(track.id, tObj)
                 } else {
@@ -2236,6 +2237,9 @@ class SpotifyWebClient {
                 Log.w(TAG, "Failed updating local favorites pref", e)
             }
         }
+
+        // Liked Songs milik aplikasi: akun Spotify tidak diubah.
+        if (Liked.OWN.isNotEmpty()) return@withContext Result.success(true)
 
         // 2. Sync with Spotify Account using GraphQL mutation (Spotui flow - works reliably with web tokens)
         var onlineSynced = false
@@ -2364,6 +2368,13 @@ class SpotifyWebClient {
     }
 
     suspend fun fetchLikedSongs(prefs: android.content.SharedPreferences? = null): Result<List<SpotifyTrack>> = withContext(Dispatchers.IO) {
+        val context = Liked.app
+        val store = context?.getSharedPreferences("stopify_prefs", android.content.Context.MODE_PRIVATE)
+        if (context != null && store?.getBoolean(Liked.OWN, false) == true) {
+            val own = Liked.songs(context)
+            synchronized(favoriteTrackIds) { favoriteTrackIds.addAll(Liked.ids(context)) }
+            return@withContext Result.success(own.distinctBy { likedKey(it) ?: it.id })
+        }
         val token = getAccessToken().getOrElse { FALLBACK_BEARER_TOKEN }
         val clientToken = customClientToken ?: CLIENT_TOKEN
         val onlineList = mutableListOf<SpotifyTrack>()
@@ -2597,6 +2608,9 @@ class SpotifyWebClient {
             }
             prefs?.edit()?.putString(Liked.NAMES, names.toString())?.putStringSet("favorite_tracks_set", allIds)?.apply()
         }
+
+        // Spotify sudah menjawab: salin jadi milik aplikasi, sesudah ini tidak dibaca dari Spotify lagi.
+        if (onlineList.isNotEmpty()) store?.let { Liked.adopt(it, mergedList) }
 
         // Satu lagu satu baris: dua sumber Spotify dan versi beda id digabung.
         Result.success(mergedList.distinctBy { it.id }.distinctBy { likedKey(it) ?: it.id })

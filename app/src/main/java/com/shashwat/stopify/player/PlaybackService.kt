@@ -110,8 +110,8 @@ class PlaybackService : MediaSessionService() {
             com.shashwat.stopify.data.ListenBrainz.onFavorite(this, track, !wasLiked)
             if (wasLiked) {
                 set.removeAll(com.shashwat.stopify.data.Liked.variants(this, track).map { it.id }.toSet())
-            } else set.add(track.id)
-            prefs.edit().putStringSet(FAVORITES, set).apply()
+                prefs.edit().putStringSet(FAVORITES, set).apply()
+            } else com.shashwat.stopify.data.Liked.add(this, track)
         }
     }
 

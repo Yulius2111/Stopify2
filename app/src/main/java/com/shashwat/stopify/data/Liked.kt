@@ -12,6 +12,49 @@ object Liked {
     private const val META = "favorite_tracks_meta"
     const val NAMES = "liked_names" // nama lagu liked yang datang dari Spotify (tidak ada di META)
 
+    /** true sesudah lagu lama dari Spotify disalin: Liked Songs sepenuhnya milik aplikasi. */
+    const val OWN = "liked_own"
+
+    /** Application context, diisi saat aplikasi mulai. */
+    var app: Context? = null
+
+    /** Love dari notifikasi saat layar utama tidak ada: simpan juga data lagunya. */
+    fun add(context: Context, track: SpotifyTrack) {
+        val meta = json(context, META).put(
+            track.id, JSONObject().put("id", track.id).put("uri", track.uri).put("name", track.name)
+                .put("artist", track.artist).put("album", track.album).put("coverUrl", track.coverUrl.orEmpty())
+                .put("durationMs", track.durationMs).put("at", System.currentTimeMillis())
+        )
+        prefs(context).edit().putString(META, meta.toString()).putStringSet(SET, ids(context) + track.id).apply()
+    }
+
+    /** Daftar Liked Songs milik aplikasi: yang terbaru di-love di atas, urutannya sama di semua perangkat. */
+    fun songs(context: Context): List<SpotifyTrack> {
+        val meta = json(context, META)
+        val states = json(context, "lb_likes")
+        fun at(t: SpotifyTrack): Long {
+            val synced = key(context, t)?.let { states.optJSONObject(it)?.optLong("at") } ?: 0L
+            return if (synced > 0L) synced else meta.optJSONObject(t.id)?.optLong("at") ?: 0L
+        }
+        return entries(context).map { it to at(it) }
+            .sortedWith(compareByDescending<Pair<SpotifyTrack, Long>> { it.second }
+                .thenBy { it.first.name.lowercase() }.thenBy { it.first.id })
+            .map { it.first }
+    }
+
+    /** Sekali saja: salin lagu dari Spotify ke catatan aplikasi. */
+    fun adopt(context: android.content.SharedPreferences, tracks: List<SpotifyTrack>) {
+        val meta = runCatching { JSONObject(context.getString(META, "{}").orEmpty()) }.getOrDefault(JSONObject())
+        tracks.forEach {
+            if (!meta.has(it.id)) meta.put(
+                it.id, JSONObject().put("id", it.id).put("uri", it.uri).put("name", it.name)
+                    .put("artist", it.artist).put("album", it.album).put("coverUrl", it.coverUrl.orEmpty())
+                    .put("durationMs", it.durationMs).put("at", 1L)
+            )
+        }
+        context.edit().putString(META, meta.toString()).putBoolean(OWN, true).apply()
+    }
+
     /** Perubahan pada kunci-kunci ini berarti status love perlu dibaca ulang. */
     fun affects(prefKey: String?) = prefKey == SET || prefKey == META || prefKey == NAMES
 
