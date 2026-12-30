@@ -37,8 +37,8 @@ object SpotifyLink {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         web.addJavascriptInterface(object {
             @JavascriptInterface
-            fun play(context: String, track: String, index: Int) {
-                main.post { handlePlay(web, context, track, index) }
+            fun play(context: String, track: String, index: Int, page: String) {
+                main.post { handlePlay(web, context, track, index, page) }
             }
 
             @JavascriptInterface
@@ -64,7 +64,7 @@ object SpotifyLink {
         WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, setOf("https://open.spotify.com"))
     }
 
-    private fun handlePlay(web: WebView, context: String, track: String, index: Int) {
+    private fun handlePlay(web: WebView, context: String, track: String, index: Int, page: String) {
         val client = client ?: return
         val id = "$context|$track|$index"
         val now = System.currentTimeMillis()
@@ -79,6 +79,11 @@ object SpotifyLink {
                 context.contains(":album:") -> client.fetchAlbumTracks(context).getOrDefault(emptyList())
                 context.contains(":artist:") -> client.fetchArtistTopTracks(context).getOrDefault(emptyList())
                 else -> emptyList()
+            }
+            // Gagal atau lagunya tidak ada: pakai daftar yang sudah tampil di halaman web.
+            if (list.isEmpty() || (track.isNotEmpty() && list.none { it.uri == track })) {
+                val shown = fromPage(page)
+                if (shown.isNotEmpty() && (track.isEmpty() || shown.any { it.uri == track })) list = shown
             }
             var start = list.indexOfFirst { it.uri == track }
             if (start < 0 && track.isEmpty()) start = index.coerceAtLeast(0)
@@ -98,6 +103,20 @@ object SpotifyLink {
             close()
         }
     }
+
+    private fun fromPage(page: String): List<SpotifyTrack> = runCatching {
+        val array = org.json.JSONArray(page)
+        (0 until array.length()).map { i ->
+            val item = array.getJSONObject(i)
+            val uri = item.getString("uri")
+            SpotifyTrack(
+                id = uri.substringAfterLast(':'), uri = uri, name = item.getString("name"),
+                artist = item.optString("artist"), album = item.optString("album"),
+                coverUrl = item.optString("cover").ifEmpty { null },
+                durationMs = item.optLong("duration")
+            )
+        }
+    }.getOrDefault(emptyList())
 
     private fun handleLike(uri: String, liked: Boolean) {
         scope.launch { find(uri)?.let { onLike(it, liked) } }
@@ -292,6 +311,95 @@ object SpotifyLink {
                 }
             } catch (e) {}
 
+            // Daftar lagu tiap halaman, diambil dari data yang diterima web itu sendiri.
+            var lists = {};
+            function pageUri() {
+                var m = location.pathname.match(/\/(artist|album|playlist)\/([A-Za-z0-9]+)/);
+                if (m) return 'spotify:' + m[1] + ':' + m[2];
+                return location.pathname.indexOf('/collection/tracks') >= 0 ? 'collection' : '';
+            }
+            function key(uri) { return uri.indexOf('collection') >= 0 ? 'collection' : uri; }
+            function best(sources) {
+                return sources && sources.length ? sources.slice().sort(function(a, b) {
+                    return (b.width || 0) - (a.width || 0); })[0].url : '';
+            }
+            function gather(node, out, seen, base, depth) {
+                if (!node || typeof node !== 'object' || depth > 14) return;
+                var t = node, uri = node.uri || node._uri;
+                if (node._uri && node.data) t = node.data;
+                if (typeof uri === 'string' && uri.indexOf('spotify:track:') === 0 && t.name) {
+                    if (!seen[uri]) {
+                        seen[uri] = 1;
+                        var album = t.albumOfTrack || {};
+                        var artists = (t.artists && t.artists.items) || [];
+                        out.push({
+                            uri: uri, name: t.name,
+                            artist: artists.map(function(a) { return (a.profile && a.profile.name) || a.name || ''; })
+                                .join(', ') || base.artist,
+                            album: album.name || base.album,
+                            cover: best(album.coverArt && album.coverArt.sources) || base.cover,
+                            duration: ((t.duration || t.trackDuration || {}).totalMilliseconds) || 0
+                        });
+                    }
+                    return;
+                }
+                for (var k in node) gather(node[k], out, seen, base, depth + 1);
+            }
+            function keep(uri, root) {
+                if (!uri || !root) return;
+                var base = { artist: '', album: '', cover: '' }, part = root;
+                if (uri.indexOf(':artist:') >= 0) {
+                    part = root.discography && root.discography.topTracks;
+                    base.artist = (root.profile && root.profile.name) || '';
+                } else if (uri.indexOf(':album:') >= 0) {
+                    part = root.tracksV2 || root.tracks;
+                    base.album = root.name || '';
+                    base.cover = best(root.coverArt && root.coverArt.sources);
+                }
+                if (!part) return;
+                var old = lists[key(uri)] || [], seen = {};
+                old.forEach(function(t) { seen[t.uri] = 1; });
+                var out = old.slice();
+                gather(part, out, seen, base, 0);
+                lists[key(uri)] = out;
+            }
+            function collect(text) {
+                try {
+                    var d = (typeof text === 'string' ? JSON.parse(text) : text).data;
+                    var root = d.artistUnion || d.albumUnion || d.playlistV2 ||
+                        (d.me && d.me.library && d.me.library.tracks);
+                    if (root) keep(root.uri && root.uri.indexOf('spotify:') === 0 ? root.uri : pageUri(), root);
+                } catch (e) {}
+            }
+            // Cadangan: data awal halaman, lalu tautan lagu yang tampil di layar.
+            function shown(context) {
+                var list = lists[key(context)];
+                if (list && list.length) return list;
+                try {
+                    var bytes = Uint8Array.from(atob(document.getElementById('initialState').textContent),
+                        function(c) { return c.charCodeAt(0); });
+                    keep(context, JSON.parse(new TextDecoder().decode(bytes)).entities.items[context]);
+                    list = lists[key(context)];
+                    if (list && list.length) return list;
+                } catch (e) {}
+                if (key(pageUri()) !== key(context)) return [];
+                var out = [], seen = {};
+                var title = document.querySelector('.mainContent h1');
+                document.querySelectorAll('.mainContent a[href*="/track/"]').forEach(function(a) {
+                    var m = a.getAttribute('href').match(/\/track\/([A-Za-z0-9]+)/);
+                    var name = (a.innerText || '').split('\n')[0].trim();
+                    if (!m || !name || seen[m[1]]) return;
+                    seen[m[1]] = 1;
+                    var img = a.querySelector('img');
+                    out.push({
+                        uri: 'spotify:track:' + m[1], name: name,
+                        artist: context.indexOf(':artist:') >= 0 && title ? title.textContent : '',
+                        album: '', cover: img ? img.src : '', duration: 0
+                    });
+                });
+                return out;
+            }
+
             function read(url, text) {
                 try {
                     var j = JSON.parse(text);
@@ -299,8 +407,9 @@ object SpotifyLink {
                         var c = j.command;
                         if (c && c.endpoint === 'play') {
                             var s = (c.options && c.options.skip_to) || {};
-                            StopifyLink.play((c.context && c.context.uri) || '', s.track_uri || '',
-                                s.track_index == null ? -1 : s.track_index);
+                            var context = (c.context && c.context.uri) || '';
+                            StopifyLink.play(context, s.track_uri || '',
+                                s.track_index == null ? -1 : s.track_index, JSON.stringify(shown(context)));
                         }
                     } else if (j.operationName === 'addToLibrary' || j.operationName === 'removeFromLibrary') {
                         var found = JSON.stringify(j.variables).match(/spotify:track:[A-Za-z0-9]+/g) || [];
@@ -325,7 +434,11 @@ object SpotifyLink {
                     if (init && init.body) send(url, init.body);
                     else if (input.clone && input.method === 'POST') input.clone().blob().then(function(b) { send(url, b); });
                 } catch (e) {}
-                return oldFetch.apply(this, arguments);
+                var result = oldFetch.apply(this, arguments);
+                if (String((input && input.url) || input).indexOf('pathfinder') >= 0) {
+                    result.then(function(r) { r.clone().text().then(collect); }).catch(function() {});
+                }
+                return result;
             };
             var open = XMLHttpRequest.prototype.open, post = XMLHttpRequest.prototype.send;
             XMLHttpRequest.prototype.open = function(method, url) {
@@ -333,6 +446,15 @@ object SpotifyLink {
                 return open.apply(this, arguments);
             };
             XMLHttpRequest.prototype.send = function(body) {
+                if ((this.__url || '').indexOf('pathfinder') >= 0) {
+                    this.addEventListener('load', function() {
+                        try {
+                            if (this.responseType === 'json') collect(this.response);
+                            else if (this.responseType === 'blob') this.response.text().then(collect);
+                            else collect(this.responseText);
+                        } catch (e) {}
+                    });
+                }
                 if (body) send(this.__url || '', body);
                 return post.apply(this, arguments);
             };
