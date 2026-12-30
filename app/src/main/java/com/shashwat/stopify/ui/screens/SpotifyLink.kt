@@ -152,6 +152,95 @@ object SpotifyLink {
                 waiting = setTimeout(function() { waiting = 0; closePopups(); }, 500);
             }).observe(document, { childList: true, subtree: true });
 
+            // Tampilan bersih: gaya ini menyembunyikan menu bawah, pemutar web, iklan, dan footer.
+            // Nama elemennya diambil dari HTML asli web player mobile.
+            var style = document.createElement('style');
+            style.textContent = [
+                '.bottomFixed', '[data-testid="bottom-tab-navigation"]',
+                '[data-testid="now-playing-bar"]', '[data-testid="now-playing-widget"]',
+                '[data-testid="home-banner"]', '[data-testid="premium-banner"]',
+                '[data-testid="download-button"]', '[data-testid="masthead-footer"]',
+                '#onetrust-consent-sdk'
+            ].join(',') + '{display:none !important}' +
+                '.mainContent{--bottomMargin:0px !important}';
+            // Saat skrip jalan halaman bisa masih kosong, jadi gaya dipasang begitu elemennya ada.
+            function addStyle() {
+                var parent = document.head || document.documentElement;
+                if (parent && !style.isConnected) parent.appendChild(style);
+                return style.isConnected;
+            }
+            if (!addStyle()) {
+                var ready = new MutationObserver(function() { if (addStyle()) ready.disconnect(); });
+                ready.observe(document, { childList: true, subtree: true });
+            }
+            document.addEventListener('DOMContentLoaded', addStyle);
+
+            // Tarik ke bawah saat sudah mentok atas: muncul loading, lalu halaman dimuat ulang.
+            var spinner = null, startX = 0, startY = 0, pulled = 0, armed = false;
+            function showSpinner(y, spinning) {
+                if (!document.body) return;
+                if (!spinner || !spinner.isConnected) {
+                    spinner = document.createElement('div');
+                    spinner.style.cssText = 'position:fixed;left:50%;top:0;width:40px;height:40px;margin-left:-20px;' +
+                        'border-radius:50%;background:#282828;z-index:2147483647;pointer-events:none;';
+                    var ring = document.createElement('div');
+                    ring.style.cssText = 'width:20px;height:20px;margin:7px;border-radius:50%;' +
+                        'border:3px solid #1ed760;border-top-color:transparent;';
+                    spinner.appendChild(ring);
+                    document.body.appendChild(spinner);
+                }
+                spinner.style.transform = 'translateY(' + y + 'px)';
+                var turn = spinner.firstChild;
+                if (!spinning) turn.style.transform = 'rotate(' + (y * 4) + 'deg)';
+                else if (turn.animate) turn.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+                    { duration: 700, iterations: Infinity });
+            }
+            function dropSpinner() { if (spinner) spinner.remove(); spinner = null; }
+            function atTop(e) {
+                for (; e && e.nodeType === 1; e = e.parentElement) if (e.scrollTop > 0) return false;
+                return window.scrollY <= 0;
+            }
+            var reloading = false;
+            document.addEventListener('touchstart', function(event) {
+                pulled = 0;
+                armed = !reloading && event.touches.length === 1 && atTop(event.target);
+                if (armed) { startX = event.touches[0].clientX; startY = event.touches[0].clientY; }
+            }, { capture: true, passive: true });
+            document.addEventListener('touchmove', function(event) {
+                if (!armed) return;
+                var x = event.touches[0].clientX - startX, y = event.touches[0].clientY - startY;
+                if (!pulled && (Math.abs(x) > Math.abs(y) || y < 0)) { armed = false; return; }
+                if (y < 12 || !atTop(event.target)) { pulled = 0; dropSpinner(); return; }
+                pulled = y;
+                if (event.cancelable) event.preventDefault();
+                showSpinner(Math.min(y / 2, 72), false);
+            }, { capture: true, passive: false });
+            function release(cancelled) {
+                if (!armed) return;
+                armed = false;
+                if (!cancelled && pulled > 120) {
+                    reloading = true;
+                    showSpinner(72, true);
+                    try { sessionStorage.setItem('stopifyReload', '1'); } catch (e) {}
+                    setTimeout(function() { location.reload(); }, 250);
+                } else dropSpinner();
+            }
+            document.addEventListener('touchend', function() { release(false); }, true);
+            document.addEventListener('touchcancel', function() { release(true); }, true);
+
+            // Loading tetap tampil setelah muat ulang sampai isi halaman muncul (maksimal 10 detik).
+            try {
+                if (sessionStorage.getItem('stopifyReload')) {
+                    sessionStorage.removeItem('stopifyReload');
+                    var tries = 0;
+                    var wait = setInterval(function() {
+                        if (!spinner) showSpinner(72, true);
+                        var ready = document.querySelectorAll('.mainContent img').length > 2;
+                        if (ready || ++tries > 50) { clearInterval(wait); dropSpinner(); }
+                    }, 200);
+                }
+            } catch (e) {}
+
             function read(url, text) {
                 try {
                     var j = JSON.parse(text);
