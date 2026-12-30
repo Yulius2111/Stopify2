@@ -91,13 +91,13 @@ private const val TRUE_VOLUME = """(function(){function fix(e){var v=e.target,m=
 if(v.tagName!=='VIDEO'||!m||!m.getVolume)return;var w=m.getVolume()/100;if(Math.abs(v.volume-w)>0.01)v.volume=w}
 addEventListener('volumechange',fix,true);addEventListener('playing',fix,true)})();"""
 
-// Suara video 110%: volume pemutar mentok di 100, jadi ditambah lewat Web Audio.
+// Suara video +1 dB: volume pemutar mentok di 100, jadi ditambah lewat Web Audio.
 // Hanya disambungkan kalau Web Audio sudah jalan; kalau tidak, suara tetap 100% (tidak bisu).
 private const val VIDEO_BOOST = """(function(){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var x,g,done=new WeakSet();
 function boost(v){if(done.has(v)||x.state!=='running'||String(v.currentSrc).indexOf('blob:')!==0)return;
 try{var s=x.createMediaElementSource(v);s.connect(g);done.add(v)}catch(e){}}
 addEventListener('playing',function(e){var v=e.target;if(v.tagName!=='VIDEO')return;
-try{if(!x){x=new C();g=x.createGain();g.gain.value=1.1;g.connect(x.destination)}
+try{if(!x){x=new C();g=x.createGain();g.gain.value=1.122;g.connect(x.destination)}
 if(x.state==='running')boost(v);else x.resume().then(function(){boost(v)},function(){})}catch(e){}},true)})();"""
 
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)

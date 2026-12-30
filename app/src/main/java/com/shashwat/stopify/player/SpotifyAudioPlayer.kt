@@ -281,7 +281,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             // Keeps CPU and Wi-Fi awake while playing, so the next track can be fetched with the screen off.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        // Audio selalu 100%. Video yang dinaikkan (lihat VIDEO_BOOST di YtVideoLayer).
+        // Audio selalu 100%. Video yang dinaikkan (+1 dB, lihat VIDEO_BOOST di YtVideoLayer).
         player.volume = OUTPUT_LEVEL
 
         player.addListener(object : Player.Listener {
