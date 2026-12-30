@@ -7,7 +7,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
-import com.shashwat.stopify.data.model.SpotifyLyricLine
+import com.shashwat.stopify.data.SpotifyLyricLine
 
 /** Teks baris; baris aktif yang punya suku kata terisi terang sedikit demi sedikit. */
 @Composable

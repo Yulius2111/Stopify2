@@ -350,8 +350,7 @@ fun SimpFullPlayer(
     var plusLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
     LaunchedEffect(track.id, plusOn) {
         if (plusOn && plusLyrics == null) {
-            // Durasi belum pasti saat lagu baru mulai, jadi tidak dikirim.
-            plusLyrics = com.shashwat.stopify.data.LyricsPlus.find(lyricsContext, track, 0L)
+            plusLyrics = com.shashwat.stopify.data.LyricsPlus.find(lyricsContext, track, track.durationMs)
             if (plusLyrics == null) android.widget.Toast.makeText(lyricsContext, "Lyrics+ tidak ada, pakai lirik biasa", android.widget.Toast.LENGTH_SHORT).show()
         }
     }

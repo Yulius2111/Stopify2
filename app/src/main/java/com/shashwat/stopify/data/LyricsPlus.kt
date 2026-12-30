@@ -1,7 +1,6 @@
 package com.shashwat.stopify.data
 
 import android.content.Context
-import com.shashwat.stopify.data.model.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.File
@@ -22,7 +21,7 @@ object LyricsPlus {
         val file = File(File(context.filesDir, "lyricsplus").apply { mkdirs() }, "${track.id.hashCode()}.json")
         if (file.exists()) runCatching { parse(file.readText()) }.getOrNull()?.let { return@withContext it }
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
-        var query = "title=${enc(track.title)}&artist=${enc(track.artist)}"
+        var query = "title=${enc(track.name)}&artist=${enc(track.artist)}"
         if (durationMs > 0) query += "&duration=${durationMs / 1000}"
         // Batas total 5 detik untuk semua mirror.
         withTimeoutOrNull(5_000) {

@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 167
+- Perbaikan build Lyrics+ (import model dan nama judul lagu salah); durasi lagu ikut dikirim.
+
 ### 166
 - Tombol putar (tegak dan landscape) menjadi saklar lirik Lyrics+ per suku kata; latar abu-abu saat aktif.
 - Landscape: tombol "Sync: ON/OFF" terpisah untuk sync manual.
