@@ -6,6 +6,8 @@ import org.json.JSONObject
 
 /** Playlist simpanan, yang dihapus, dan urutannya. Di "stopify_prefs" agar ikut backup. */
 object PlaylistStore {
+    /** Pemilik untuk playlist yang di-love dari tab Discovery (isinya hanya link). */
+    const val DISCOVERY = "Discovery"
     private const val SAVED = "saved_playlists_json"
     private const val HIDDEN = "hidden_playlists"
     private const val ORDER = "playlist_order"
@@ -44,7 +46,9 @@ object PlaylistStore {
 
     fun merge(prefs: SharedPreferences, online: List<SpotifyPlaylistSummary>): List<SpotifyPlaylistSummary> {
         val gone = hidden(prefs)
-        return (online + saved(prefs)).distinctBy { it.id }.filter { it.id !in gone }
+        val mine = saved(prefs)
+        val discovery = mine.filter { it.ownerName == DISCOVERY }.associateBy { it.id }
+        return (online + mine).distinctBy { it.id }.filter { it.id !in gone }.map { discovery[it.id] ?: it }
     }
 
     fun order(prefs: SharedPreferences): List<String> = runCatching {

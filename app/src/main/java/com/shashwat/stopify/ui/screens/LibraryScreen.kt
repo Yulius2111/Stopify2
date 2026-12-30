@@ -281,6 +281,24 @@ fun SimpLibraryScreen(
         }
     }
 
+    // Playlist Discovery dibuka lewat link-nya di web; back pulang ke Home.
+    fun openPlaylist(playlist: SpotifyPlaylistSummary) {
+        if (playlist.ownerName == PlaylistStore.DISCOVERY && !com.shashwat.stopify.data.Offline.active) {
+            DiscoveryHost.openFromHome(playlist.id)
+            coroutineScope.launch { pager.scrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
+        } else onPlayCollection(playlist.uri, playlist.name)
+    }
+    LaunchedEffect(DiscoveryHost.goHome) {
+        if (DiscoveryHost.goHome) {
+            pager.scrollToPage(LibraryFilter.ALL.ordinal)
+            DiscoveryHost.goHome = false
+        }
+    }
+    // Pindah tab sendiri: back kembali seperti biasa.
+    LaunchedEffect(pager.settledPage) {
+        if (pager.settledPage != LibraryFilter.PLAYLISTS.ordinal) DiscoveryHost.fromHome = false
+    }
+
     // Back di tab Artists kembali ke Local, bukan keluar aplikasi.
     androidx.activity.compose.BackHandler(enabled = backEnabled && !isSearchExpanded && selectedFilter == LibraryFilter.ARTISTS) {
         openTab(LibraryFilter.DEVICE)
@@ -720,7 +738,7 @@ fun SimpLibraryScreen(
                                         PlaylistListItem(
                                             playlist = playlist,
                                             accentColor = accentGreen,
-                                            onClick = { if (dragId == null) onPlayCollection(playlist.uri, playlist.name) },
+                                            onClick = { if (dragId == null) openPlaylist(playlist) },
                                             onMoreClick = { if (playlist.kind == LibraryKind.PLAYLIST) selectedOptionPlaylist = playlist else onPlayCollection(playlist.uri, playlist.name) }
                                         )
                                     }
@@ -809,7 +827,7 @@ fun SimpLibraryScreen(
                                         PlaylistListItem(
                                             playlist = playlist,
                                             accentColor = accentGreen,
-                                            onClick = { if (dragId == null) onPlayCollection(playlist.uri, playlist.name) },
+                                            onClick = { if (dragId == null) openPlaylist(playlist) },
                                             onMoreClick = { if (playlist.kind == LibraryKind.PLAYLIST) selectedOptionPlaylist = playlist else onPlayCollection(playlist.uri, playlist.name) }
                                         )
                                     }
@@ -827,7 +845,7 @@ fun SimpLibraryScreen(
                                                 PlaylistGridCard(
                                                     playlist = playlist,
                                                     accentColor = accentGreen,
-                                                    onClick = { onPlayCollection(playlist.uri, playlist.name) },
+                                                    onClick = { openPlaylist(playlist) },
                                                     onMoreClick = { if (playlist.kind == LibraryKind.PLAYLIST) selectedOptionPlaylist = playlist else onPlayCollection(playlist.uri, playlist.name) }
                                                 )
                                             }
@@ -1558,7 +1576,7 @@ fun DownloadJobRow(job: com.shashwat.stopify.data.DownloadJob, onCancel: () -> U
 private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.foundation.pager.PagerState, backEnabled: Boolean) {
     // Di halaman dalam web, tombol back kembali (seperti panah kecil); di halaman utamanya keluar aplikasi.
     androidx.activity.compose.BackHandler(
-        enabled = backEnabled && pager.settledPage == LibraryFilter.PLAYLISTS.ordinal && DiscoveryHost.deep
+        enabled = backEnabled && pager.settledPage == LibraryFilter.PLAYLISTS.ordinal && (DiscoveryHost.deep || DiscoveryHost.fromHome)
     ) { DiscoveryHost.back() }
     val scope = rememberCoroutineScope()
     val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }

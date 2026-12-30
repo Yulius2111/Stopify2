@@ -153,11 +153,46 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
             if (kept?.web !== web) return
             val path = android.net.Uri.parse(url ?: return).path.orEmpty().trim('/')
             deep = path.isNotEmpty() && !path.matches(Regex("intl-[a-z]+"))
+            if (!fromHome) return
+            val at = web.copyBackForwardList().currentIndex
+            if (entry < 0) {
+                if (path.endsWith(opened)) entry = at
+            } else if (at < entry || !deep) leave() // termasuk panah kecil di halaman web
+        }
+
+        /** true selama halaman dibuka dari playlist di Home. */
+        var fromHome by mutableStateOf(false)
+        /** Diminta kembali ke tab Home. */
+        var goHome by mutableStateOf(false)
+        private var opened = ""
+        private var entry = -1
+        private var pending: String? = null
+
+        /** Hanya membuka link playlist-nya, tidak mengimpor lagu apa pun. */
+        fun openFromHome(id: String) {
+            opened = "playlist/$id"
+            entry = -1
+            fromHome = true
+            val url = "https://open.spotify.com/$opened"
+            val web = kept?.web
+            if (web == null) pending = url
+            else if (web.url?.substringBefore('?')?.endsWith(opened) == true) entry = web.copyBackForwardList().currentIndex
+            else web.loadUrl(url)
+        }
+
+        private fun leave() {
+            fromHome = false
+            goHome = true
         }
 
         /** Sama dengan panah kecil di halaman web. */
         fun back() {
             val web = kept?.web ?: return
+            if (fromHome && (!web.canGoBack() || web.url?.substringBefore('?')?.endsWith(opened) == true)) {
+                if (web.canGoBack()) web.goBack()
+                leave()
+                return
+            }
             if (web.canGoBack()) web.goBack() else web.loadUrl("https://open.spotify.com/")
         }
 
@@ -166,6 +201,8 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
             val old = kept
             if (keep && old != null && old.context === context && keptSession == session) {
                 (old.parent as? ViewGroup)?.removeView(old)
+                pending?.let { old.web.loadUrl(it) }
+                pending = null
                 return old
             }
             val host = DiscoveryHost(context, create())
@@ -178,6 +215,8 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
                 kept = host
                 deep = false
                 keptSession = session
+                pending?.let { host.web.loadUrl(it) }
+                pending = null
             }
             return host
         }

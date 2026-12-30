@@ -8,6 +8,8 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.shashwat.stopify.data.PlaylistStore
+import com.shashwat.stopify.data.SpotifyPlaylistSummary
 import com.shashwat.stopify.data.SpotifyTrack
 import com.shashwat.stopify.data.SpotifyWebClient
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,12 @@ object SpotifyLink {
                 main.post { handleLike(uri, liked) }
             }
 
+            /** Love di halaman playlist: hanya link, judul, dan cover yang disimpan. */
+            @JavascriptInterface
+            fun keep(uri: String, name: String, cover: String, on: Boolean) {
+                main.post { keepPlaylist(web.context, uri, name, cover, on) }
+            }
+
             @JavascriptInterface
             fun swipe(free: Boolean) {
                 main.post { (web.parent as? DiscoveryHost)?.free = free }
@@ -74,6 +82,19 @@ object SpotifyLink {
             }
         }, "StopifyLink")
         WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, setOf("https://open.spotify.com"))
+    }
+
+    private fun keepPlaylist(context: android.content.Context, uri: String, name: String, cover: String, on: Boolean) {
+        if (!uri.startsWith("spotify:playlist:")) return
+        val prefs = context.getSharedPreferences("stopify_prefs", android.content.Context.MODE_PRIVATE)
+        val id = uri.substringAfterLast(':')
+        val mine = PlaylistStore.saved(prefs).any { it.id == id && it.ownerName == PlaylistStore.DISCOVERY }
+        if (on == mine) return
+        if (on) PlaylistStore.save(prefs, SpotifyPlaylistSummary(id, uri, name.ifBlank { "Playlist" },
+            PlaylistStore.DISCOVERY, cover.ifBlank { null }, 0))
+        else PlaylistStore.hide(prefs, id)
+        Toast.makeText(context, if (on) "Masuk ke playlist di Home" else "Dihapus dari playlist di Home",
+            Toast.LENGTH_SHORT).show()
     }
 
     private fun handlePlay(web: WebView, context: String, track: String, index: Int, page: String) {
@@ -190,6 +211,17 @@ object SpotifyLink {
             window.addEventListener('click', function(event) {
                 var el = event.target;
                 if (!el || !el.closest) return;
+                var saver = el.closest('button,[role="button"],[role="menuitem"]');
+                var here = pageUri();
+                if (saver && here.indexOf('spotify:playlist:') === 0) {
+                    var label = (saver.getAttribute('aria-label') || saver.textContent || '').trim();
+                    if (saver.getAttribute('data-testid') === 'add-button' ||
+                        /(save|add|remove).*library|(simpan|tambah|hapus).*(koleksi|pustaka)/i.test(label)) {
+                        // Tidak dicegah: web tetap menjalankan love-nya sendiri.
+                        keepList(here, !/remove|hapus/i.test(label));
+                        return;
+                    }
+                }
                 var button = el.closest('button,[role="button"]');
                 var isPlay = !!button && (/^(play|putar)(\s|$)/i.test(button.getAttribute('aria-label') || '') ||
                     /play-button/.test(button.getAttribute('data-testid') || ''));
@@ -466,10 +498,27 @@ object SpotifyLink {
                 return out;
             }
 
+            function keepList(uri, on) {
+                var title = document.querySelector('.mainContent h1');
+                var image = Array.prototype.filter.call(document.querySelectorAll('.mainContent img'),
+                    function(i) { return i.offsetWidth >= 150; })[0];
+                var meta = document.querySelector('meta[property="og:image"]');
+                StopifyLink.keep(uri, title ? title.textContent.trim() : '',
+                    image ? (image.currentSrc || image.src) : (meta ? meta.content : ''), on);
+            }
+
             function read(url, text) {
                 try {
                     var j = JSON.parse(text);
-                    if (url.indexOf('/connect-state/v1/player/command') >= 0) {
+                    var here = pageUri();
+                    if (url.indexOf('/rootlist/changes') >= 0) {
+                        (j.deltas || []).forEach(function(d) {
+                            (d.ops || []).forEach(function(op) {
+                                var change = op.add || op.rem;
+                                if (change && here && JSON.stringify(change).indexOf('"' + here + '"') >= 0) keepList(here, !!op.add);
+                            });
+                        });
+                    } else if (url.indexOf('/connect-state/v1/player/command') >= 0) {
                         var c = j.command;
                         if (c && (c.endpoint === 'play' || c.endpoint === 'resume')) {
                             var s = (c.options && c.options.skip_to) || {};
@@ -479,13 +528,15 @@ object SpotifyLink {
                                 s.track_index == null ? -1 : s.track_index, JSON.stringify(shown(context)));
                         }
                     } else if (j.operationName === 'addToLibrary' || j.operationName === 'removeFromLibrary') {
+                        if (here && JSON.stringify(j.variables).indexOf('"' + here + '"') >= 0)
+                            keepList(here, j.operationName === 'addToLibrary');
                         var found = JSON.stringify(j.variables).match(/spotify:track:[A-Za-z0-9]+/g) || [];
                         found.forEach(function(u) { StopifyLink.like(u, j.operationName === 'addToLibrary'); });
                     }
                 } catch (e) {}
             }
             function send(url, body) {
-                if (url.indexOf('/player/command') < 0 && url.indexOf('pathfinder') < 0) return;
+                if (url.indexOf('/player/command') < 0 && url.indexOf('pathfinder') < 0 && url.indexOf('/rootlist/changes') < 0) return;
                 if (typeof body === 'string') return read(url, body);
                 new Response(body).arrayBuffer().then(function(buffer) {
                     var bytes = new Uint8Array(buffer);
