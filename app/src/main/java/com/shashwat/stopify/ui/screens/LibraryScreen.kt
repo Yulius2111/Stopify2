@@ -105,7 +105,7 @@ private fun GlassTab(
 }
 
 enum class LibraryFilter(val label: String) {
-    PLAYLISTS("Playlists"),
+    PLAYLISTS("Discovery"),
     ALL("All"),
     DEVICE("Local"),
     ARTISTS("Artists")
@@ -177,7 +177,7 @@ fun SimpLibraryScreen(
     var selectedOptionPlaylist by remember { mutableStateOf<SpotifyPlaylistSummary?>(null) }
     var playlistToDelete by remember { mutableStateOf<SpotifyPlaylistSummary?>(null) }
     var spotifyRecents by remember { mutableStateOf<List<SpotifyTrack>>(emptyList()) }
-    var likedTracksCount by remember { mutableIntStateOf(0) }
+    var likedTracksCount by remember { mutableIntStateOf(com.shashwat.stopify.data.Liked.keys(context).size) }
 
     // UI state
     val pager = rememberPagerState(initialPage = LibraryFilter.ALL.ordinal) { LibraryFilter.values().size }
@@ -387,14 +387,14 @@ fun SimpLibraryScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         // Tiap tab satu halaman: ikut jari, mengecil sedikit saat digeser.
-        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded, modifier = Modifier.fillMaxSize()) { page ->
+        HorizontalPager(state = pager, userScrollEnabled = !isSearchExpanded && pager.currentPage != LibraryFilter.PLAYLISTS.ordinal, modifier = Modifier.fillMaxSize()) { page ->
             val selectedFilter = LibraryFilter.values()[page]
             // Filter and sort playlists & folders
             val filteredPlaylists = remember(playlists, searchQuery, selectedSort, selectedFilter) {
                 val byFilter = when (selectedFilter) {
                     LibraryFilter.PLAYLISTS -> playlists.filter { it.kind == LibraryKind.PLAYLIST }
                     LibraryFilter.ARTISTS -> playlists.filter { it.kind == LibraryKind.ARTIST }
-                    LibraryFilter.ALL -> playlists
+                    LibraryFilter.ALL -> if (searchQuery.isBlank()) playlists.filter { it.kind == LibraryKind.PLAYLIST } else playlists
                     else -> emptyList()
                 }
                 val filtered = if (searchQuery.isBlank()) {
@@ -417,7 +417,7 @@ fun SimpLibraryScreen(
             val listState = rememberLazyListState()
             var dragId by remember { mutableStateOf<String?>(null) }
             var dragY by remember { mutableFloatStateOf(0f) }
-            val canDrag = selectedFilter == LibraryFilter.PLAYLISTS && selectedSort == LibrarySort.RECENTS && searchQuery.isBlank()
+            val canDrag = selectedFilter == LibraryFilter.ALL && selectedSort == LibrarySort.RECENTS && searchQuery.isBlank()
 
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -447,6 +447,8 @@ fun SimpLibraryScreen(
                     onlineResults({ top(selectedFilter) }, searchQuery) { searchQuery = it }
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
+                } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
+                    SpotifyDiscovery(client)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
                     SideEffect { setMapCovered(!backEnabled) }
                     ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
@@ -508,6 +510,30 @@ fun SimpLibraryScreen(
                                             }
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    if (selectedFilter == LibraryFilter.ALL && searchQuery.isBlank()) {
+                        if (searchQuery.isBlank()) item {
+                            Row(
+                                Modifier.fillMaxWidth().pane(PaneShape)
+                                    .clickable(onClick = onOpenMostPlayed)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier.size(62.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(Brush.linearGradient(listOf(Color(0xFF7A1F00), Color(0xFFD9480F)))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("🔥", fontSize = 30.sp)
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column {
+                                    Text("Most played", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("Playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -643,28 +669,46 @@ fun SimpLibraryScreen(
                                 }
                             }
                         }
-                        if (searchQuery.isBlank()) item {
-                            Row(
-                                Modifier.fillMaxWidth().pane(PaneShape)
-                                    .clickable(onClick = onOpenMostPlayed)
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier.size(62.dp).clip(RoundedCornerShape(8.dp))
-                                        .background(Brush.linearGradient(listOf(Color(0xFF7A1F00), Color(0xFFD9480F)))),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("🔥", fontSize = 30.sp)
+                        if (searchQuery.isBlank()) {
+                            // Playlist buatan / simpanan, tepat di bawah Discover Weekly.
+                            items(shownPlaylists.filterNot { it.name.equals("Discover Weekly", true) }, key = { it.id }) { playlist ->
+                                    val drag = if (!canDrag) Modifier else Modifier.pointerInput(playlist.id) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { order = shownIds; dragId = playlist.id; dragY = 0f },
+                                            onDragEnd = { dragId = null; PlaylistStore.saveOrder(prefs, order) },
+                                            onDragCancel = { dragId = null },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragY += amount.y
+                                                val visible = listState.layoutInfo.visibleItemsInfo
+                                                val me = visible.firstOrNull { it.key == playlist.id }
+                                                if (me != null) {
+                                                    val center = me.offset + dragY + me.size / 2
+                                                    val other = visible.firstOrNull { it.key != playlist.id && it.key.toString() in order && center >= it.offset && center <= it.offset + it.size }
+                                                    if (other != null) {
+                                                        val to = order.indexOf(other.key.toString())
+                                                        order = order.toMutableList().apply { remove(playlist.id); add(to, playlist.id) }
+                                                        dragY += me.offset - other.offset
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                    Box(drag.zIndex(if (dragId == playlist.id) 1f else 0f).graphicsLayer {
+                                        translationY = if (dragId == playlist.id) dragY else 0f
+                                    }) {
+                                        PlaylistListItem(
+                                            playlist = playlist,
+                                            accentColor = accentGreen,
+                                            onClick = { if (dragId == null) onPlayCollection(playlist.uri, playlist.name) },
+                                            onMoreClick = { if (playlist.kind == LibraryKind.PLAYLIST) selectedOptionPlaylist = playlist else onPlayCollection(playlist.uri, playlist.name) }
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.width(14.dp))
-                                Column {
-                                    Text("Most played", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("Playlist", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                            item {
+                                androidx.compose.material3.TextButton(onClick = { showCreatePlaylistDialog = true }) { Text("+ Create Playlist") }
                             }
                         }
-                        if (searchQuery.isBlank()) item { SpotifyWebCard(client) }
                         if (recentTracks.isNotEmpty()) {
                             item {
                                 com.shashwat.stopify.ui.components.SectionHeader(
@@ -677,7 +721,7 @@ fun SimpLibraryScreen(
                                     track = t,
                                     isPlaying = isCurrent && playbackState.isPlaying,
                                     isCurrentTrack = isCurrent,
-                                    onClick = { onPlayTrack(t) },
+                                    onClick = { onPlayLocal(recentTracks, recentTracks.indexOf(t)) },
                                     onMoreClick = { selectedOptionTrack = t },
                                     showCover = true
                                 )
@@ -1489,41 +1533,18 @@ fun DownloadJobRow(job: com.shashwat.stopify.data.DownloadJob, onCancel: () -> U
     }
 }
 
-/** Kartu di bawah playlist: membuka web player Spotify satu layar penuh. */
+/** Tab Discovery: web player Spotify satu halaman penuh, di antara tab atas dan mini player. */
 @Composable
-private fun SpotifyWebCard(client: SpotifyWebClient) {
-    var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().pane(PaneShape).clickable { open = true }.padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun SpotifyDiscovery(client: SpotifyWebClient) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF121212))
+            .statusBarsPadding().navigationBarsPadding()
+            .padding(top = LibraryTabsHeight, bottom = 84.dp)
     ) {
-        Box(
-            Modifier.size(62.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1DB954)),
-            contentAlignment = Alignment.Center
-        ) { Text("🌐", fontSize = 30.sp) }
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text("Spotify Web", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text("Buka web player", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    if (open) androidx.compose.ui.window.Dialog(
-        onDismissRequest = { open = false },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        DisposableEffect(Unit) {
-            com.shashwat.stopify.ui.screens.SpotifyLink.close = { open = false }
-            onDispose { com.shashwat.stopify.ui.screens.SpotifyLink.close = {} }
-        }
-        Column(Modifier.fillMaxSize().background(Color(0xFF121212))) {
-            androidx.compose.material3.TextButton(onClick = { open = false }) { Text("✕ Tutup", color = Color.White) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                com.shashwat.stopify.ui.screens.SpotifyLoginWebView(
-                    initialCookies = client.cookieHeaderString,
-                    onCookiesFound = {},
-                    onTokenFound = {}
-                )
-            }
-        }
+        SpotifyLoginWebView(
+            initialCookies = client.cookieHeaderString,
+            onCookiesFound = {},
+            onTokenFound = {}
+        )
     }
 }

@@ -2370,6 +2370,7 @@ class SpotifyWebClient {
 
         var offset = 0
         var more = true
+        val pages = HashSet<String>()
         // 1. Primary: GraphQL fetchLibraryTracks query (matches Spotui, avoids Web API 429)
         while (more && offset < 10_000) {
         more = false
@@ -2409,7 +2410,7 @@ class SpotifyWebClient {
                 val json = JSONObject(resBody)
                 val items = json.optJSONObject("data")?.optJSONObject("me")?.optJSONObject("library")?.optJSONObject("tracks")?.optJSONArray("items")
                 if (items != null) {
-                    more = items.length() == 50
+                    more = items.length() == 50 && pages.add(items.toString()) // halaman berulang = selesai
                     for (i in 0 until items.length()) {
                         val elem = items.getJSONObject(i)
                         val trackWrapper = elem.optJSONObject("track") ?: continue
@@ -2480,7 +2481,7 @@ class SpotifyWebClient {
                 val json = JSONObject(text)
                 val items = json.optJSONArray("items")
                 if (items != null) {
-                    more = items.length() == 50
+                    more = items.length() == 50 && pages.add(items.toString()) // halaman berulang = selesai
                     for (i in 0 until items.length()) {
                         val tObj = items.getJSONObject(i).optJSONObject("track") ?: continue
                         val id = tObj.optString("id")

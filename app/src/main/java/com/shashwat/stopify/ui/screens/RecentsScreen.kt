@@ -101,7 +101,7 @@ fun SimpRecentsScreen(
                     isPlaying = current && playbackState.isPlaying,
                     isCurrentTrack = current,
                     // Di Most played, lagu berikutnya mengikuti peringkat.
-                    onClick = { if (mostPlayed) onPlayAll(tracks.drop(tracks.indexOf(t))) else onPlayTrack(t) },
+                    onClick = { tracks.indexOf(t).let { i -> onPlayAll(tracks.drop(i) + tracks.take(i)) } },
                     onMoreClick = { optionTrack = t },
                     showCover = true
                 )

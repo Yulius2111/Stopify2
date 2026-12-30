@@ -69,6 +69,7 @@ fun SimpSearchScreen(
     playbackState: PlaybackState,
     onMediaItemClick: (SpotifyMediaItem) -> Unit,
     onPlayTrack: (SpotifyTrack) -> Unit,
+    onPlayList: (List<SpotifyTrack>, Int) -> Unit = { l, i -> onPlayTrack(l[i]) },
     onPlayNext: (SpotifyTrack) -> Unit,
     onAddToQueue: (SpotifyTrack) -> Unit,
     onAddToPlaylist: (SpotifyTrack) -> Unit,
@@ -414,7 +415,7 @@ fun SimpSearchScreen(
                                 track = track,
                                 isPlaying = isCurrent && playbackState.isPlaying,
                                 isCurrentTrack = isCurrent,
-                                onClick = { onPlayTrack(track) },
+                                onClick = { onPlayList(songs.map { it.toTrack() }, songs.indexOf(songItem)) },
                                 onMoreClick = { selectedOptionTrack = track }
                             )
                         }

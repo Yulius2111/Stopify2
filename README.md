@@ -10,6 +10,17 @@
 
 ## Catatan update (kumulatif)
 
+### 143
+- Antrean maksimal 20 lagu dari daftar asal saja (Local, playlist, pencarian, web, riwayat), tidak dicampur offline/online.
+- Daftar isi 1-3 lagu: sisanya diisi dari luar dengan jenis yang sama.
+- Tombol Shuffle di Queue: campur bebas offline dan online, tanpa lagu kembar (menggantikan shuffle peta di layar Queue).
+
+### 142
+- Home: Most played paling atas; playlist tampil di bawah Discover Weekly.
+- Tab Playlists menjadi Discovery: web Spotify satu halaman penuh (kartu Spotify Web dihapus).
+- Pop-up yang muncul sendiri di web Spotify ditutup otomatis.
+- Jumlah Liked Songs langsung tampil, tidak menunggu Spotify.
+
 ### 141
 - Tanpa perubahan fitur. ZIP hanya berisi file yang berubah atau baru sejak versi 137 (gabungan 138-140), plus README dan build.yml.
 

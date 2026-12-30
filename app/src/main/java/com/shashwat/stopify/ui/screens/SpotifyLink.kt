@@ -126,6 +126,32 @@ object SpotifyLink {
             };
             window.__stopifyStop = function() { media.forEach(function(m) { m.pause(); }); };
 
+            // Pop-up yang muncul sendiri (iklan Premium dan lainnya) langsung ditutup.
+            var touched = 0;
+            ['touchstart', 'keydown'].forEach(function(t) {
+                document.addEventListener(t, function() { touched = Date.now(); }, true);
+            });
+            function closePopups() {
+                if (Date.now() - touched < 2500) return;
+                document.querySelectorAll('button, [role="button"]').forEach(function(b) {
+                    var label = b.getAttribute('aria-label') || '';
+                    var close = /^(close|dismiss|tutup)/i.test(label);
+                    if (!close && b.querySelector('svg') && !b.textContent.trim() && !label) {
+                        var box = b.parentElement;
+                        for (var i = 0; box && i < 4 && !close; i++, box = box.parentElement) {
+                            var text = box.textContent;
+                            close = text.length < 700 && text.indexOf('Premium') >= 0 && /plans|Try |month/i.test(text);
+                        }
+                    }
+                    if (close) b.click();
+                });
+            }
+            var waiting = 0;
+            new MutationObserver(function() {
+                if (waiting || Date.now() - touched < 2500) return;
+                waiting = setTimeout(function() { waiting = 0; closePopups(); }, 500);
+            }).observe(document, { childList: true, subtree: true });
+
             function read(url, text) {
                 try {
                     var j = JSON.parse(text);

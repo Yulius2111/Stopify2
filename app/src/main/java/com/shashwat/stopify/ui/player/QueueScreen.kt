@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyTrack
-import com.shashwat.stopify.ui.screens.shuffleFromMap
 import kotlinx.coroutines.launch
 
 private val RowHeight = 64.dp
@@ -100,16 +99,7 @@ internal fun QueueSheet(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Queue", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     RoundIcon(Icons.Rounded.Shuffle, "Acak antrean", Color.White.copy(alpha = 0.6f)) {
-                        // Peta artis hanya untuk lagu offline; lagu online cukup diacak antreannya.
-                        val offline = com.shashwat.stopify.data.LocalMusic.isLocal(current.uri) ||
-                            com.shashwat.stopify.data.StopifyDownloadManager.getInstance(context).getDownloadedAudioFile(current.id) != null ||
-                            com.shashwat.stopify.data.YtFiles.uriFor(context, current.id) != null
-                        if (offline) shuffleFromMap(context, current)
-                        else com.shashwat.stopify.PlaybackQueueStore.queue.let { q ->
-                            val mixed = q.shuffled()
-                            q.clear()
-                            q.addAll(mixed)
-                        }
+                        com.shashwat.stopify.QueueMix.run()
                         scope.launch { listState.animateScrollToItem(0) }
                     }
                     RoundIcon(PlayerIcons.Broom, "Clear queue", Color.White.copy(alpha = 0.6f), onClear)
@@ -157,7 +147,7 @@ internal fun QueueSheet(
 
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Pill(PlayerIcons.RepeatOne, "Repeat this song", isRepeat, look, Modifier.weight(1f)) { onToggleRepeat() }
-                Pill(Icons.Rounded.Shuffle, "Shuffle", isShuffle, look, Modifier.weight(1f), onToggleShuffle)
+                Pill(Icons.Rounded.Shuffle, "Shuffle", isShuffle, look, Modifier.weight(1f)) { com.shashwat.stopify.QueueMix.run() }
             }
     }
 }
