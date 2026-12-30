@@ -655,7 +655,7 @@ fun SimpFullPlayer(
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { openInSync = false; showLyrics = true } }
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).background(if (plusOn) Color.Gray.copy(alpha = 0.35f) else Color.Transparent)) {
+                    Box(Modifier.clip(CircleShape).background(lyricsButtonColor(plusOn))) {
                         Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { togglePlus() }, contentAlignment = Alignment.Center) {
                             LyricsSourceIcon(plusOn, Modifier.size(28.dp))
                         }
