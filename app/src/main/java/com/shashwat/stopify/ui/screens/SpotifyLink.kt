@@ -98,7 +98,6 @@ object SpotifyLink {
                 return@launch
             }
             list.forEach { known[it.uri] = it }
-            runCatching { web.evaluateJavascript("window.__stopifyStop && window.__stopifyStop()", null) }
             onPlay(list, start)
             close()
         }
@@ -152,13 +151,65 @@ object SpotifyLink {
         (function() {
             if (window.__stopify) return;
             window.__stopify = 1;
-            var media = [];
-            var play = HTMLMediaElement.prototype.play;
+            // Pemutar web dimatikan: tidak boleh memutar apa pun, juga tidak di belakang layar.
             HTMLMediaElement.prototype.play = function() {
-                if (media.indexOf(this) < 0) media.push(this);
-                return play.apply(this, arguments);
+                return Promise.reject(new DOMException('blocked', 'NotAllowedError'));
             };
-            window.__stopifyStop = function() { media.forEach(function(m) { m.pause(); }); };
+            document.addEventListener('play', function(e) {
+                e.target.pause();
+                e.target.removeAttribute('src');
+                e.target.load();
+            }, true);
+
+            // Ketukan lagu atau tombol play: web tidak menerimanya, hanya ID yang dikirim ke aplikasi.
+            var directAt = 0;
+            function linked(href) {
+                var m = (href || '').match(/\/(track|artist|album|playlist)\/([A-Za-z0-9]+)/);
+                return m ? 'spotify:' + m[1] + ':' + m[2] : '';
+            }
+            function rowTrack(el, list) {
+                for (var i = 0; el && el !== document.body && i < 6; i++, el = el.parentElement) {
+                    var lines = (el.innerText || '').split('\n').map(function(x) { return x.trim(); });
+                    var found = list.filter(function(t) { return lines.indexOf(t.name) >= 0; });
+                    if (found.length) return found.length === 1 ? found[0].uri : '';
+                }
+                return '';
+            }
+            window.addEventListener('click', function(event) {
+                var el = event.target;
+                if (!el || !el.closest) return;
+                var button = el.closest('button,[role="button"]');
+                var isPlay = !!button && (/^(play|putar)(\s|$)/i.test(button.getAttribute('aria-label') || '') ||
+                    /play-button/.test(button.getAttribute('data-testid') || ''));
+                if (button && !isPlay && button.getAttribute('aria-label')) return;
+                var link = el.closest('a[href]');
+                var uri = link ? linked(link.getAttribute('href')) : '';
+                var context = pageUri(), track = '';
+                if (uri.indexOf(':track:') >= 0) track = uri;
+                else if (isPlay) {
+                    // Tombol play di kartu: pakai tautan milik kartunya.
+                    for (var box = button, i = 0; box && i < 3; i++, box = box.parentElement) {
+                        var a = box.querySelectorAll('a[href]');
+                        if (a.length === 1 && linked(a[0].getAttribute('href'))) {
+                            uri = linked(a[0].getAttribute('href'));
+                            if (uri.indexOf(':track:') >= 0) track = uri; else context = uri;
+                            break;
+                        }
+                    }
+                } else if (!link && context) {
+                    track = rowTrack(el, shown(context));
+                    if (!track) return;
+                } else return;
+                if (!context && !track) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                directAt = Date.now();
+                StopifyLink.play(context, track, -1, JSON.stringify(context ? shown(context) : []));
+            }, true);
+            // Perintah putar: diteruskan ke aplikasi, tidak pernah sampai ke Spotify (HP atau tablet lain).
+            function blocked(url) { return /connect-state\/v1\/(player\/command|connect\/transfer)/.test(url); }
+            // Web juga tidak boleh mendaftar sebagai perangkat pemutar.
+            function engine(url) { return url.indexOf('/track-playback/v1/') >= 0; }
 
             // Pop-up yang muncul sendiri (iklan Premium dan lainnya) langsung ditutup.
             var touched = 0;
@@ -405,9 +456,10 @@ object SpotifyLink {
                     var j = JSON.parse(text);
                     if (url.indexOf('/connect-state/v1/player/command') >= 0) {
                         var c = j.command;
-                        if (c && c.endpoint === 'play') {
+                        if (c && (c.endpoint === 'play' || c.endpoint === 'resume')) {
                             var s = (c.options && c.options.skip_to) || {};
-                            var context = (c.context && c.context.uri) || '';
+                            var context = (c.context && c.context.uri) || pageUri();
+                            if ((!context && !s.track_uri) || Date.now() - directAt < 3000) return;
                             StopifyLink.play(context, s.track_uri || '',
                                 s.track_index == null ? -1 : s.track_index, JSON.stringify(shown(context)));
                         }
@@ -434,6 +486,13 @@ object SpotifyLink {
                     if (init && init.body) send(url, init.body);
                     else if (input.clone && input.method === 'POST') input.clone().blob().then(function(b) { send(url, b); });
                 } catch (e) {}
+                if (blocked(String((input && input.url) || input))) {
+                    return Promise.resolve(new Response('{"ack_id":"0"}',
+                        { status: 200, headers: { 'content-type': 'application/json' } }));
+                }
+                if (engine(String((input && input.url) || input))) {
+                    return Promise.resolve(new Response('{}', { status: 403 }));
+                }
                 var result = oldFetch.apply(this, arguments);
                 if (String((input && input.url) || input).indexOf('pathfinder') >= 0) {
                     result.then(function(r) { r.clone().text().then(collect); }).catch(function() {});
@@ -456,6 +515,7 @@ object SpotifyLink {
                     });
                 }
                 if (body) send(this.__url || '', body);
+                if (blocked(this.__url || '') || engine(this.__url || '')) return;
                 return post.apply(this, arguments);
             };
         })();

@@ -581,7 +581,7 @@ fun SpotifyLoginWebView(
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
+                settings.mediaPlaybackRequiresUserGesture = true
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                 settings.allowContentAccess = true

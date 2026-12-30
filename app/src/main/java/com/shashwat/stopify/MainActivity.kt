@@ -42,6 +42,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** false: tiap perangkat memutar sendiri, tidak mengikuti atau diperintah perangkat lain. */
+private const val FOLLOW_REMOTE = false
+
 class MainActivity : ComponentActivity() {
 
     companion object {
@@ -720,7 +723,7 @@ fun SimpMusicApp(
                 val state = player.playbackState.value
                 val track = state.currentTrack ?: return@collectLatest
                 if (track.id != id || com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
-                    track.uri.startsWith("spotify:episode:") || client.connectCluster.value.playingElsewhere
+                    track.uri.startsWith("spotify:episode:") || (FOLLOW_REMOTE && client.connectCluster.value.playingElsewhere)
                 ) return@collectLatest
                 if (com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext)
                         .getDownloadedAudioFile(track.id) != null ||
@@ -743,7 +746,7 @@ fun SimpMusicApp(
                 if (error == null) delay(10_000L)
                 val state = player.playbackState.value
                 val track = state.currentTrack ?: return@collectLatest
-                if (track.id != id || loading[0] || !screenOff() || client.connectCluster.value.playingElsewhere ||
+                if (track.id != id || loading[0] || !screenOff() || (FOLLOW_REMOTE && client.connectCluster.value.playingElsewhere) ||
                     isOffline(track) || (error == null && !player.isStalled())
                 ) return@collectLatest
                 playTrackInternal(
@@ -928,7 +931,7 @@ fun SimpMusicApp(
         }
         player.onNearEnd = { cur ->
             coroutineScope.launch {
-                if (isRepeat || client.connectCluster.value.playingElsewhere) return@launch
+                if (isRepeat || (FOLLOW_REMOTE && client.connectCluster.value.playingElsewhere)) return@launch
                 var next: SpotifyTrack? = if (playbackQueue.isNotEmpty()) {
                     if (isShuffle) playbackQueue.random() else playbackQueue.first()
                 } else null
@@ -1108,7 +1111,7 @@ fun SimpMusicApp(
     var skipped by remember { mutableIntStateOf(0) }
     LaunchedEffect(playbackState.currentTrack?.id, playbackState.error, playAttempt) {
         val track = playbackState.currentTrack ?: return@LaunchedEffect
-        if (playbackState.error == null || client.connectCluster.value.playingElsewhere) return@LaunchedEffect
+        if (playbackState.error == null || (FOLLOW_REMOTE && client.connectCluster.value.playingElsewhere)) return@LaunchedEffect
         val tried = retries[track.id] ?: 0
         delay(2000L * (tried + 1))
         // Pemuatan yang masih berjalan punya percobaan ulangnya sendiri.
@@ -1198,6 +1201,8 @@ fun SimpMusicApp(
             }
         }
 
+        if (!FOLLOW_REMOTE) client.onRemoteCommandListener = null
+
         onDispose {
             client.onRemoteCommandListener = null
         }
@@ -1208,7 +1213,7 @@ fun SimpMusicApp(
     var lastReportedPlaying by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(playbackState.isPlaying, playbackState.currentTrack?.uri, playbackState.isBuffering) {
         val t = playbackState.currentTrack ?: return@LaunchedEffect
-        if (client.connectCluster.value.playingElsewhere || playbackState.isBuffering) return@LaunchedEffect
+        if ((FOLLOW_REMOTE && client.connectCluster.value.playingElsewhere) || playbackState.isBuffering) return@LaunchedEffect
         val prev = lastReportedPlaying
         lastReportedPlaying = playbackState.isPlaying
         if (prev == null || prev == playbackState.isPlaying) return@LaunchedEffect
@@ -1298,8 +1303,8 @@ fun SimpMusicApp(
     var showDevices by remember { mutableStateOf(false) }
     var localPlayStartedAt by remember { mutableLongStateOf(0L) }
     var remoteTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val remoteNow = if (cluster.playingElsewhere) cluster.nowPlaying else null
-    val remoteDeviceName = if (cluster.playingElsewhere) cluster.activeDevice?.name else null
+    val remoteNow = if (FOLLOW_REMOTE && cluster.playingElsewhere) cluster.nowPlaying else null
+    val remoteDeviceName = if (FOLLOW_REMOTE && cluster.playingElsewhere) cluster.activeDevice?.name else null
 
     LaunchedEffect(client.customCookies) {
         if (SpotifyWebClient.hasValidSpDc(client.customCookies)) {
@@ -1314,7 +1319,7 @@ fun SimpMusicApp(
     LaunchedEffect(cluster.activeDeviceId) {
         // Web player tersembunyi milik aplikasi sendiri (dipakai ambil token, mis. saat cari lirik)
         // bukan "perangkat lain": lagunya jangan dijeda karena itu.
-        if (cluster.playingElsewhere && cluster.activeDeviceId != client.webPlayerDeviceId && playbackState.isPlaying &&
+        if (FOLLOW_REMOTE && cluster.playingElsewhere && cluster.activeDeviceId != client.webPlayerDeviceId && playbackState.isPlaying &&
             System.currentTimeMillis() - localPlayStartedAt > 6000L
         ) {
             player.pause()
