@@ -108,9 +108,10 @@ fun SimpSettingsScreen(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = bottomPadding + 16.dp)
         ) {
-            // ── 1. ACCOUNT ──────────────────────────────────────────
-            SettingsSectionHeader("Account")
+            // ── AKUN, SESI, SINKRON, BACKUP ─────────────────────────
+            SettingsSectionHeader("Akun & Sinkron")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                Column {
                 ListItem(
                     headlineContent = {
                         Text(
@@ -210,97 +211,9 @@ fun SimpSettingsScreen(
                         }
                     }
                 }
-            }
-
-            SettingsSectionHeader("Local")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                ExcludedFoldersItem()
+                }
                 Hairline(Modifier.padding(horizontal = 16.dp))
-                var shuffleMax by remember { mutableIntStateOf(prefs.getInt(SHUFFLE_MAX, 20)) }
-                fun setMax(value: Int) {
-                    shuffleMax = value.coerceIn(5, 100)
-                    prefs.edit().putInt(SHUFFLE_MAX, shuffleMax).apply()
-                }
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Maksimal lagu acak peta", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { setMax(shuffleMax - 5) }, enabled = shuffleMax > 5) { Text("−") }
-                    Text("$shuffleMax", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { setMax(shuffleMax + 5) }, enabled = shuffleMax < 100) { Text("+") }
-                }
-            }
-
-            SettingsSectionHeader("Cadangan YouTube")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
-                var wait by remember { mutableIntStateOf(prefs.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 20)) }
-                var ask by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false)) }
-                fun setWait(value: Int) {
-                    wait = value.coerceIn(5, 120)
-                    prefs.edit().putInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, wait).apply()
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Batas loading (detik)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { setWait(wait - 5) }, enabled = wait > 5) { Text("−") }
-                    Text("$wait", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { setWait(wait + 5) }, enabled = wait < 120) { Text("+") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Tawarkan YouTube dulu", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Mati: langsung putar audio YouTube",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = ask, onCheckedChange = {
-                        ask = it
-                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, it).apply()
-                    })
-                }
-                var maglev by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, false)) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Download YT lewat Maglev", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Mati: audio diunduh di aplikasi ini",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = maglev, onCheckedChange = {
-                        maglev = it
-                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, it).apply()
-                    })
-                }
-                val folderContext = androidx.compose.ui.platform.LocalContext.current
-                var folder by remember { mutableStateOf(com.shashwat.stopify.data.YtFiles.folderName(folderContext)) }
-                val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(
-                    androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
-                ) { tree ->
-                    if (tree != null) {
-                        com.shashwat.stopify.data.YtFiles.setFolder(folderContext, tree)
-                        folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Folder unduhan", style = MaterialTheme.typography.titleMedium)
-                        Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { pickFolder.launch(null) }) { Text("Ubah") }
-                    if (folder != "Download/Stopify") TextButton(onClick = {
-                        com.shashwat.stopify.data.YtFiles.setFolder(folderContext, null)
-                        folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
-                    }) { Text("Bawaan") }
-                }
-            }
-
-            SettingsSectionHeader("Yulius Backup")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                YuliusBackupItem()
-            }
-
-            // ── 2. SESSION & TOKEN ──────────────────────────────────
-            SettingsSectionHeader("Session & Token")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                Column {
                 ListItem(
                     headlineContent = {
                         Text(
@@ -387,6 +300,96 @@ fun SimpSettingsScreen(
                     ) {
                         Text("Web / Cookies")
                     }
+                }
+                }
+                Hairline(Modifier.padding(horizontal = 16.dp))
+                Column {
+                ListenBrainzItem(client)
+                }
+                Hairline(Modifier.padding(horizontal = 16.dp))
+                Column {
+                YuliusBackupItem()
+                }
+            }
+
+            SettingsSectionHeader("Local")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                ExcludedFoldersItem()
+                Hairline(Modifier.padding(horizontal = 16.dp))
+                var shuffleMax by remember { mutableIntStateOf(prefs.getInt(SHUFFLE_MAX, 20)) }
+                fun setMax(value: Int) {
+                    shuffleMax = value.coerceIn(5, 100)
+                    prefs.edit().putInt(SHUFFLE_MAX, shuffleMax).apply()
+                }
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Maksimal lagu acak peta", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { setMax(shuffleMax - 5) }, enabled = shuffleMax > 5) { Text("−") }
+                    Text("$shuffleMax", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { setMax(shuffleMax + 5) }, enabled = shuffleMax < 100) { Text("+") }
+                }
+            }
+
+            SettingsSectionHeader("Cadangan YouTube")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
+                var wait by remember { mutableIntStateOf(prefs.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 10)) }
+                var ask by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false)) }
+                fun setWait(value: Int) {
+                    wait = value.coerceIn(5, 120)
+                    prefs.edit().putInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, wait).apply()
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Batas loading (detik)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { setWait(wait - 5) }, enabled = wait > 5) { Text("−") }
+                    Text("$wait", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { setWait(wait + 5) }, enabled = wait < 120) { Text("+") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tawarkan YouTube dulu", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Mati: langsung putar audio YouTube",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = ask, onCheckedChange = {
+                        ask = it
+                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, it).apply()
+                    })
+                }
+                var maglev by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, false)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Download YT lewat Maglev", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Mati: audio diunduh di aplikasi ini",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = maglev, onCheckedChange = {
+                        maglev = it
+                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, it).apply()
+                    })
+                }
+                val folderContext = androidx.compose.ui.platform.LocalContext.current
+                var folder by remember { mutableStateOf(com.shashwat.stopify.data.YtFiles.folderName(folderContext)) }
+                val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+                ) { tree ->
+                    if (tree != null) {
+                        com.shashwat.stopify.data.YtFiles.setFolder(folderContext, tree)
+                        folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Folder unduhan", style = MaterialTheme.typography.titleMedium)
+                        Text(folder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { pickFolder.launch(null) }) { Text("Ubah") }
+                    if (folder != "Download/Stopify") TextButton(onClick = {
+                        com.shashwat.stopify.data.YtFiles.setFolder(folderContext, null)
+                        folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
+                    }) { Text("Bawaan") }
                 }
             }
 
@@ -487,164 +490,6 @@ fun SimpSettingsScreen(
                 )
             }
 
-            // ── 4. APPEARANCE & DISPLAY ─────────────────────────────
-            SettingsSectionHeader("Appearance & Display")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                Text(
-                    text = "Display Mode",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                )
-
-                ListItem(
-                    headlineContent = { Text("Dynamic color", style = MaterialTheme.typography.bodyLarge) },
-                    supportingContent = {
-                        Text(
-                            "Tint the app, player and lyrics with colors taken from the album art. Off keeps the standard palette everywhere.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            Icons.Rounded.Album,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        PrismSwitch(
-                            checked = dynamicColorEnabled,
-                            onCheckedChange = onDynamicColorToggle
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                val colorModes = listOf(
-                    "System" to ThemeColorMode.SYSTEM,
-                    "Dark" to ThemeColorMode.DARK,
-                    "Light" to ThemeColorMode.LIGHT
-                )
-                Segmented(
-                    options = colorModes.map { it.second },
-                    selected = currentColorMode,
-                    label = { m -> colorModes.first { it.second == m }.first },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    onSelect = onColorModeChange
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                Text(
-                    text = "Color Palette",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                )
-
-                val themeModes = listOf(
-                    "Prism" to AppThemeMode.DYNAMIC,
-                    "White light" to AppThemeMode.MONOCHROME,
-                    "AMOLED" to AppThemeMode.AMOLED
-                )
-                Segmented(
-                    options = themeModes.map { it.second },
-                    selected = currentThemeMode,
-                    label = { m -> themeModes.first { it.second == m }.first },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    onSelect = onThemeChange
-                )
-                Spacer(Modifier.height(8.dp))
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                Text(
-                    text = "Glass",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                )
-                Segmented(
-                    options = GlassStyle.values().toList(),
-                    selected = currentGlassStyle,
-                    label = { it.label },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    onSelect = onGlassStyleChange
-                )
-                Text(
-                    text = when (currentGlassStyle) {
-                        GlassStyle.OFF -> "Plain surfaces. Lightest on battery."
-                        GlassStyle.BLUR -> "The dock and mini player blur what scrolls beneath them."
-                        GlassStyle.LIQUID -> "Blur with a refracting, lens-like rim."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // ── 5. SINKRON ─────────────────────────────────────────
-            SettingsSectionHeader("Sinkron ListenBrainz")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                ListenBrainzItem(client)
-            }
-
-            // ── 6. ABOUT & ENGINE ───────────────────────────────────
-            SettingsSectionHeader("About & Engine")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                ListItem(
-                    headlineContent = { Text("App Version", style = MaterialTheme.typography.bodyMedium) },
-                    trailingContent = {
-                        Text(
-                            "Stopitfy 1.2.0 (Build 43)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-                Hairline(Modifier.padding(horizontal = 16.dp))
-                ListItem(
-                    headlineContent = { Text("DRM Engine", style = MaterialTheme.typography.bodyMedium) },
-                    trailingContent = {
-                        Text(
-                            "Widevine L3 Software CDM",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-                Hairline(Modifier.padding(horizontal = 16.dp))
-                ListItem(
-                    headlineContent = { Text("Audio Engine", style = MaterialTheme.typography.bodyMedium) },
-                    trailingContent = {
-                        Text(
-                            "AndroidX Media3 ExoPlayer",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-                Hairline(Modifier.padding(horizontal = 16.dp))
-                ListItem(
-                    headlineContent = { Text("Connect Engine", style = MaterialTheme.typography.bodyMedium) },
-                    trailingContent = {
-                        Text(
-                            "Spotify Web Player (Harmony API)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-            }
         }
     }
 }

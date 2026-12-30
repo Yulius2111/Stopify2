@@ -18,6 +18,9 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlin.math.abs
 
 /**
@@ -140,8 +143,23 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
     }
 
     companion object {
+        /** true selama web Discovery ada di halaman dalam (bukan halaman utamanya). */
+        var deep by mutableStateOf(false)
+            private set
         private var kept: DiscoveryHost? = null
         private var keptSession = ""
+
+        fun visited(web: WebView, url: String?) {
+            if (kept?.web !== web) return
+            val path = android.net.Uri.parse(url ?: return).path.orEmpty().trim('/')
+            deep = path.isNotEmpty() && !path.matches(Regex("intl-[a-z]+"))
+        }
+
+        /** Sama dengan panah kecil di halaman web. */
+        fun back() {
+            val web = kept?.web ?: return
+            if (web.canGoBack()) web.goBack() else web.loadUrl("https://open.spotify.com/")
+        }
 
         /** [keep] = halaman disimpan dan dipakai lagi selama layar dan akunnya masih sama. */
         fun obtain(context: Context, session: String, keep: Boolean, create: () -> WebView): DiscoveryHost {
@@ -158,6 +176,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
                     it.web.destroy()
                 }
                 kept = host
+                deep = false
                 keptSession = session
             }
             return host

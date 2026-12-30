@@ -125,6 +125,16 @@ class MainActivity : ComponentActivity() {
 
         askUnrestrictedBattery(prefs)
 
+        // Tampilan tetap (pilihannya sudah tidak ada di Settings).
+        prefs.edit().putString("stopify_theme_mode", AppThemeMode.AMOLED.name)
+            .putString("stopify_color_mode", ThemeColorMode.DARK.name)
+            .putString("stopify_glass_style", GlassStyle.LIQUID.name)
+            .putBoolean("pref_dynamic_color", true).apply()
+        // Sekali saja: batas loading sebelum pindah ke YouTube jadi 10 detik.
+        if (!prefs.getBoolean("yt_wait_10", false)) {
+            prefs.edit().putInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 10).putBoolean("yt_wait_10", true).apply()
+        }
+
         setContent {
             // Hanya alamat cover yang dipantau di sini: posisi lagu tidak boleh menggambar ulang seluruh aplikasi.
             val coverUrlNow by remember {
@@ -718,7 +728,7 @@ fun SimpMusicApp(
             .distinctUntilChanged()
             .collectLatest { (id, stalled, _) ->
                 if (id == null || !stalled) return@collectLatest
-                delay((prefs?.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 20) ?: 20) * 1000L)
+                delay((prefs?.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 10) ?: 10) * 1000L)
                 if (screenOff()) return@collectLatest // diurus pengawas layar mati
                 val state = player.playbackState.value
                 val track = state.currentTrack ?: return@collectLatest

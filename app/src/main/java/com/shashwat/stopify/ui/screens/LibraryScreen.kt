@@ -286,6 +286,12 @@ fun SimpLibraryScreen(
         openTab(LibraryFilter.DEVICE)
     }
 
+    // Dari tab lain, back kembali ke Discovery dulu; keluar aplikasi hanya dari sana.
+    androidx.activity.compose.BackHandler(
+        enabled = backEnabled && !isSearchExpanded && pager.currentPage != LibraryFilter.PLAYLISTS.ordinal
+    ) {
+        coroutineScope.launch { pager.scrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
+    }
     androidx.activity.compose.BackHandler(enabled = isSearchExpanded) {
         closeSearch()
     }
@@ -462,7 +468,7 @@ fun SimpLibraryScreen(
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
-                    SpotifyDiscovery(client, pager)
+                    SpotifyDiscovery(client, pager, backEnabled && !isSearchExpanded)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
                     SideEffect { setMapCovered(!backEnabled) }
                     ArtistMap(Modifier.fillMaxSize(), onPlayLocal)
@@ -1549,7 +1555,11 @@ fun DownloadJobRow(job: com.shashwat.stopify.data.DownloadJob, onCancel: () -> U
 
 /** Tab Discovery: web player Spotify satu halaman penuh, di antara tab atas dan mini player. */
 @Composable
-private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.foundation.pager.PagerState) {
+private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.foundation.pager.PagerState, backEnabled: Boolean) {
+    // Di halaman dalam web, tombol back kembali (seperti panah kecil); di halaman utamanya keluar aplikasi.
+    androidx.activity.compose.BackHandler(
+        enabled = backEnabled && pager.settledPage == LibraryFilter.PLAYLISTS.ordinal && DiscoveryHost.deep
+    ) { DiscoveryHost.back() }
     val scope = rememberCoroutineScope()
     val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
     Box(
