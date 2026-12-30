@@ -167,6 +167,8 @@ private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val unavailable = com.shashwat.stopify.data.Offline.active &&
+        !com.shashwat.stopify.data.Offline.playable(context, track)
 
     // Sisipkan ke antrean: next = tepat setelah lagu sekarang, selain itu paling akhir.
     fun enqueue(next: Boolean) {
@@ -187,7 +189,8 @@ private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(onClickLabel = "Play ${track.name}", onLongClick = { menu = true }) { onClick() }
+            .graphicsLayer { alpha = if (unavailable) 0.35f else 1f }
+            .combinedClickable(onClickLabel = "Play ${track.name}", onLongClick = { menu = true }) { if (!unavailable) onClick() }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

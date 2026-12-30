@@ -86,28 +86,12 @@ fun SimpSettingsScreen(
     var isRefreshingToken by remember { mutableStateOf(false) }
     var tokenStatusMsg by remember { mutableStateOf("") }
     var tokenDisplay by remember { mutableStateOf(client.customAccessToken) }
-    var spotifyRecents by remember { mutableStateOf<List<SpotifyTrack>>(emptyList()) }
-    var isRecentsLoading by remember { mutableStateOf(false) }
-    var showRecentsSection by remember { mutableStateOf(false) }
-
     val prefs = remember { context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
     var normalizeVolume by remember { mutableStateOf(prefs.getBoolean("pref_normalize_volume", true)) }
     var gaplessPlayback by remember { mutableStateOf(prefs.getBoolean("pref_gapless_playback", true)) }
-    var syncSpotifyHistory by remember { mutableStateOf(prefs.getBoolean("pref_sync_history", true)) }
     var canvasToggleLocal by remember { mutableStateOf(canvasEnabled) }
 
     LaunchedEffect(canvasEnabled) { canvasToggleLocal = canvasEnabled }
-
-    fun reloadRecents() {
-        isRecentsLoading = true
-        coroutineScope.launch {
-            val res = client.fetchSpotifyRecentlyPlayed()
-            if (res.isSuccess) spotifyRecents = res.getOrThrow()
-            isRecentsLoading = false
-        }
-    }
-
-    LaunchedEffect(Unit) { reloadRecents() }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -600,152 +584,10 @@ fun SimpSettingsScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            // ── 5. HISTORY & SYNC ───────────────────────────────────
-            SettingsSectionHeader("History & Sync")
+            // ── 5. SINKRON ─────────────────────────────────────────
+            SettingsSectionHeader("Sinkron ListenBrainz")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Sync Played Tracks",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Record playback history to your Spotify account",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        PrismSwitch(
-                            checked = syncSpotifyHistory,
-                            onCheckedChange = {
-                                syncSpotifyHistory = it
-                                prefs.edit().putBoolean("pref_sync_history", it).apply()
-                            }
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Spotify Account Recents",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "${spotifyRecents.size} tracks fetched from Spotify",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        IconButton(onClick = { showRecentsSection = !showRecentsSection }) {
-                            Icon(
-                                imageVector = if (showRecentsSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    modifier = Modifier.clickable { showRecentsSection = !showRecentsSection },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-
-                AnimatedVisibility(visible = showRecentsSection) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (isRecentsLoading) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        } else if (spotifyRecents.isEmpty()) {
-                            Text(
-                                text = "No Spotify recents recorded yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        } else {
-                            spotifyRecents.take(5).forEach { track ->
-                                ListItem(
-                                    headlineContent = {
-                                        Text(
-                                            text = track.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    supportingContent = {
-                                        Text(
-                                            text = track.artist,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    leadingContent = {
-                                        AsyncImage(
-                                            model = track.coverUrl,
-                                            contentDescription = track.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                        )
-                                    },
-                                    trailingContent = {
-                                        IconButton(onClick = { onPlayTrack(track) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = "Play",
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onPlayTrack(track) },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                                )
-                            }
-                        }
-                    }
-                }
+                ListenBrainzItem(client)
             }
 
             // ── 6. ABOUT & ENGINE ───────────────────────────────────

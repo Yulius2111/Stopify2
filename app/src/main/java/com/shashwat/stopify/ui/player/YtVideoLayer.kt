@@ -61,25 +61,28 @@ private const val ORIGIN = "https://com.shashwat.stopify"
 // Dua pemutar: p yang tampil, q di belakangnya menyimpan awal video lagu berikutnya.
 private const val PAGE = """<body style="margin:0;background:#000"><style>body{overflow:hidden}iframe{position:fixed;left:50%;top:50%;border:0}</style><div id="a"></div><div id="b"></div>
 <script src="https://www.youtube.com/iframe_api"></script><script>
-var p,q,ready=false,spare=false,want=null,later='',next='',held=false,fader=0;
+var p,q,ready=false,spare=false,want=null,later='',next='',held=false,fader=0,wait='';
 function stopFade(){clearInterval(fader);fader=0}
 function fade(){if(fader)return;var n=12;fader=setInterval(function(){n--;p.setVolume(Math.round(n*100/12));if(n<=0){stopFade();p.pauseVideo()}},100)}
 function unfade(){if(ready){stopFade();p.setVolume(100)}}
 function gain(k){[p,q].forEach(function(y){var f=y&&y.getIframe&&y.getIframe();if(f&&f.contentWindow)f.contentWindow.postMessage({stopifyGain:k},'*')})}
-function load(id,t){want=[id,t];if(!ready)return;stopFade();
-if(spare&&id===next&&t===0){var o=p;p=q;q=o;next='';stack();o.stopVideo();p.mute();p.playVideo()}
-else{p.mute();p.loadVideoById(id,t)}
+// Suara baru dibuka setelah video yang diminta benar-benar berjalan, supaya sisa video lama tidak terdengar.
+function open(){if(wait&&p.getPlayerState()===1&&p.getVideoData().video_id===wait){wait='';p.setVolume(100);p.unMute()}}
+function cut(){stopFade();wait='';p.mute();p.stopVideo()}
+function load(id,t,a){want=[id,t,a];if(!ready)return;stopFade();wait=a?id:'';
+if(spare&&id===next&&t===0){var o=p;o.mute();o.stopVideo();p=q;q=o;next='';stack();p.mute();p.playVideo()}
+else{p.mute();p.stopVideo();p.loadVideoById(id,t)}
 p.setVolume(100);var now=p;setTimeout(function(){now.unloadModule('captions')},800)}
 function prepare(id){later=id;if(!spare||id===next)return;next=id;held=false;q.mute();q.loadVideoById(id,0)}
 function stack(){p.getIframe().style.zIndex=2;q.getIframe().style.zIndex=1}
 function make(el,done){return new YT.Player(el,{width:'100%',height:'100%',
 playerVars:{cc_load_policy:0,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,origin:'$ORIGIN'},
 events:{onReady:done,onError:function(e){if(e.target===p)app.error();else next=''},
-onStateChange:function(e){if(e.target===q&&next&&!held&&e.data===1){held=true;q.pauseVideo();q.seekTo(0,true)}}}})}
+onStateChange:function(e){if(e.target===p&&e.data===1)open();if(e.target===q&&next&&!held&&e.data===1){held=true;q.pauseVideo();q.seekTo(0,true)}}}})}
 function onYouTubeIframeAPIReady(){
-p=make('a',function(){ready=true;fit();if(want)load(want[0],want[1])});
+p=make('a',function(){ready=true;fit();if(want)load(want[0],want[1],want[2])});
 q=make('b',function(){spare=true;fit();if(later)prepare(later)});
-setInterval(function(){if(ready&&p.getVideoData)app.tick(p.getVideoData().video_id||'',p.getPlayerState(),p.getCurrentTime(),p.getDuration())},250)}
+setInterval(function(){if(ready&&p.getVideoData)open();if(ready&&p.getVideoData)app.tick(p.getVideoData().video_id||'',p.getPlayerState(),p.getCurrentTime(),p.getDuration())},250)}
 function fit(){var d=window.devicePixelRatio||1,w=1280/d,h=720/d,s=Math.max(innerWidth/w,innerHeight/h);
 Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){f.style.width=w+'px';f.style.height=(h+240)+'px';f.style.transform='translate(-50%,-50%) scale('+s+')'});
 if(ready&&spare)stack()}
@@ -195,7 +198,8 @@ internal fun YtVideoLayer(
         val system = android.provider.Settings.System.getInt(
             context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
         ) / 255f
-        mutableFloatStateOf((if (own >= 0f) own else system).coerceIn(0.01f, 1f))
+        val saved = context.getSharedPreferences("stopify_prefs", 0).getFloat("video_brightness", -1f)
+        mutableFloatStateOf((if (saved >= 0f) saved else if (own >= 0f) own else system).coerceIn(0.01f, 1f))
     }
     var dimming by remember { mutableStateOf(false) }
     fun applyBrightness(value: Float) {
@@ -276,6 +280,8 @@ internal fun YtVideoLayer(
             }
         }
         val oldBrightness = window?.attributes?.screenBrightness ?: -1f
+        // Kecerahan terakhir di mode video dipakai lagi.
+        if (boostPrefs.contains("video_brightness")) applyBrightness(brightness)
         // Video selalu landscape. "wide": sudah landscape sebelum video dibuka.
         val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         landscapeHold?.disable()
@@ -402,8 +408,7 @@ internal fun YtVideoLayer(
             player.setVolume(0f)
             player.pause()
             handed = true
-            web.evaluateJavascript("load('$id',0)", null)
-            js("p.unMute();p.setVolume(100)")
+            web.evaluateJavascript("load('$id',0,true)", null)
             VideoPick.setLast(context, track, id)
             return@LaunchedEffect
         }
@@ -413,12 +418,24 @@ internal fun YtVideoLayer(
         val started = SystemClock.elapsedRealtime()
         web.evaluateJavascript("load('$id',${player.playbackState.value.currentPositionMs / 1000f + lead})", null)
         while (!(tick.id == id && tick.state == 1)) delay(100)
-        player.updateProgress()
-        val drift = player.playbackState.value.currentPositionMs / 1000f - tick.time
-        if (kotlin.math.abs(drift) > 0.3f) {
-            js("p.seekTo(${tick.time + drift + 0.4f},true)")
+        // Suara baru dipindah kalau video TIDAK tertinggal dari audio. Kalau tertinggal, potongan lagu
+        // yang barusan terdengar akan terulang. Diukur ulang setiap habis digeser.
+        var drift = 0f // audio dikurangi video, pengukuran pertama (untuk memperbaiki lead)
+        var ahead = 0.4f
+        for (attempt in 0..3) {
+            val answer = kotlinx.coroutines.CompletableDeferred<Float?>()
+            web.evaluateJavascript("p.getCurrentTime()") { answer.complete(it.toFloatOrNull()) }
+            val video = answer.await() ?: break
+            player.updateProgress()
+            val gap = player.playbackState.value.currentPositionMs / 1000f - video
+            if (attempt == 0) drift = gap
+            if (gap <= 0.08f && gap >= -0.35f) break
+            if (attempt == 3) break
+            if (gap > 0f && attempt > 0) ahead += gap // geseran sebelumnya kurang jauh
+            js("p.seekTo(${video + gap + ahead},true)")
             delay(400)
-            while (tick.state != 1) delay(100)
+            var waited = 0
+            while (tick.state != 1 && waited++ < 50) delay(100)
         }
         revealed = true
         player.setFocusHandling(false)
@@ -480,7 +497,7 @@ internal fun YtVideoLayer(
     LaunchedEffect(tick.state, tick.time, clips) {
         if (handed && !ended && clips == null && tick.id == videoId && (tick.state == 0 || (tick.length > 0 && tick.length - tick.time < 1.15f))) {
             ended = true
-            js("p.pauseVideo()")
+            js("cut()") // dibuang, bukan sekadar dijeda: sisa 1 detiknya tidak boleh terulang
             // Audio lama dibisukan dan dihentikan supaya tidak sempat terdengar lagi.
             player.setVolume(0f)
             player.pause()
@@ -514,8 +531,14 @@ internal fun YtVideoLayer(
             var active = false
             detectVerticalDragGestures(
                 onDragStart = { at -> active = at.x < size.width * 0.2f; dimming = active },
-                onDragEnd = { dimming = false },
-                onDragCancel = { dimming = false }
+                onDragEnd = {
+                    if (dimming) boostPrefs.edit().putFloat("video_brightness", brightness).apply()
+                    dimming = false
+                },
+                onDragCancel = {
+                    if (dimming) boostPrefs.edit().putFloat("video_brightness", brightness).apply()
+                    dimming = false
+                }
             ) { change, dy ->
                 if (active) {
                     change.consume()

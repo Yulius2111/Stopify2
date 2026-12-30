@@ -8,6 +8,7 @@ class StopifyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         WifiGate.install(this)
+        com.shashwat.stopify.data.Offline.install(this)
         SongDb.warmUp(this)
     }
 }

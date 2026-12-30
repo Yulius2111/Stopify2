@@ -2179,6 +2179,9 @@ class SpotifyWebClient {
         conn.disconnect()
     }
 
+    /** Penanda lagu untuk membuang dobel di Liked Songs; dipasang layar utama. */
+    var likedKey: (SpotifyTrack) -> String? = { if (it.name.isBlank()) null else ListenBrainz.key(it.name, it.artist) }
+
     val favoriteTrackIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf<String>())
 
     fun loadFavoritesFromPrefs(prefs: android.content.SharedPreferences) {
@@ -2545,15 +2548,42 @@ class SpotifyWebClient {
             }
         }
 
+        // Offline: lagu liked dari Spotify diambil dari catatan terakhir supaya daftarnya tetap sama.
+        if (prefs != null && onlineList.isEmpty()) runCatching {
+            val saved = JSONObject(prefs.getString(Liked.NAMES, "{}") ?: "{}")
+            val liked = prefs.getStringSet("favorite_tracks_set", emptySet()).orEmpty()
+            for (id in liked) {
+                val t = saved.optJSONObject(id) ?: continue
+                if (mergedList.any { it.id == id }) continue
+                mergedList.add(
+                    SpotifyTrack(
+                        id = id, uri = t.optString("uri", "spotify:track:$id"), name = t.optString("name"),
+                        artist = t.optString("artist"), album = t.optString("album"),
+                        coverUrl = t.optString("coverUrl").ifEmpty { null }, durationMs = t.optLong("durationMs")
+                    )
+                )
+            }
+        }
+
         if (mergedList.isNotEmpty()) {
-            val allIds = mergedList.map { it.id }.toSet()
+            val allIds = mergedList.map { it.id }.toSet() +
+                // Tanpa jawaban Spotify, catatan liked tidak boleh menyusut.
+                (if (onlineList.isEmpty()) prefs?.getStringSet("favorite_tracks_set", emptySet()).orEmpty() else emptySet())
             synchronized(favoriteTrackIds) {
                 favoriteTrackIds.addAll(allIds)
             }
-            prefs?.edit()?.putStringSet("favorite_tracks_set", allIds)?.apply()
+            val names = JSONObject()
+            mergedList.forEach {
+                names.put(
+                    it.id, JSONObject().put("uri", it.uri).put("name", it.name).put("artist", it.artist)
+                        .put("album", it.album).put("coverUrl", it.coverUrl.orEmpty()).put("durationMs", it.durationMs)
+                )
+            }
+            prefs?.edit()?.putString(Liked.NAMES, names.toString())?.putStringSet("favorite_tracks_set", allIds)?.apply()
         }
 
-        Result.success(mergedList)
+        // Satu lagu satu baris: dua sumber Spotify dan versi beda id digabung.
+        Result.success(mergedList.distinctBy { it.id }.distinctBy { likedKey(it) ?: it.id })
     }
 
     suspend fun fetchAutoplayQueue(

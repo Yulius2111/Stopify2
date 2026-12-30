@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +47,11 @@ fun SimpTrackItem(
     val downloaded = isDownloaded ?: downloadedSet.contains(track.id)
     val downloadJobs by downloadManager.jobs.collectAsState()
     val job = downloadJobs.firstOrNull { it.track.id == track.id }
+    // Offline dan tidak ada filenya: diredupkan dan tidak bisa diputar.
+    val offline = com.shashwat.stopify.data.Offline.active
+    val unavailable = offline && remember(
+        track.uri, downloadedSet, com.shashwat.stopify.data.LocalMusic.cached, com.shashwat.stopify.data.LocalMusic.revision
+    ) { !com.shashwat.stopify.data.Offline.playable(context, track) }
 
     val backgroundColor by animateColorAsState(
         targetValue = if (isCurrentTrack) {
@@ -61,7 +67,8 @@ fun SimpTrackItem(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(backgroundColor)
-            .clickable { onClick() }
+            .alpha(if (unavailable) 0.35f else 1f)
+            .clickable(enabled = !unavailable) { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

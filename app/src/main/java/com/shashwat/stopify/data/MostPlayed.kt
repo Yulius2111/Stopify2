@@ -61,6 +61,19 @@ object MostPlayed {
         )
         prefs(context).edit().putString(KEY, all.toString()).apply()
         revision++
+        ListenBrainz.onListen(context, track)
+    }
+
+    /** Dari sinkron: poin lagu dinaikkan ke [points] kalau di HP ini masih lebih kecil. */
+    fun raise(context: Context, track: SpotifyTrack, points: Int) {
+        val all = read(context)
+        val entry = all.optJSONObject(track.uri) ?: JSONObject()
+            .put("last", 0L).put("id", track.id).put("name", track.name).put("artist", track.artist)
+            .put("album", track.album).put("cover", track.coverUrl.orEmpty()).put("duration", track.durationMs)
+        if (points <= entry.optInt("points")) return
+        all.put(track.uri, entry.put("points", points))
+        prefs(context).edit().putString(KEY, all.toString()).apply()
+        revision++
     }
 
     private const val MAP_KEY = "map_scores"
@@ -78,7 +91,7 @@ object MostPlayed {
         runCatching { JSONObject(prefs(context).getString(MAP_KEY, "{}").orEmpty()) }.getOrDefault(JSONObject())
 
     /** 100 lagu teratas, poin terbanyak dulu (seri: yang terakhir diputar di atas). */
-    fun top(context: Context): List<SpotifyTrack> {
+    fun top(context: Context, limit: Int = MAX): List<SpotifyTrack> {
         val all = read(context)
         return all.keys().asSequence()
             .map { it to all.getJSONObject(it) }
@@ -86,7 +99,7 @@ object MostPlayed {
                 compareByDescending<Pair<String, JSONObject>> { it.second.optInt("points") }
                     .thenByDescending { it.second.optLong("last") }
             )
-            .take(MAX)
+            .take(limit)
             .map { (uri, e) ->
                 SpotifyTrack(
                     id = e.optString("id"),

@@ -91,6 +91,7 @@ object WifiGate {
     private fun apply() {
         // Saat Wi-Fi hilang proses sengaja tetap terikat ke jaringan lama, sehingga tidak pindah ke data.
         if (!enabled) cm.bindProcessToNetwork(null) else wifi?.let { cm.bindProcessToNetwork(it) }
+        Offline.refresh()
         Handler(Looper.getMainLooper()).post {
             webViews.toList().forEach { it.settings.blockNetworkLoads = !allowed }
         }

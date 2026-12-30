@@ -36,13 +36,18 @@ class PlaybackService : MediaSessionService() {
 
     // Love ditekan di dalam aplikasi: ikon di notifikasi ikut berubah.
     private val favoritesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == FAVORITES) refreshButtons()
+        if (com.shashwat.stopify.data.Liked.affects(key)) refreshButtons()
     }
     private val trackListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshButtons()
     }
 
-    private fun isLoved(id: String?) = id != null && prefs.getStringSet(FAVORITES, null)?.contains(id) == true
+    private fun isLoved(id: String?): Boolean {
+        if (id == null) return false
+        val track = SpotifyAudioPlayer.getInstance(this).playbackState.value.currentTrack
+        return if (track != null && track.id == id) com.shashwat.stopify.data.Liked.isLiked(this, track)
+        else id in com.shashwat.stopify.data.Liked.ids(this)
+    }
 
     private fun buttons(trackId: String?): List<CommandButton> {
         val loved = isLoved(trackId)
@@ -101,7 +106,9 @@ class PlaybackService : MediaSessionService() {
             handler(track)
         } else {
             val set = prefs.getStringSet(FAVORITES, emptySet()).orEmpty().toMutableSet()
-            if (!set.remove(track.id)) set.add(track.id)
+            if (com.shashwat.stopify.data.Liked.isLiked(this, track)) {
+                set.removeAll(com.shashwat.stopify.data.Liked.variants(this, track).map { it.id }.toSet())
+            } else set.add(track.id)
             prefs.edit().putStringSet(FAVORITES, set).apply()
         }
     }

@@ -366,14 +366,63 @@ fun SimpMusicApp(
         }
     }
 
+    // Lagu yang sama dengan yang sudah liked (beda id) ikut merah di mana pun.
+    var likedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    DisposableEffect(Unit) {
+        fun reload() {
+            favoriteTrackIds = com.shashwat.stopify.data.Liked.ids(appContext)
+            likedKeys = com.shashwat.stopify.data.Liked.keys(appContext)
+        }
+        val store = prefs
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (com.shashwat.stopify.data.Liked.affects(key)) reload()
+        }
+        store?.registerOnSharedPreferenceChangeListener(listener)
+        reload()
+        onDispose { store?.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    fun isLiked(track: SpotifyTrack): Boolean =
+        track.id in favoriteTrackIds || com.shashwat.stopify.data.Liked.key(appContext, track)?.let { it in likedKeys } == true
+
     val onToggleFavoriteLambda: (SpotifyTrack) -> Unit = { track ->
-        val wasFav = favoriteTrackIds.contains(track.id)
+        val wasFav = isLiked(track)
         val newFav = !wasFav
-        favoriteTrackIds = if (newFav) favoriteTrackIds + track.id else favoriteTrackIds - track.id
+        val key = com.shashwat.stopify.data.Liked.key(appContext, track)
+        // Batal love: semua versi lagu ini dihapus. Love: hanya ditambah kalau memang belum ada.
+        val targets = if (newFav) listOf(track) else com.shashwat.stopify.data.Liked.variants(appContext, track)
+        val targetIds = targets.map { it.id }.toSet()
+        favoriteTrackIds = if (newFav) favoriteTrackIds + targetIds else favoriteTrackIds - targetIds
+        if (key != null) likedKeys = if (newFav) likedKeys + key else likedKeys - key
         statusLog = if (newFav) "Added to Favourites" else "Removed from Favourites"
         coroutineScope.launch {
-            client.setTrackFavorite(track, newFav, prefs)
+            com.shashwat.stopify.data.ListenBrainz.onFavorite(appContext, track, newFav)
+            targets.forEach { client.setTrackFavorite(it, newFav, prefs) }
         }
+    }
+    // Daftar lagu HP disiapkan supaya bisa dipakai saat offline.
+    LaunchedEffect(com.shashwat.stopify.data.Offline.active) {
+        if (com.shashwat.stopify.data.LocalMusic.cached.isEmpty()) {
+            runCatching { com.shashwat.stopify.data.LocalMusic.load(appContext) }
+        }
+    }
+    client.likedKey = { com.shashwat.stopify.data.Liked.key(appContext, it) }
+
+    // Sinkron ListenBrainz saat aplikasi dibuka dan tiap kembali ke layar.
+    val lbOwner = androidx.compose.ui.platform.LocalContext.current as? androidx.lifecycle.LifecycleOwner
+    DisposableEffect(lbOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                coroutineScope.launch { com.shashwat.stopify.data.ListenBrainz.sync(appContext, client) }
+            }
+        }
+        lbOwner?.lifecycle?.addObserver(observer)
+        onDispose { lbOwner?.lifecycle?.removeObserver(observer) }
+    }
+    // Hasil sinkron: ikon love langsung ikut berubah.
+    LaunchedEffect(com.shashwat.stopify.data.ListenBrainz.revision) {
+        val store = prefs ?: return@LaunchedEffect
+        client.loadFavoritesFromPrefs(store)
+        favoriteTrackIds = store.getStringSet("favorite_tracks_set", emptySet())?.toSet() ?: emptySet()
     }
 
     // Lyrics background color and Spotify Canvas URL for player synchronization
@@ -464,6 +513,14 @@ fun SimpMusicApp(
             player.playTrack(track, file.toString(), token, client.customClientToken)
             return true
         }
+        // Tanpa internet: pakai file di HP dengan lagu yang sama.
+        if (com.shashwat.stopify.data.Offline.active) {
+            com.shashwat.stopify.data.Offline.localCopy(appContext, track)?.let { copy ->
+                statusLog = "Playing offline '${track.name}'"
+                player.playTrack(track, copy.uri, "", null)
+                return true
+            }
+        }
         if (!com.shashwat.stopify.data.WifiGate.allowed) {
             statusLog = "Tidak ada Wi-Fi (mode hanya Wi-Fi aktif)"
             return false
@@ -505,9 +562,8 @@ fun SimpMusicApp(
     // ---- Layar mati: lagu online gagal -> coba sekali lagi -> lompat diam-diam ke lagu offline. ----
     fun screenOff() = !appContext.getSystemService(android.os.PowerManager::class.java).isInteractive
 
-    fun isOffline(t: SpotifyTrack) = com.shashwat.stopify.data.LocalMusic.isLocal(t.uri) ||
-        com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(t.id) != null ||
-        com.shashwat.stopify.data.YtFiles.uriFor(appContext, t.id) != null
+    fun isOffline(t: SpotifyTrack) = com.shashwat.stopify.data.Offline.hasFile(appContext, t) ||
+        (com.shashwat.stopify.data.Offline.active && com.shashwat.stopify.data.Offline.localCopy(appContext, t) != null)
 
     /** Lagu offline pengganti. Antrean tidak diubah, kecuali lagu yang dipakai keluar seperti biasa. */
     fun takeOffline(failed: SpotifyTrack): SpotifyTrack? {
@@ -530,6 +586,13 @@ fun SimpMusicApp(
         .apply { setReferenceCounted(false); acquire(60_000L) }
 
     fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true, maxAttempts: Int = 3, resumeAt: Long = 0L) {
+        // Offline: lagu yang tidak ada filenya dilompati, lanjut ke yang bisa diputar.
+        if (com.shashwat.stopify.data.Offline.active && !isOffline(source)) {
+            val next = takeOffline(source)
+            if (next != null) playTrackInternal(next, addToHistory, addToPrevious, false, maxAttempts)
+            else statusLog = "Offline: tidak ada lagu yang bisa diputar"
+            return
+        }
         val track = dress(source)
         if (userChosen || player.playbackState.value.currentTrack == null) fillRequest++
         if (userChosen) {
@@ -718,6 +781,10 @@ fun SimpMusicApp(
             }
         } else {
             val current = playbackState.currentTrack
+            if (current != null && isAutoQueueEnabled && com.shashwat.stopify.data.Offline.active) {
+                takeOffline(current)?.let { playTrackInternal(it, userChosen = false) }
+                return
+            }
             if (current != null && isAutoQueueEnabled && !com.shashwat.stopify.data.LocalMusic.isLocal(current.uri)) {
                 statusLog = "Autoqueue fetching next tracks for '${current.artist}'..."
                 coroutineScope.launch {
@@ -739,7 +806,12 @@ fun SimpMusicApp(
     fun playPreviousTrack() {
         if (player.playbackState.value.currentPositionMs > 3000L) {
             player.seekTo(0L)
-        } else if (previousTracks.isNotEmpty()) {
+            return
+        }
+        while (com.shashwat.stopify.data.Offline.active && previousTracks.isNotEmpty() && !isOffline(previousTracks.last())) {
+            previousTracks.removeAt(previousTracks.lastIndex)
+        }
+        if (previousTracks.isNotEmpty()) {
             val prev = previousTracks.removeAt(previousTracks.lastIndex)
             playTrackInternal(prev, addToPrevious = false, userChosen = false)
         } else {
@@ -774,7 +846,7 @@ fun SimpMusicApp(
                 if (!com.shashwat.stopify.data.LocalMusic.isLocal(completedTrack.uri)) launch {
                     client.reportPlaybackToApi(completedTrack, completedTrack.durationMs, prefs, isFinished = true)
                 }
-                if (playbackQueue.isEmpty() && isAutoQueueEnabled && !completedTrack.uri.startsWith("spotify:episode:")) {
+                if (playbackQueue.isEmpty() && isAutoQueueEnabled && !com.shashwat.stopify.data.Offline.active && !completedTrack.uri.startsWith("spotify:episode:")) {
                     // Playlist habis: berhenti dulu, siapkan 20 lagu berikutnya.
                     player.pause()
                     player.seekTo(0L)
@@ -1300,7 +1372,7 @@ fun SimpMusicApp(
                         viewingArtistCover = null
                     },
                     onToggleFavorite = onToggleFavoriteLambda,
-                    isFavorite = { favoriteTrackIds.contains(it.id) }
+                    isFavorite = { isLiked(it) }
                 )
             }
             NavigationTab.LIBRARY -> {
@@ -1360,7 +1432,7 @@ fun SimpMusicApp(
                         viewingArtistCover = null
                     },
                     onToggleFavorite = onToggleFavoriteLambda,
-                    isFavorite = { favoriteTrackIds.contains(it.id) },
+                    isFavorite = { isLiked(it) },
                     userProfile = userProfile,
                     backEnabled = viewingShowUri == null && !viewingRecents && !viewingSettings && viewingAlbumUri == null &&
                         viewingPlaylistUri == null && viewingArtistUri == null && !(showFullPlayer && uiTrack != null),
@@ -1392,7 +1464,7 @@ fun SimpMusicApp(
                                 viewingArtistCover = null
                             },
                             onToggleFavorite = onToggleFavoriteLambda,
-                            isFavorite = { favoriteTrackIds.contains(it.id) }
+                            isFavorite = { isLiked(it) }
                         )
                     }
                 )
@@ -1431,7 +1503,7 @@ fun SimpMusicApp(
                         viewingArtistCover = null
                     },
                     onToggleFavorite = onToggleFavoriteLambda,
-                    isFavorite = { favoriteTrackIds.contains(it.id) }
+                    isFavorite = { isLiked(it) }
                 )
             }
         }
@@ -1467,7 +1539,7 @@ fun SimpMusicApp(
                         viewingArtistCover = null
                     },
                     onToggleFavorite = onToggleFavoriteLambda,
-                    isFavorite = { favoriteTrackIds.contains(it.id) }
+                    isFavorite = { isLiked(it) }
                 )
             }
         }
@@ -1501,7 +1573,7 @@ fun SimpMusicApp(
                     onAddToPlaylist = { trackToAddToPlaylist = it },
                     onViewAlbum = { viewingAlbumUri = it },
                     onToggleFavorite = onToggleFavoriteLambda,
-                    isFavorite = { favoriteTrackIds.contains(it.id) }
+                    isFavorite = { isLiked(it) }
                 )
             }
         }
@@ -1573,7 +1645,7 @@ fun SimpMusicApp(
                         viewingArtistCover = null
                 },
                 onToggleFavorite = onToggleFavoriteLambda,
-                isFavorite = { favoriteTrackIds.contains(it.id) }
+                isFavorite = { isLiked(it) }
             )
         }
 
@@ -1612,7 +1684,7 @@ fun SimpMusicApp(
                         viewingArtistCover = null
                 },
                 onToggleFavorite = onToggleFavoriteLambda,
-                isFavorite = { favoriteTrackIds.contains(it.id) },
+                isFavorite = { isLiked(it) },
                 userProfile = userProfile,
                 canvasEnabled = canvasEnabled,
                 onCanvasToggle = { enabled ->
@@ -1654,7 +1726,7 @@ fun SimpMusicApp(
                     onPreviousTrack = { if (remoteNow != null) remote { client.connectControl.skipPrev(it) } else playPreviousTrack() },
                     onSeekTo = { if (remoteNow != null) remote { id -> client.connectControl.seekTo(id, it) } else player.seekTo(it) },
                     onExpand = { showFullPlayer = true },
-                    isFavorite = favoriteTrackIds.contains(currentTrack.id),
+                    isFavorite = isLiked(currentTrack),
                     onToggleFavorite = { onToggleFavoriteLambda(currentTrack) },
                     backgroundColor = if (dynamicColorEnabled) currentTrackLyricsColor else null,
                     deviceName = remoteDeviceName
@@ -1766,8 +1838,8 @@ fun SimpMusicApp(
                         viewingArtistCover = playbackState.currentTrack?.coverUrl
                     },
                     onToggleFavorite = onToggleFavoriteLambda,
-                    isFavoriteTrack = playbackState.currentTrack?.id?.let { favoriteTrackIds.contains(it) } ?: false,
-                    isFavorite = { favoriteTrackIds.contains(it.id) }
+                    isFavoriteTrack = playbackState.currentTrack?.let { isLiked(it) } ?: false,
+                    isFavorite = { isLiked(it) }
                 )
                 }
                 }
