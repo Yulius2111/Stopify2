@@ -210,7 +210,7 @@ fun SimpFullPlayer(
     val links = remember { mutableStateMapOf<String, String>() } // id lagu ke id video; "" = tidak ketemu
     val videoScope = rememberCoroutineScope()
     fun linkOf(t: SpotifyTrack): String? = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, t)
-        ?: AiVideoMemory.get(lyricsContext, t.id) ?: links[t.id]
+        ?: links[t.id]
     val upNext = playbackQueue.firstOrNull()
     val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
     val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }
@@ -241,14 +241,13 @@ fun SimpFullPlayer(
             YtVideoLayer(
                 track, upNext, discText, onNext, onPrevious,
                 preferred = link,
-                nextReady = !nextLink.isNullOrEmpty(),
+                nextLink = nextLink,
                 onNearEnd = { nearEndOf = track.id }
             ) { closeVideo() }
         }
     }
     fun openVideo() {
         if (videoMode) return
-        newAiChat()
         videoMode = true
     }
     seeking?.let { wanted ->
@@ -257,7 +256,6 @@ fun SimpFullPlayer(
                 named(wanted), peek = aiPeek, onPeek = { aiPeek = it },
                 onDone = { id ->
                     if (id != null) {
-                        AiVideoMemory.put(lyricsContext, wanted.id, id)
                         links[wanted.id] = id
                     } else {
                         // AI tidak menemukan: pakai pencarian YouTube biasa.

@@ -27,15 +27,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Link video hasil AI Mode disimpan per lagu, supaya tidak dicari ulang. */
-internal object AiVideoMemory {
-    private fun prefs(context: Context) = context.getSharedPreferences("ai_video", 0)
-    fun get(context: Context, trackId: String): String? = prefs(context).getString(trackId, null)
-    fun put(context: Context, trackId: String, videoId: String) {
-        prefs(context).edit().putString(trackId, videoId).apply()
-    }
-}
-
 // Semua kemungkinan letak link: alamat tautan, teks jawaban, lalu isi HTML (termasuk kartu dan thumbnail).
 // Judul tautan ikut dibawa, untuk dicari di YouTube kalau alamatnya sama sekali tidak ada.
 private const val READ_PAGE = """(function(){
@@ -142,13 +133,11 @@ private fun titleHas(title: String, song: String): Boolean {
     return words.isNotEmpty() && words.count { all.contains(" $it ") } * 2 > words.size
 }
 
-/** Satu WebView AI Mode untuk seterusnya: chatnya tidak ditutup, lagu berikutnya tinggal diteruskan. */
-@SuppressLint("StaticFieldLeak", "SetJavaScriptEnabled")
+/** Setiap pencarian memakai "tab" AI Mode baru, yang ditutup begitu selesai. */
+@SuppressLint("SetJavaScriptEnabled")
 private object AiWeb {
-    private var web: WebView? = null
-    var reload = true // muat ulang halaman: pertama kali, atau setelah pencarian gagal
-
     fun hide(context: Context, view: WebView) {
+        if (view.tag == "closed") return
         (view.parent as? ViewGroup)?.removeView(view)
         view.alpha = 0.01f
         // Paling bawah: tertutup tampilan aplikasi, tapi halamannya tetap berjalan.
@@ -156,25 +145,20 @@ private object AiWeb {
             ?.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
     }
 
-    fun get(context: Context): WebView {
-        web?.let { old ->
-            if (old.context === context) return old
-            (old.parent as? ViewGroup)?.removeView(old)
-            old.destroy()
-        }
-        reload = true
-        return WebView(context).apply {
-            com.shashwat.stopify.data.WifiGate.guard(this)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
-        }.also { web = it }
+    fun open(context: Context): WebView = WebView(context).apply {
+        com.shashwat.stopify.data.WifiGate.guard(this)
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        webViewClient = WebViewClient()
+        webChromeClient = WebChromeClient()
+    }
+
+    fun close(view: WebView) {
+        view.tag = "closed"
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
     }
 }
-
-/** Sesi video baru: daftar berikutnya dimulai di chat baru. */
-internal fun newAiChat() { AiWeb.reload = true }
 
 /** Menampilkan WebView AI Mode yang biasanya tersembunyi. */
 @Composable
@@ -263,84 +247,73 @@ internal fun AiVideoSeek(
     val done by rememberUpdatedState(onDone)
     val showPeek by rememberUpdatedState(onPeek)
     val peeking by rememberUpdatedState(peek)
-    val web = remember(context) { AiWeb.get(context) }
+    val web = remember(context, song.id) { AiWeb.open(context) }
 
     DisposableEffect(web) {
         AiWeb.hide(context, web)
-        onDispose { }
+        onDispose { AiWeb.close(web) }
     }
 
     LaunchedEffect(web, song.id) {
         var result: String? = null
-        var finished = false
-        try {
-            // Chat yang sama diteruskan; link jawaban lama dilewati lewat "checked".
-            if (AiWeb.reload) {
-                web.loadUrl("https://www.google.com/search?udm=50")
-                AiWeb.reload = false
-                delay(2500)
+        web.loadUrl("https://www.google.com/search?udm=50")
+        delay(2500)
+        val checked = mutableSetOf<String>()
+        val triedTitles = mutableSetOf<String>()
+        var waited = 0L
+        var last = android.os.SystemClock.elapsedRealtime()
+        var checking = false
+        var sent = false
+        var sentText = ""
+        var lastText = ""
+        var still = 0L
+        while (result == null && waited < if (sent) 25_000L else 20_000L) {
+            delay(1000)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val step = now - last
+            if (!peeking && !checking) waited += step
+            last = now
+            val page = web.read()
+            val check = page?.optBoolean("check") == true
+            if (check && !checking) showPeek(true)
+            if (!check && checking) showPeek(false)
+            checking = check
+            if (check) continue
+            if (!sent) {
+                if (page == null) continue
+                delay(1500)
+                checked += page.strings("ids")
+                triedTitles += page.strings("titles")
+                // Gagal mengetik / mengirim: langsung ke pencarian biasa.
+                if (!askOne(context, web, song)) break
+                sent = true
+                sentText = web.read()?.optString("text").orEmpty()
+                lastText = sentText
+                waited = 0L
+                last = android.os.SystemClock.elapsedRealtime()
+                continue
             }
-            val checked = mutableSetOf<String>()
-            val triedTitles = mutableSetOf<String>()
-            var waited = 0L
-            var last = android.os.SystemClock.elapsedRealtime()
-            var checking = false
-            var sent = false
-            var sentText = ""
-            var lastText = ""
-            var still = 0L
-            while (result == null && waited < if (sent) 25_000L else 20_000L) {
-                delay(1000)
-                val now = android.os.SystemClock.elapsedRealtime()
-                val step = now - last
-                if (!peeking && !checking) waited += step
-                last = now
-                val page = web.read()
-                val check = page?.optBoolean("check") == true
-                if (check && !checking) showPeek(true)
-                if (!check && checking) showPeek(false)
-                checking = check
-                if (check) continue
-                if (!sent) {
-                    if (page == null) continue
-                    delay(1500)
-                    checked += page.strings("ids")
-                    triedTitles += page.strings("titles")
-                    // Gagal mengetik / mengirim: langsung ke pencarian biasa.
-                    if (!askOne(context, web, song)) break
-                    sent = true
-                    sentText = web.read()?.optString("text").orEmpty()
-                    lastText = sentText
-                    waited = 0L
-                    last = android.os.SystemClock.elapsedRealtime()
-                    continue
-                }
-                val text = page?.optString("text").orEmpty()
-                still = if (text == lastText) still + step else 0L
-                lastText = text
-                var unknown = false
-                for (id in page.strings("ids").filter { it !in checked }.take(8)) {
-                    val info = videoInfo(id)
-                    if (info == null) { unknown = true; continue }
-                    checked += id
-                    if (ownerOf(info.first, info.second, listOf(song)) != null) { result = id; break }
-                }
-                val answered = text != sentText && still >= 6_000L
-                if (result == null && answered) {
-                    // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
-                    for (title in page.strings("titles").filter { it !in triedTitles }) {
-                        triedTitles += title
-                        if (ownerOf(title, "", listOf(song)) == null) continue
-                        result = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull()
-                        if (result != null) break
-                    }
-                    if (result == null && !unknown && page.strings("ids").all { it in checked }) break
-                }
+            val text = page?.optString("text").orEmpty()
+            still = if (text == lastText) still + step else 0L
+            lastText = text
+            var unknown = false
+            for (id in page.strings("ids").filter { it !in checked }.take(8)) {
+                val info = videoInfo(id)
+                if (info == null) { unknown = true; continue }
+                checked += id
+                if (ownerOf(info.first, info.second, listOf(song)) != null) { result = id; break }
             }
-            finished = true
-        } finally {
-            // Dibatalkan atau tidak ada hasil: berikutnya mulai chat baru.
-            if (!finished || result == null) AiWeb.reload = true
+            val answered = text != sentText && still >= 6_000L
+            if (result == null && answered) {
+                // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
+                for (title in page.strings("titles").filter { it !in triedTitles }) {
+                    triedTitles += title
+                    if (ownerOf(title, "", listOf(song)) == null) continue
+                    result = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull()
+                    if (result != null) break
+                }
+                if (result == null && !unknown && page.strings("ids").all { it in checked }) break
+            }
         }
         showPeek(false)
         done(result)

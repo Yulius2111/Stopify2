@@ -58,16 +58,16 @@ object VideoPick {
 
     private fun prefs(context: Context) = context.getSharedPreferences("video_pick", Context.MODE_PRIVATE)
 
-    fun saved(context: Context, track: SpotifyTrack): String? = prefs(context).getString(key(track), null)
+    fun saved(context: Context, track: SpotifyTrack): String? = prefs(context).getString("pick:" + key(track), null)
 
     fun save(context: Context, track: SpotifyTrack, videoId: String) {
-        prefs(context).edit().putString(key(track), videoId).apply()
+        prefs(context).edit().putString("pick:" + key(track), videoId).apply()
         setLast(context, track, videoId)
     }
 
     /** Hapus pilihan manual: kembali ke video otomatis. */
     fun clear(context: Context, track: SpotifyTrack) {
-        prefs(context).edit().remove(key(track)).remove("last:" + key(track)).apply()
+        prefs(context).edit().remove("pick:" + key(track)).remove("last:" + key(track)).apply()
     }
 
     /** Video terakhir yang dipakai untuk lagu ini (diputar atau dipilih), dipakai juga untuk unduhan. */

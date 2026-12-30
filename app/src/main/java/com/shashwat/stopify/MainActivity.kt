@@ -355,9 +355,6 @@ fun SimpMusicApp(
             ?: return@LaunchedEffect
         client.loadFavoritesFromPrefs(store)
         favoriteTrackIds = store.getStringSet("favorite_tracks_set", emptySet())?.toSet() ?: emptySet()
-        android.widget.Toast.makeText(
-            appContext, "${result.first} dari ${result.second} lagu masuk Liked Songs", android.widget.Toast.LENGTH_LONG
-        ).show()
     }
 
     LaunchedEffect(Unit) {
@@ -469,7 +466,6 @@ fun SimpMusicApp(
         }
         if (!com.shashwat.stopify.data.WifiGate.allowed) {
             statusLog = "Tidak ada Wi-Fi (mode hanya Wi-Fi aktif)"
-            if (appContext.getSystemService(android.os.PowerManager::class.java).isInteractive) android.widget.Toast.makeText(appContext, statusLog, android.widget.Toast.LENGTH_SHORT).show()
             return false
         }
         // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.

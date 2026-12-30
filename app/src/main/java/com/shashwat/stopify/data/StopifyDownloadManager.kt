@@ -111,7 +111,6 @@ class StopifyDownloadManager private constructor(private val appContext: Context
                 if (res.isSuccess) {
                     dropJob(track.id)
                     _downloadStatusMessage.value = "Downloaded '${track.name}'"
-                    if (fromYouTube) toast("'${track.name}' tersimpan di ${YtFiles.folderName(appContext)}")
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "Unknown error"
                     setJob(track) { it.copy(state = DownloadState.FAILED, error = err) }

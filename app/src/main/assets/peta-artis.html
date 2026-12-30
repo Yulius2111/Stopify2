@@ -47,7 +47,7 @@ function setNow(k,on,p,lv,q){
   if(k)for(const a of A){const s=a.l.find(x=>x.k===k);if(s){now=s;break}}
 }
 function play(a,s){
-  if(!s.url){Android.toast('Ini contoh, belum ada audionya.');return}
+  if(!s.url){return}
   if(now===s){Android.toggle();return}
   // Artis cuma punya 1 lagu: antreannya diambil dari artis di sekitarnya.
   Android.playAround(s.k);

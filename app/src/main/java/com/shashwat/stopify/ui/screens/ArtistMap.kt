@@ -9,7 +9,6 @@ import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.*
-import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,7 +83,6 @@ private object Peta {
                 newSession()
                 onPlay(tracks, start)
             }
-            else Toast.makeText(context, "File tidak ditemukan. Tekan refresh.", Toast.LENGTH_SHORT).show()
         }
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -125,7 +123,6 @@ private object Peta {
                 session.add(first.uri)
                 onPlay(listOf(first) + around(context, sha), 0)
             }
-            else Toast.makeText(context, "File tidak ditemukan.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -137,7 +134,6 @@ private object Peta {
                 ?: context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getString(LAST_URI, null)
             val sha = uri?.let { shaByUri[it] }
             if (sha != null) web.evaluateJavascript("focusSong(${JSONObject.quote(sha)})", null)
-            else Toast.makeText(context, "Belum ada lagu terakhir di peta.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -148,8 +144,7 @@ private object Peta {
             val current = SpotifyAudioPlayer.getInstance(context).playbackState.value.currentTrack
             current?.let { session.add(it.uri) }
             val tracks = around(context, current?.uri?.let { shaByUri[it] }.orEmpty())
-            if (tracks.isEmpty()) Toast.makeText(context, "Belum ada lagu lain untuk diacak.", Toast.LENGTH_SHORT).show()
-            else {
+            if (tracks.isNotEmpty()) {
                 onPlay(tracks, 0)
             }
         }
@@ -164,7 +159,6 @@ private object Peta {
             session.add(current.uri)
             val tracks = sha?.let { around(context, it) }.orEmpty()
             if (tracks.isEmpty()) {
-                Toast.makeText(context, "Lagu ini belum ada di peta artis.", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             PlaybackQueueStore.queue.clear()
@@ -200,7 +194,6 @@ private object Peta {
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.addJavascriptInterface(object {
-            @JavascriptInterface fun toast(text: String) { view.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
             @JavascriptInterface fun play(shas: String, index: Int) { view.post { Peta.play(context, shas, index) } }
             @JavascriptInterface fun playAround(sha: String) { view.post { Peta.playAround(context, sha) } }
             @JavascriptInterface fun toggle() { view.post { SpotifyAudioPlayer.getInstance(context).togglePlayPause() } }
@@ -309,10 +302,6 @@ internal object LibraryScan {
                 runCatching { SongDb.scan(app) }.getOrNull()
             }
             Peta.show(app)
-            val summary = if (added == null) "Gagal memindai lagu." else withContext(Dispatchers.IO) {
-                "${SongDb.songs(app).size} lagu, ${SongDb.pending(app).size} belum dirapikan."
-            }
-            Toast.makeText(app, summary, Toast.LENGTH_SHORT).show()
             try {
                 if (added != null) fillCovers(app)
             } finally {
@@ -328,21 +317,16 @@ internal object LibraryScan {
             if (SongDb.pending(app).isEmpty()) SongDb.withoutCover(app) else emptyList()
         }
         if (targets.isEmpty()) return
-        Toast.makeText(app, "Mulai mencari cover ${targets.size} lagu…", Toast.LENGTH_SHORT).show()
         val count = withContext(Dispatchers.IO) {
             runCatching {
                 SongDb.fillCovers(app, targets) { artists ->
                     withContext(Dispatchers.Main) {
                         Peta.show(app)
-                        Toast.makeText(app, "Cover artis: $artists masuk. Lanjut per lagu…", Toast.LENGTH_SHORT).show()
                     }
                 }
             }.getOrNull()
         }
         Peta.show(app)
-        val text = if (count == null) "Pencarian cover gagal."
-        else "Cover selesai: $count masuk, ${targets.size - count} tidak didapat."
-        Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     }
 }
 
@@ -405,10 +389,9 @@ private fun AiDialog(prompt: String, attachment: Uri, onClose: () -> Unit) {
             }
             if (count > 0) {
                 Peta.show(context.applicationContext)
-                Toast.makeText(context, "$count lagu masuk database", Toast.LENGTH_SHORT).show()
                 onClose()
                 LibraryScan.nextAi(context)
-            } else Toast.makeText(context, "Hasil belum terbaca. Salin jawaban AI lalu tekan lagi.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 

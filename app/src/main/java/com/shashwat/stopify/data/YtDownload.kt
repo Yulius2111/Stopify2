@@ -66,10 +66,8 @@ object YtDownload {
         val app = context.applicationContext
         val manager = StopifyDownloadManager.getInstance(app)
         if (manager.isDownloaded(track.id) || YtFiles.uriFor(app, track.id) != null) {
-            toast(app, "Lagu ini sudah tersimpan")
             return
         }
-        toast(app, "Mengunduh '${track.name}'…")
         manager.enqueue(track, youtube = true)
     }
 
@@ -80,7 +78,6 @@ object YtDownload {
             return
         }
         val client = StopifyDownloadManager.getInstance(app).client
-        toast(app, "Mencari '${track.name}' di YouTube Music…")
         scope.launch {
             try {
                 val hit = withContext(Dispatchers.IO) { find(track, client) }
@@ -150,7 +147,6 @@ object YtDownload {
         val url = Uri.parse("https://www.youtube.com/results").buildUpon()
             .appendQueryParameter("search_query", "$artist ${track.name}".trim()).build()
         val view = Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        toast(context, "Tidak ketemu, mencari di YouTube…")
         try {
             context.startActivity(Intent(view).setPackage("com.google.android.youtube"))
         } catch (e: ActivityNotFoundException) {
@@ -172,7 +168,6 @@ object YtDownload {
         val intent = if (maglev != null) {
             send.setClassName(maglev.activityInfo.packageName, maglev.activityInfo.name)
         } else {
-            toast(context, "Maglev tidak ditemukan, pilih aplikasi download.")
             Intent.createChooser(send, "Download YT")
         }
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

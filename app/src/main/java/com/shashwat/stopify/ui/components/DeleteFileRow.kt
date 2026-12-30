@@ -5,8 +5,8 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import android.widget.Toast
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,7 +41,6 @@ fun DeleteFileRow(uri: String, onDeleted: () -> Unit) {
     fun done() {
         onDeleted()
         LocalMusic.forget(target)
-        Toast.makeText(context, "File terhapus", Toast.LENGTH_SHORT).show()
     }
 
     fun failed() {

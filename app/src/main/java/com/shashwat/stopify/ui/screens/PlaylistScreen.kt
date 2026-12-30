@@ -355,7 +355,6 @@ fun SimpPlaylistScreen(
                                             else PlaylistStore.save(prefs, SpotifyPlaylistSummary(savedId, "spotify:playlist:$savedId",
                                                 playlist.name, playlist.ownerName, playlist.coverUrl, playlist.tracks.size))
                                             isSaved = !isSaved
-                                            android.widget.Toast.makeText(context, if (isSaved) "Masuk tab Playlists" else "Dikeluarkan dari simpanan", android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                 contentAlignment = Alignment.Center

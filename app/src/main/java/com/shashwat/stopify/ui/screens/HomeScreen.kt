@@ -181,7 +181,6 @@ private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
         queue.removeAll { it.uri == track.uri }
         if (next) queue.add(0, track) else queue.add(track)
         player.clearPreloadedNext()
-        android.widget.Toast.makeText(context, if (next) "Diputar selanjutnya" else "Masuk antrean paling akhir", android.widget.Toast.LENGTH_SHORT).show()
     }
     Box {
     Row(
