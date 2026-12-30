@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 170
+- Lyrics+: gerak baris bergelombang (pegas, menyusul per baris), sapuan terang per piksel, posisi lagu dihaluskan per frame.
+
 ### 169
 - Saat Lyrics+ aktif (tegak, landscape, layar penuh): latar warna cover yang dikaburkan, baris aktif putih tebal, baris lain redup dan kabur, gulir pegas, sapuan terang per huruf.
 

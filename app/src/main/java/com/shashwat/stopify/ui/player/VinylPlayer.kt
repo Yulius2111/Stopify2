@@ -46,7 +46,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import com.shashwat.stopify.data.SpotifyLyricLine
 
 private val Vinyl = Color(0xFF454067)
@@ -288,7 +287,7 @@ private fun VinylLyrics(
     modifier: Modifier,
     apple: Boolean = false
 ) {
-    val size = with(LocalDensity.current) { (unit * if (apple) 0.068f else 0.058f).dp.toSp() }
+    val size = with(LocalDensity.current) { (unit * 0.058f).dp.toSp() }
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.CenterStart) {
             Text(
@@ -298,14 +297,20 @@ private fun VinylLyrics(
         }
         return
     }
+    if (apple) {
+        val big = with(LocalDensity.current) { (unit * 0.068f).dp.toSp() }
+        AppleLyricsList(
+            lines, positionMs, big, 0.2f, modifier, allSharp = syncMode,
+            canClick = { syncMode || it.startTimeMs != Long.MAX_VALUE }
+        ) { if (syncMode) onStamp(it) else onSeek(lines[it].startTimeMs) }
+        return
+    }
     val active = if (synced) lines.indexOfLast { it.startTimeMs <= positionMs } else -1
     val state = rememberLazyListState()
-    val browsing by state.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(lines, active) {
         if (active >= 0) {
             val height = state.layoutInfo.viewportSize.height
-            if (apple) state.appleScroll(active, (height * 0.2f).toInt())
-            else state.animateScrollToItem(active, -(height * 0.35f).toInt())
+            state.animateScrollToItem(active, -(height * 0.35f).toInt())
         }
     }
     LazyColumn(
@@ -329,13 +334,12 @@ private fun VinylLyrics(
             Text(
                 karaoke(line, i == active, positionMs, voiceColor(line, Color.White)),
                 textAlign = voiceAlign(line),
-                color = voiceColor(line, Color.White).copy(alpha = if (i == active || apple) 1f else 0.58f),
+                color = voiceColor(line, Color.White).copy(alpha = if (i == active) 1f else 0.58f),
                 fontSize = size,
                 lineHeight = size * 1.3f,
-                fontWeight = if (apple) FontWeight.ExtraBold else FontWeight.Bold,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (apple) Modifier.appleLine(i - active, browsing || syncMode, line.secondVoice) else Modifier)
                     .clickable(enabled = syncMode || (synced && line.startTimeMs != Long.MAX_VALUE)) {
                         if (syncMode) onStamp(i) else onSeek(line.startTimeMs)
                     }

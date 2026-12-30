@@ -15,7 +15,6 @@ import com.shashwat.stopify.ui.theme.satOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -136,11 +135,9 @@ fun FullScreenLyricsViewer(
         mutableStateOf(canSync && (startSync || lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } }))
     }
 
-    val browsing by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(activeIndex, apple) {
+    LaunchedEffect(activeIndex) {
         if (activeIndex >= 0) {
-            if (apple) listState.appleScroll(activeIndex, 260)
-            else listState.animateScrollToItem(activeIndex, scrollOffset = -260)
+            listState.animateScrollToItem(activeIndex.coerceAtLeast(0), scrollOffset = -260)
         }
     }
 
@@ -253,6 +250,14 @@ fun FullScreenLyricsViewer(
                         }
                     }
                 }
+                apple -> {
+                    AppleLyricsList(
+                        lyrics.lines, currentPositionMs, 30.sp, 0.18f,
+                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                        allSharp = syncMode,
+                        canClick = { syncMode || it.startTimeMs != Long.MAX_VALUE }
+                    ) { if (syncMode) onStamp(it) else onSeekTo(lyrics.lines[it].startTimeMs) }
+                }
                 else -> {
                     val isSynced = lyrics.syncType == "LINE_SYNCED"
                     LazyColumn(
@@ -281,14 +286,11 @@ fun FullScreenLyricsViewer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(
-                                        if (apple) Modifier.appleLine(index - activeIndex, browsing || syncMode, line.secondVoice)
-                                        else Modifier.graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                            transformOrigin = TransformOrigin(if (line.secondVoice) 1f else 0f, 0.5f)
-                                        }
-                                    )
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        transformOrigin = TransformOrigin(if (line.secondVoice) 1f else 0f, 0.5f)
+                                    }
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -302,8 +304,8 @@ fun FullScreenLyricsViewer(
                                     text = text,
                                     color = voiceColor(line, color).copy(alpha = color.alpha),
                                     textAlign = voiceAlign(line),
-                                    fontSize = if (apple) 30.sp else 27.sp,
-                                    fontWeight = if (apple) FontWeight.ExtraBold else if (isActive) FontWeight.Medium else FontWeight.Light,
+                                    fontSize = 27.sp,
+                                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Light,
                                     lineHeight = 38.sp,
                                     modifier = Modifier.weight(1f)
                                 )
