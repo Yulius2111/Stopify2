@@ -66,24 +66,34 @@ private const val ORIGIN = "https://com.shashwat.stopify"
 // Dua pemutar: p yang tampil, q di belakangnya menyimpan awal video lagu berikutnya.
 private const val PAGE = """<body style="margin:0;background:#000"><style>body{overflow:hidden}iframe{position:fixed;left:50%;top:50%;border:0}</style><div id="a"></div><div id="b"></div>
 <script src="https://www.youtube.com/iframe_api"></script><script>
-var p,q,ready=false,spare=false,want=null,later='',next='',held=false,fader=0,wait='';
+var p,q,ready=false,spare=false,want=null,later='',next='',held=false,fader=0,wait='',cross=false,mixer=0,filler=0;
 function stopFade(){clearInterval(fader);fader=0}
 function fade(){if(fader)return;var n=12;fader=setInterval(function(){n--;p.setVolume(Math.round(n*100/12));if(n<=0){stopFade();p.pauseVideo()}},100)}
-function unfade(){if(ready){stopFade();p.setVolume(100)}}
+function unfade(){if(ready&&!cross&&!mixer){stopFade();p.setVolume(100)}}
 function gain(k){[p,q].forEach(function(y){var f=y&&y.getIframe&&y.getIframe();if(f&&f.contentWindow)f.contentWindow.postMessage({stopifyGain:k},'*')})}
 // Suara baru dibuka setelah video yang diminta benar-benar berjalan, supaya sisa video lama tidak terdengar.
-function open(){if(wait&&p.getPlayerState()===1&&p.getVideoData().video_id===wait){wait='';p.setVolume(100);p.unMute()}}
-function cut(){stopFade();wait='';p.mute();p.stopVideo()}
-function load(id,t,a){want=[id,t,a];if(!ready)return;stopFade();wait=a?id:'';
-if(spare&&id===next&&t===0){var o=p;o.mute();o.stopVideo();p=q;q=o;next='';stack();p.mute();p.playVideo()}
-else{p.mute();p.stopVideo();p.loadVideoById(id,t)}
-p.setVolume(100);var now=p;setTimeout(function(){now.unloadModule('captions')},800)}
-function prepare(id){later=id;if(!spare||id===next)return;next=id;held=false;q.mute();q.loadVideoById(id,0)}
-function stack(){p.getIframe().style.zIndex=2;q.getIframe().style.zIndex=1}
+function open(){if(wait&&p.getPlayerState()===1&&p.getVideoData().video_id===wait){wait='';if(cross){cross=false;blend()}else{p.setVolume(100);p.unMute()}}}
+// Video baru muncul perlahan di atas frame terakhir video lama, suaranya ikut naik.
+function blend(){var now=p,old=q,f=now.getIframe(),n=0;f.style.transition='opacity .8s ease';f.style.opacity=1;now.setVolume(0);now.unMute();
+mixer=setInterval(function(){n++;now.setVolume(Math.round(n*10));old.setVolume(Math.max(0,100-n*10));if(n>=10){endMix();old.mute();old.stopVideo();stack()}},80)}
+function endMix(){if(mixer&&q){q.mute();q.pauseVideo()}clearInterval(mixer);mixer=0;cross=false}
+// Kalau video berikutnya sudah siap, frame terakhir ditahan untuk disilang; kalau belum, dibuang.
+function cut(){stopFade();endMix();wait='';p.mute();if(next&&held)p.pauseVideo();else p.stopVideo()}
+function load(id,t,a){want=[id,t,a];if(!ready)return;stopFade();endMix();wait=a?id:'';
+if(spare&&a&&held&&id===next&&t===0){stopFill();var o=p;p=q;q=o;next='';cross=true;if(p.getCurrentTime()>0.3)p.seekTo(0,true);stack();var f=p.getIframe();f.style.opacity=0;f.style.zIndex=3;p.mute();p.playVideo()}
+else{stack();p.mute();p.stopVideo();p.loadVideoById(id,t);p.setVolume(100)}
+var now=p;setTimeout(function(){now.unloadModule('captions')},800)}
+function stopFill(){clearInterval(filler);filler=0}
+// Video cadangan jalan tanpa suara sampai 30 detik pertama tersimpan (paling lama 15 detik), lalu ditahan di awal.
+function fill(){var id=next,n=0;stopFill();filler=setInterval(function(){if(next!==id){stopFill();return}
+var len=q.getDuration()||0,have=(q.getVideoLoadedFraction()||0)*len;
+if((len>0&&have>=Math.min(30,len-1))||++n>=60){stopFill();q.pauseVideo();q.seekTo(0,true)}},250)}
+function prepare(id){later=id;if(!spare||id===next)return;stopFill();next=id;held=false;q.mute();q.loadVideoById(id,0)}
+function stack(){if(!p||!q||!p.getIframe||!q.getIframe)return;[p,q].forEach(function(y){var s=y.getIframe().style;s.transition='none';s.opacity=1});p.getIframe().style.zIndex=2;q.getIframe().style.zIndex=1}
 function make(el,done){return new YT.Player(el,{width:'100%',height:'100%',
 playerVars:{cc_load_policy:0,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,origin:'$ORIGIN'},
 events:{onReady:done,onError:function(e){if(e.target===p)app.error();else next=''},
-onStateChange:function(e){if(e.target===p&&e.data===1)open();if(e.target===q&&next&&!held&&e.data===1){held=true;q.pauseVideo();q.seekTo(0,true)}}}})}
+onStateChange:function(e){if(e.target===p&&e.data===1)open();if(e.target===q&&next&&!held&&e.data===1){held=true;app.prepared(next);fill()}}}})}
 function onYouTubeIframeAPIReady(){
 p=make('a',function(){ready=true;fit();if(want)load(want[0],want[1],want[2])});
 q=make('b',function(){spare=true;fit();if(later)prepare(later)});
@@ -122,7 +132,8 @@ addEventListener('message',function(e){if(e.source===parent&&e.data&&typeof e.da
 
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)
 
-private class VideoBridge(val web: WebView, val onTick: (Tick) -> Unit, val onError: () -> Unit) {
+private class VideoBridge(val web: WebView, val onTick: (Tick) -> Unit, val onError: () -> Unit, val onPrepared: (String) -> Unit) {
+    @JavascriptInterface fun prepared(id: String) { web.post { onPrepared(id) } }
     @JavascriptInterface fun tick(id: String, state: Int, time: Float, length: Float) {
         web.post { onTick(Tick(id, state, time, length)) }
     }
@@ -139,7 +150,7 @@ internal fun YtVideoLayer(
     onPrevious: () -> Unit,
     preferred: String?, // link lagu ini; null = masih dicari, "" = pakai pencarian otomatis
     nextLink: String?, // link lagu berikutnya kalau sudah ketemu
-    onNearEnd: () -> Unit, // sudah 70%: cari video lagu berikutnya
+    onNearEnd: () -> Unit, // sudah 60%: cari video lagu berikutnya
     isFavorite: Boolean, // love yang sama dengan pemutar utama
     onToggleFavorite: () -> Unit,
     onClose: () -> Unit
@@ -152,6 +163,7 @@ internal fun YtVideoLayer(
     // "lead": berapa detik video dimajukan supaya pas dengan audio; disetel sendiri tiap transisi.
     val prefs = remember { context.getSharedPreferences("video_sync", 0) }
     var tick by remember { mutableStateOf(Tick()) }
+    var preparedId by remember { mutableStateOf("") } // video berikutnya yang sudah siap di pemutar cadangan
     var ids by remember(track.id) { mutableStateOf<List<String>?>(null) }
     // Judul dan artis yang sudah dibersihkan database, khusus untuk mencari video.
     val named = remember(track.id, info) { track.copy(name = info.title, artist = info.artist) }
@@ -163,6 +175,8 @@ internal fun YtVideoLayer(
     var revealed by remember { mutableStateOf(false) }
     // Lagu pindah selagi video tampil dan linknya sudah siap: video langsung main dengan suaranya.
     var fresh by remember(track.id) { mutableStateOf(revealed && !preferred.isNullOrEmpty()) }
+    // Sudah siap di pemutar cadangan: langsung video ke video, tanpa cover berputar.
+    val seamless = remember(track.id) { fresh && preferred == preparedId }
     val videoId = ids?.getOrNull(candidate)
     var searching by remember(track.id) { mutableStateOf(false) }
     var clips by remember(track.id) { mutableStateOf<List<VideoPick.Clip>?>(null) }
@@ -170,7 +184,7 @@ internal fun YtVideoLayer(
 
     // WebView hidup lintas lagu, jadi penanganan error harus selalu memakai state lagu sekarang.
     val failed by rememberUpdatedState<() -> Unit> {
-        if (handed) { player.fadeIn(); player.play() }
+        if (handed) { player.holdStart = false; player.fadeIn(); player.play() }
         handed = false
         candidate++
     }
@@ -192,7 +206,7 @@ internal fun YtVideoLayer(
                     w, NO_SUGGESTIONS + TRUE_VOLUME + VIDEO_BOOST.replace("__GAIN__", videoGain(boost).toString()), setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
                 )
             }
-            w.addJavascriptInterface(VideoBridge(w, { tick = it }, { failed() }), "app")
+            w.addJavascriptInterface(VideoBridge(w, { tick = it }, { failed() }, { preparedId = it }), "app")
             // Base URL https mencegah YouTube error 153.
             w.loadDataWithBaseURL(ORIGIN, PAGE.replace("\$ORIGIN", ORIGIN), "text/html", "utf-8", null)
         }
@@ -216,18 +230,24 @@ internal fun YtVideoLayer(
     var closing by remember { mutableStateOf(false) }
     fun close() {
         if (closing) return
-        if (!handed) { onClose(); return }
+        if (!handed) {
+            if (player.holdStart) { player.setVolume(1f); player.releaseHold() }
+            onClose(); return
+        }
         closing = true
         handed = false // supaya audio tidak dijeda lagi selama perpindahan
+        player.holdStart = false
         player.setVolume(0f)
-        player.seekTo((tick.time * 1000).toLong())
+        // Waktu video lama tidak dipakai kalau video lagu ini belum sempat jalan.
+        val end = (player.playbackState.value.durationMs - 3_000L).takeIf { it > 0 } ?: Long.MAX_VALUE
+        player.seekTo(if (tick.id == videoId) (tick.time * 1000).toLong().coerceIn(0L, end) else 0L)
         if (paused) { player.setVolume(1f); onClose(); return }
         player.setFocusHandling(false)
         player.play()
         scope.launch {
             // Tunggu audio berbunyi, lalu silang pendek: video mengecil, audio membesar.
             var waited = 0
-            while (!player.playbackState.value.isPlaying && waited++ < 20) delay(50)
+            while (!player.playbackState.value.isPlaying && waited++ < 100) delay(50)
             delay(150)
             // Samakan posisi: audio baru berbunyi agak belakangan, videonya sudah jalan terus.
             val answer = kotlinx.coroutines.CompletableDeferred<Float?>()
@@ -237,7 +257,7 @@ internal fun YtVideoLayer(
                 player.updateProgress()
                 val drift = now - player.playbackState.value.currentPositionMs / 1000f
                 if (kotlin.math.abs(drift) > 0.12f) {
-                    player.seekTo(((now + drift) * 1000).toLong().coerceAtLeast(0L))
+                    player.seekTo(((now + drift) * 1000).toLong().coerceIn(0L, end))
                     delay(150)
                     waited = 0
                     while (!player.playbackState.value.isPlaying && waited++ < 20) delay(50)
@@ -261,7 +281,7 @@ internal fun YtVideoLayer(
                 js("p.setVolume(${100 - step * 100 / 6})")
                 delay(40)
             }
-            if (nextReady) player.setVolume(0f) else player.fadeIn()
+            player.setVolume(0f)
             action()
         }
     }
@@ -308,6 +328,7 @@ internal fun YtVideoLayer(
                 bars?.show(WindowInsetsCompat.Type.systemBars())
             }
             web.destroy()
+            player.holdStart = false
             player.setFocusHandling(true)
             player.setVolume(1f)
         }
@@ -319,11 +340,15 @@ internal fun YtVideoLayer(
         }
     }
 
+    // Selama video yang bersuara, lagu berikutnya tidak boleh autoplay dari audio.
+    LaunchedEffect(handed) { if (handed) player.holdStart = true }
     LaunchedEffect(track.id) {
         player.setFocusHandling(true)
-        js("p.stopVideo()")
-        // Belum siap: lagu berbunyi dari audio dulu.
-        if (revealed && !fresh) player.fadeIn()
+        if (!fresh) {
+            js("p.stopVideo()")
+            // Belum siap: lagu berbunyi dari audio dulu.
+            if (revealed) { player.fadeIn(); player.releaseHold() }
+        }
     }
     LaunchedEffect(track.id, preferred) {
         if (ids != null) return@LaunchedEffect
@@ -341,6 +366,7 @@ internal fun YtVideoLayer(
                 js("p.stopVideo()")
                 handed = false
                 fresh = false
+                player.holdStart = false
                 player.fadeIn()
                 player.play()
             }
@@ -376,6 +402,7 @@ internal fun YtVideoLayer(
         paused = false
         ended = false
         js("p.stopVideo()")
+        player.holdStart = false
         player.seekTo(at)
         player.fadeIn()
         player.play()
@@ -483,10 +510,13 @@ internal fun YtVideoLayer(
         }
     }
 
-    // Lewat 70% dan link berikutnya ada: awal videonya disimpan di pemutar cadangan.
-    val nearEnd = tick.id == videoId && tick.length > 0f && tick.time >= tick.length * 0.7f
+    // Lewat 60% dan link berikutnya ada: awal videonya disimpan di pemutar cadangan.
+    val nearEnd = tick.id == videoId && tick.length > 0f && tick.time >= tick.length * 0.6f
     LaunchedEffect(nearEnd, nextLink) {
-        if (nearEnd && handed && !nextLink.isNullOrEmpty() && nextLink != videoId) js("prepare('$nextLink')")
+        if (nearEnd && handed && !nextLink.isNullOrEmpty() && nextLink != videoId) {
+            if (preparedId != nextLink) preparedId = ""
+            js("prepare('$nextLink')")
+        }
     }
 
     // Cegah suara dobel kalau audio dinyalakan dari notifikasi.
@@ -495,7 +525,7 @@ internal fun YtVideoLayer(
     LaunchedEffect(tick) {
         if (!handed || tick.id != videoId || tick.length <= 0f) return@LaunchedEffect
         val left = tick.length - tick.time
-        if (tick.length > 0f && tick.time >= tick.length * 0.7f) onNearEnd()
+        if (tick.length > 0f && tick.time >= tick.length * 0.6f) onNearEnd()
         if (left < 20f) nextTrack?.let { YtDownload.videoIds(it) } // siapkan link berikutnya
     }
     // Pindah sedikit sebelum habis supaya layar rekomendasi YouTube tidak muncul.
@@ -513,7 +543,7 @@ internal fun YtVideoLayer(
         }
     }
     // Lagunya ternyata tidak pindah (mis. ulang satu lagu): suara audio dikembalikan.
-    LaunchedEffect(track.id, ended) { if (ended) { delay(1500); player.fadeIn() } }
+    LaunchedEffect(track.id, ended) { if (ended) { delay(1500); player.holdStart = false; player.fadeIn() } }
 
     fun setBoost(value: Int) {
         boost = value.coerceIn(0, VIDEO_BOOST_MAX)
@@ -532,7 +562,7 @@ internal fun YtVideoLayer(
         var started by remember(track.id, videoId) { mutableStateOf(false) }
         LaunchedEffect(tick, videoId) { if (videoId != null && tick.id == videoId && tick.state == 1) started = true }
         // Cover berputar selama video lagu ini belum benar-benar jalan (saat dibuka maupun Next).
-        if (!revealed || !started) SpinningCover(track.coverUrl)
+        if (!revealed || (!started && !seamless)) SpinningCover(track.coverUrl)
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.
@@ -697,7 +727,7 @@ internal fun YtVideoLayer(
                 },
                 onPlay = { index ->
                     // Video lama dihentikan dulu; audio lagu baru masuk, videonya menyusul.
-                    if (handed) { js("p.pauseVideo()"); handed = false; player.setVolume(1f) }
+                    if (handed) { js("p.pauseVideo()"); handed = false; player.setVolume(0f) }
                     com.shashwat.stopify.QueueMix.play(index)
                 },
                 onMove = { from, to ->

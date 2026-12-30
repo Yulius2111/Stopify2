@@ -386,7 +386,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             player.clearMediaItems()
             player.setMediaItem(mediaItem)
             player.prepare()
-            player.playWhenReady = true
+            player.playWhenReady = !holdStart
             LastPlayed.save(appContext, track, LastPlayed.position(appContext, track.id))
 
             // Fetch artwork data in background for instant lockscreen / media notification rendering
@@ -487,6 +487,17 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
     fun play() {
         exoPlayer?.play()
+    }
+
+    /** true selama video yang bersuara: lagu baru disiapkan audionya, tapi tidak langsung berbunyi. */
+    var holdStart = false
+
+    /** Audio dipakai lagi: kalau lagu sekarang sudah siap tapi ditahan, dibunyikan. */
+    fun releaseHold() {
+        if (!holdStart) return
+        holdStart = false
+        val player = exoPlayer ?: return
+        if (player.currentMediaItem?.mediaId == _playbackState.value.currentTrack?.id) player.play()
     }
 
     private val OUTPUT_LEVEL = 1f

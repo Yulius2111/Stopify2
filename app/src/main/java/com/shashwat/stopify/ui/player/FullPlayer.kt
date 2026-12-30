@@ -203,7 +203,7 @@ fun SimpFullPlayer(
     }
 
     // Tombol video: langsung ke layar video landscape (cover berputar) selagi link dicari.
-    // Link dicari satu lagu saja; lagu berikutnya baru dicari setelah video ditonton 70%.
+    // Link dicari satu lagu saja; lagu berikutnya baru dicari setelah video ditonton 60%.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var aiPeek by remember { mutableStateOf(false) }
@@ -222,7 +222,7 @@ fun SimpFullPlayer(
             artist = saved?.second?.takeIf { it.isNotBlank() && it != "Tanpa artis" } ?: t.artist
         )
     }
-    var nearEndOf by remember { mutableStateOf<String?>(null) } // lagu yang videonya sudah lewat 70%
+    var nearEndOf by remember { mutableStateOf<String?>(null) } // lagu yang videonya sudah lewat 60%
     // Lagu yang sekarang perlu dicari linknya: lagu ini dulu, lalu lagu berikutnya.
     val seeking = when {
         !videoMode -> null
