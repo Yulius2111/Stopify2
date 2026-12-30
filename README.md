@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 171
+- Lyrics+: pegas baris sedikit memantul, gulir mendahului suara sampai 1 detik, suku kata naik saat dinyanyikan, baris lain lebih kabur, baris lama lebih cepat redup, titik jeda lebih halus.
+
 ### 170
 - Lyrics+: gerak baris bergelombang (pegas, menyusul per baris), sapuan terang per piksel, posisi lagu dihaluskan per frame.
 

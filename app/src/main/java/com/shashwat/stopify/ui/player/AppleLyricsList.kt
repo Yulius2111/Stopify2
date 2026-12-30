@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextLayoutResult
@@ -36,8 +39,8 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /* Angka gerak di bawah diukur per frame dari video acuan (60 fps). */
-private const val STIFFNESS = 130f          // pegas tanpa pantulan, selesai sekitar 0,5 detik
-private const val STAGGER = 0.06f           // jeda antar baris (detik), membentuk gelombang
+private const val STIFFNESS = 75f           // pegas sedikit melewati target lalu kembali (rasio redam 0,8)
+private const val STAGGER = 0.055f          // jeda antar baris (detik), membentuk gelombang
 private val HEADROOM = 180.dp               // ruang di atas layar agar baris lama tidak hilang mendadak
 
 /** Posisi lagu yang diperbarui tiap frame dan tidak mundur karena laporan pemutar yang telat. */
@@ -75,7 +78,7 @@ private class Wave {
             val moved = state.dispatchRawDelta(item.offset.toFloat())
             for (i in (target - 8)..(target + 16)) row(i).x += moved
         }
-        val damping = 2f * sqrt(STIFFNESS)
+        val damping = 2f * 0.8f * sqrt(STIFFNESS)
         var last = withFrameNanos { it }
         val begin = last
         var busy = true
@@ -114,8 +117,18 @@ internal fun AppleLyricsList(
     onClick: (Int) -> Unit
 ) {
     val now = rememberSmoothPosition(positionMs)
-    // Pindah baris 120 ms lebih awal supaya geraknya pas dengan suara.
-    val active by remember(lines) { derivedStateOf { lines.indexOfLast { it.startTimeMs <= now.longValue + 120 } } }
+    // Gulir sampai 1 detik sebelum baris dinyanyikan, tapi menunggu baris sebelumnya selesai.
+    val switchAt = remember(lines) {
+        LongArray(lines.size) { i ->
+            val start = lines[i].startTimeMs
+            val previousEnd = lines.getOrNull(i - 1)?.endTimeMs ?: 0L
+            if (start == Long.MAX_VALUE) start
+            else if (previousEnd <= 0L) start - 120
+            else previousEnd.coerceIn(start - 1000, start - 120)
+        }
+    }
+    val active by remember(lines) { derivedStateOf { switchAt.indexOfLast { it <= now.longValue } } }
+    val dotsTime by remember { derivedStateOf { now.longValue / 100 * 100 } }
     val state = rememberLazyListState()
     val wave = remember(lines) { Wave() }
     val dragged by state.interactionSource.collectIsDraggedAsState()
@@ -147,7 +160,7 @@ internal fun AppleLyricsList(
             itemsIndexed(lines) { i, line ->
                 val motion = wave.row(i)
                 Column(Modifier.fillMaxWidth().graphicsLayer { translationY = motion.x }) {
-                    InterludeDots(lines, i, positionMs)
+                    InterludeDots(lines, i, dotsTime)
                     AppleLine(
                         line, i - active, dragged || allSharp, now, fontSize,
                         Modifier.clickable(
@@ -174,10 +187,10 @@ private fun AppleLine(line: SpotifyLyricLine, distance: Int, sharp: Boolean, now
             distance < 0 -> 0.22f
             else -> (0.46f - 0.07f * away).coerceAtLeast(0.18f)
         },
-        tween(280), label = "lineAlpha"
+        tween(if (distance < 0) 170 else 280), label = "lineAlpha"
     )
     val radius by animateDpAsState(
-        if (current || sharp) 0.dp else (1.4f * away + if (distance < 0) 1.5f else 0f).coerceAtMost(7f).dp,
+        if (current || sharp) 0.dp else (3.5f * away + if (distance < 0) 2f else 0f).coerceAtMost(10f).dp,
         tween(450), label = "lineBlur"
     )
     val base by animateFloatAsState(if (current) 0.45f else 1f, tween(280), label = "lineBase")
@@ -198,7 +211,7 @@ private fun AppleLine(line: SpotifyLyricLine, distance: Int, sharp: Boolean, now
             .graphicsLayer { this.alpha = alpha; compositingStrategy = CompositingStrategy.ModulateAlpha }
             .then(if (radius > 0.dp) Modifier.blur(radius, BlurredEdgeTreatment.Unbounded) else Modifier)
     ) {
-        Text(text, Modifier.fillMaxWidth(), color = color.copy(alpha = base), style = style, onTextLayout = { measured = it })
+        Text(text, Modifier.fillMaxWidth().drawWithContent { drawLifted(measured, line, text, now, lit) }, color = color.copy(alpha = base), style = style, onTextLayout = { measured = it })
         if (current || lit > 0.01f) {
             Text(
                 text,
@@ -206,7 +219,7 @@ private fun AppleLine(line: SpotifyLyricLine, distance: Int, sharp: Boolean, now
                     .fillMaxWidth()
                     .graphicsLayer { this.alpha = lit; compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
-                        drawContent()
+                        drawLifted(measured, line, text, now, lit)
                         val result = measured ?: return@drawWithContent
                         if (!current || line.parts.isEmpty()) return@drawWithContent
                         // Sampai huruf ke berapa (pecahan) sudah dinyanyikan.
@@ -241,6 +254,28 @@ private fun AppleLine(line: SpotifyLyricLine, distance: Int, sharp: Boolean, now
                     },
                 color = color, style = style
             )
+        }
+    }
+}
+
+/** Tiap suku kata naik pelan saat dinyanyikan (0,06 tinggi huruf, minimal 700 ms). */
+private fun ContentDrawScope.drawLifted(result: TextLayoutResult?, line: SpotifyLyricLine, text: String, now: LongState, amount: Float) {
+    // Tanpa data suku kata, atau teksnya tidak cocok: gambar biasa.
+    if (result == null || amount <= 0.01f || line.parts.joinToString("") { it.text }.trimEnd() != text) {
+        drawContent()
+        return
+    }
+    val rise = result.layoutInput.style.fontSize.toPx() * 0.06f * amount
+    val time = now.longValue
+    var start = 0
+    for (part in line.parts) {
+        val from = start.coerceAtMost(text.length)
+        val to = (start + part.text.length).coerceAtMost(text.length)
+        start += part.text.length
+        if (to <= from) continue
+        val t = ((time - part.startMs).toFloat() / part.durationMs.coerceAtLeast(700)).coerceIn(0f, 1f)
+        clipPath(result.getPathForRange(from, to)) {
+            translate(top = -rise * t * t * (3f - 2f * t)) { this@drawLifted.drawContent() }
         }
     }
 }
