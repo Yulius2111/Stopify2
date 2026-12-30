@@ -785,20 +785,22 @@ fun SimpMusicApp(
     }
 
     // ---- Antrean per kelompok: isinya hanya dari daftar asal lagu yang dipilih. ----
-    val group = remember { mutableStateListOf<SpotifyTrack>() }
+    val group = remember { PlaybackQueueStore.group }
     var freeMix by remember { mutableStateOf(false) }
 
     fun songKey(t: SpotifyTrack) = com.shashwat.stopify.data.Liked.key(appContext, t) ?: t.uri
 
     /** 20 lagu berikutnya dari kelompok (berputar). Kosong kalau kelompoknya cuma 1-3 lagu. */
     fun fromGroup(after: SpotifyTrack): List<SpotifyTrack> {
+        // Sedang acak sumber: sambungannya juga acak, tetap dari daftar yang sama.
+        if (QueueMix.sourceOn && group.any { it.uri == after.uri }) return group.filter { it.uri != after.uri }.shuffled().take(20)
         if (group.size <= 3) return emptyList()
         val at = group.indexOfFirst { it.uri == after.uri }
         if (at < 0) return emptyList()
         return (group.drop(at + 1) + group.take(at)).take(20)
     }
 
-    /** Tombol Shuffle di Queue: campur bebas offline dan online dari mana saja, tanpa lagu kembar. */
+    /** Tombol "Acak" di Queue: campur bebas offline dan online dari mana saja, tanpa lagu kembar. */
     suspend fun mixFree() {
         val cur = player.playbackState.value.currentTrack
         val local = com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
@@ -828,11 +830,61 @@ fun SimpMusicApp(
         autoAdded.clear()
         group.clear()
         freeMix = true
+        QueueMix.sourceOn = false
         isShuffle = false
         playbackQueue.addAll(mixed)
     }
 
-    SideEffect { QueueMix.run = { coroutineScope.launch { mixFree() } } }
+    /**
+     * Tombol acak bawah di Queue: 20 lagu acak hanya dari sumber lagu yang sedang diputar.
+     * Diambil dari seluruh isi sumbernya (mis. 50 lagu playlist), bukan cuma 20 yang tampil.
+     */
+    suspend fun mixSource() {
+        val cur = player.playbackState.value.currentTrack ?: return
+        val local = com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)
+        val curKey = songKey(cur)
+        var source: List<SpotifyTrack> =
+            if (group.size > 1 && group.any { songKey(it) == curKey }) group.toList() else emptyList()
+        if (source.isEmpty() && local) source = com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
+            runCatching { com.shashwat.stopify.data.LocalMusic.load(appContext) }.getOrDefault(emptyList())
+        }
+        // Aplikasi sempat ditutup: ambil lagi isi playlist asalnya.
+        if (source.isEmpty() && !local && prefs != null) {
+            com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, cur.uri)?.let { (uri, _) ->
+                source = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    client.fetchPlaylistDetails(uri, prefs).getOrNull()?.tracks
+                }.orEmpty()
+            }
+        }
+        val offline = com.shashwat.stopify.data.Offline.active
+        val pool = source.filter {
+            it.isPlayable && com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) == local && (!offline || local || isOffline(it))
+        }.distinctBy { songKey(it) }
+        val mixed = pool.filter { songKey(it) != curKey }.shuffled().take(20)
+        if (mixed.isEmpty()) {
+            android.widget.Toast.makeText(appContext, "Tidak ada daftar sumber untuk diacak", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        player.clearPreloadedNext()
+        playbackQueue.clear()
+        autoAdded.clear()
+        group.clear()
+        group.addAll(pool)
+        freeMix = false
+        isShuffle = false
+        QueueMix.sourceOn = true
+        playbackQueue.addAll(mixed)
+    }
+
+    SideEffect {
+        QueueMix.run = { coroutineScope.launch { mixFree() } }
+        QueueMix.runSource = { coroutineScope.launch { mixSource() } }
+        QueueMix.repeat = { isRepeat }
+        QueueMix.toggleRepeat = { isRepeat = !isRepeat }
+        QueueMix.play = { index ->
+            if (index in playbackQueue.indices) playTrackInternal(playbackQueue.removeAt(index), userChosen = false)
+        }
+    }
 
     fun playNextTrack() {
         if (playbackQueue.isEmpty()) {
@@ -991,7 +1043,7 @@ fun SimpMusicApp(
         delay(600) // tunggu pemanggil selesai menyusun antreannya
         val cur = player.playbackState.value.currentTrack ?: return@LaunchedEffect
         if (!isAutoQueueEnabled || cur.uri.startsWith("spotify:episode:") || playbackQueue.size >= 5) return@LaunchedEffect
-        if (freeMix || (group.size > 3 && group.any { it.uri == cur.uri })) return@LaunchedEffect
+        if (freeMix || ((group.size > 3 || QueueMix.sourceOn) && group.any { it.uri == cur.uri })) return@LaunchedEffect
         val curLocal = com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)
         val network = appContext.getSystemService(android.net.ConnectivityManager::class.java)
         val connected = network.getNetworkCapabilities(network.activeNetwork)
@@ -1035,6 +1087,7 @@ fun SimpMusicApp(
         val at = playable.indexOf(first)
         val rest = if (shuffle) playable.filter { it != first }.shuffled() else playable.drop(at + 1) + playable.take(at)
         freeMix = false
+        QueueMix.sourceOn = false
         group.clear()
         group.addAll(playable)
         playbackQueue.clear()
@@ -2000,7 +2053,12 @@ fun SimpMusicApp(
         }
     }
 }
-/** Jembatan tombol Shuffle di layar Queue ke pengatur antrean. */
+/** Jembatan tombol di layar Queue (pemutar dan video) ke pengatur antrean. */
 object QueueMix {
     var run: () -> Unit = {}
+    var runSource: () -> Unit = {}
+    var sourceOn by mutableStateOf(false)
+    var repeat: () -> Boolean = { false }
+    var toggleRepeat: () -> Unit = {}
+    var play: (Int) -> Unit = {}
 }

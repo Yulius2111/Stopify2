@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
+import com.shashwat.stopify.ui.look.rememberArtworkColors
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -677,23 +678,37 @@ internal fun YtVideoLayer(
             slideInVertically(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(240)),
             slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(280))
         ) {
-            VideoPlaylists(
-                track.uri,
-                playing = if (handed) !paused else audio.isPlaying,
-                onTogglePlay = {
+            val palette = rememberArtworkColors(track.coverUrl)
+            val look = remember(palette) { playerLookOf(palette) }
+            val queue = com.shashwat.stopify.PlaybackQueueStore.queue
+            val running = if (handed) !paused else audio.isPlaying
+            fun changed() = player.clearPreloadedNext()
+            QueueSheet(
+                current = track,
+                queue = queue,
+                look = look,
+                isPlaying = running,
+                isShuffle = false,
+                isRepeat = com.shashwat.stopify.QueueMix.repeat(),
+                onClose = { playlists = false },
+                onTogglePlayPause = {
                     if (handed) { paused = !paused; js(if (paused) "p.pauseVideo()" else "p.playVideo()") }
                     else player.togglePlayPause()
                 },
-                onPlay = { list, index, shuffle ->
-                    // Acak: lagu yang sedang jalan tidak ikut dipilih lagi.
-                    val tracks = if (shuffle && list.size > 1) list.filter { it.uri != track.uri } else list
-                    if (shuffle || tracks[index].uri != track.uri) {
-                        // Video lama dihentikan dulu; audio lagu baru masuk, videonya menyusul.
-                        if (handed) { js("p.pauseVideo()"); handed = false; player.setVolume(1f) }
-                        com.shashwat.stopify.ui.screens.SpotifyLink.onPlayContext(tracks, index, shuffle)
-                    }
+                onPlay = { index ->
+                    // Video lama dihentikan dulu; audio lagu baru masuk, videonya menyusul.
+                    if (handed) { js("p.pauseVideo()"); handed = false; player.setVolume(1f) }
+                    com.shashwat.stopify.QueueMix.play(index)
                 },
-                modifier = Modifier.padding(start = 32.dp).fillMaxWidth(0.3f).fillMaxHeight(0.8f)
+                onMove = { from, to ->
+                    if (from in queue.indices && to in queue.indices) { queue.add(to, queue.removeAt(from)); changed() }
+                },
+                onRemove = { index -> if (index in queue.indices) { queue.removeAt(index); changed() } },
+                onClear = { queue.clear(); changed() },
+                onToggleShuffle = {},
+                onToggleRepeat = { com.shashwat.stopify.QueueMix.toggleRepeat() },
+                modifier = Modifier.padding(start = 32.dp).fillMaxWidth(0.36f).fillMaxHeight(0.9f),
+                mini = true
             )
         }
         clips?.let { found ->

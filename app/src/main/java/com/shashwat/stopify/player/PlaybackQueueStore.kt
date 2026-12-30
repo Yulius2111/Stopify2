@@ -7,4 +7,6 @@ import com.shashwat.stopify.data.SpotifyTrack
 object PlaybackQueueStore {
     val queue = mutableStateListOf<SpotifyTrack>()
     val previous = mutableStateListOf<SpotifyTrack>()
+    /** Daftar asal lagu yang sedang diputar (playlist, album, folder lokal). */
+    val group = mutableStateListOf<SpotifyTrack>()
 }
