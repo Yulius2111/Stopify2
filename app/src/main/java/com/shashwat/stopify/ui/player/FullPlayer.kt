@@ -211,6 +211,7 @@ fun SimpFullPlayer(
     val videoScope = rememberCoroutineScope()
     fun linkOf(t: SpotifyTrack): String? = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, t)
         ?: links[t.id]
+        ?: com.shashwat.stopify.data.VideoPick.proven(lyricsContext, t)
     val upNext = playbackQueue.firstOrNull()
     val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
     val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }

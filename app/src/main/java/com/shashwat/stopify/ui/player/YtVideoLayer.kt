@@ -468,6 +468,7 @@ internal fun YtVideoLayer(
         lastAt = tick.time
         if (!valid && tick.length > 0f && watched > tick.length * 0.5f) {
             valid = true
+            VideoPick.prove(context, track, id)
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 com.shashwat.stopify.data.SongDb.markVideo(context.applicationContext, named, id)
                 if (named.name != track.name) com.shashwat.stopify.data.SongDb.markVideo(context.applicationContext, track, id)

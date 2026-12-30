@@ -60,14 +60,22 @@ object VideoPick {
 
     fun saved(context: Context, track: SpotifyTrack): String? = prefs(context).getString("pick:" + key(track), null)
 
+    /** Link yang sudah terbukti benar (ditonton lebih dari separuh): dipakai lagi tanpa membuka AI Mode. */
+    fun proven(context: Context, track: SpotifyTrack): String? =
+        prefs(context).getString("valid:" + key(track), null) ?: SongDb.video(context, track)
+
+    fun prove(context: Context, track: SpotifyTrack, videoId: String) {
+        prefs(context).edit().putString("valid:" + key(track), videoId).apply()
+    }
+
     fun save(context: Context, track: SpotifyTrack, videoId: String) {
-        prefs(context).edit().putString("pick:" + key(track), videoId).apply()
+        prefs(context).edit().putString("pick:" + key(track), videoId).remove("valid:" + key(track)).apply()
         setLast(context, track, videoId)
     }
 
     /** Hapus pilihan manual: kembali ke video otomatis. */
     fun clear(context: Context, track: SpotifyTrack) {
-        prefs(context).edit().remove("pick:" + key(track)).remove("last:" + key(track)).apply()
+        prefs(context).edit().remove("pick:" + key(track)).remove("last:" + key(track)).remove("valid:" + key(track)).apply()
     }
 
     /** Video terakhir yang dipakai untuk lagu ini (diputar atau dipilih), dipakai juga untuk unduhan. */

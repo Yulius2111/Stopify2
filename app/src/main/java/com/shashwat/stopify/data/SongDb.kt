@@ -137,6 +137,19 @@ object SongDb {
         if (changed) write(context, db)
     }
 
+    /** Link video terbukti yang tersimpan di database untuk lagu ini, atau null. */
+    fun video(context: Context, track: SpotifyTrack): String? {
+        fun key(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val db = snapshot(context)
+        val title = key(track.name)
+        val artist = key(track.artist)
+        val entry = db.keys().asSequence().map { db.getJSONObject(it) }.firstOrNull { e ->
+            e.optBoolean("videoValid") && (e.optString("uri") == track.uri ||
+                (title.isNotEmpty() && key(e.optString("title")) == title && key(e.optString("artist")) == artist))
+        } ?: return null
+        return entry.optString("video").substringAfter("v=", "").ifEmpty { null }
+    }
+
     fun songs(context: Context): List<Pair<String, JSONObject>> {
         val db = read(context)
         return db.keys().asSequence().map { it to db.getJSONObject(it) }.filter { it.second.optBoolean("here") }.toList()
