@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 169
+- Saat Lyrics+ aktif (tegak, landscape, layar penuh): latar warna cover yang dikaburkan, baris aktif putih tebal, baris lain redup dan kabur, gulir pegas, sapuan terang per huruf.
+
 ### 168
 - Lyrics+: duet (penyanyi kedua rata kanan, warna hangat).
 - Lirik: tiga titik saat intro dan jeda musik minimal 5 detik.

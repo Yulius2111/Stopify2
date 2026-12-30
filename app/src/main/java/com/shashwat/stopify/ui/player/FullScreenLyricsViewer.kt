@@ -15,6 +15,7 @@ import com.shashwat.stopify.ui.theme.satOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -94,17 +95,21 @@ fun FullScreenLyricsViewer(
     onStamp: (Int) -> Unit = {},
     startSync: Boolean = false
 ) {
+    val apple = lyrics?.providerDisplayName == "Lyrics+"
     val scheme = MaterialTheme.colorScheme
     val themePrimary = scheme.primary
-    val isDark = LocalIsDark.current
+    val isDark = apple || LocalIsDark.current
     val dynamic = LocalDynamicColors.current
 
     // Spotify's lyrics colour is one mid-tone; it is turned into a dark gradient in dark mode and a light one in light mode.
     val seed = remember(lyrics?.backgroundColor, dynamic) {
         if (dynamic) lyrics?.let { argbToColor(it.backgroundColor) } else null
     }
-    val palette = remember(seed, isDark, scheme.surface, scheme.surfaceContainerHigh, scheme.onSurface) {
-        lyricsPalette(seed, isDark, scheme)
+    val palette = remember(apple, seed, isDark, scheme.surface, scheme.surfaceContainerHigh, scheme.onSurface) {
+        if (apple) LyricsPalette(
+            top = Color.Black, bottom = Color.Black, active = Color.White,
+            inactive = Color.White, title = Color.White, subtitle = Color.White.copy(alpha = 0.72f)
+        ) else lyricsPalette(seed, isDark, scheme)
     }
     val topColor by animateColorAsState(palette.top, tween(600), label = "lyricsTop")
     val bottomColor by animateColorAsState(palette.bottom, tween(600), label = "lyricsBottom")
@@ -131,9 +136,11 @@ fun FullScreenLyricsViewer(
         mutableStateOf(canSync && (startSync || lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } }))
     }
 
-    LaunchedEffect(activeIndex) {
+    val browsing by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(activeIndex, apple) {
         if (activeIndex >= 0) {
-            listState.animateScrollToItem(activeIndex.coerceAtLeast(0), scrollOffset = -260)
+            if (apple) listState.appleScroll(activeIndex, 260)
+            else listState.animateScrollToItem(activeIndex, scrollOffset = -260)
         }
     }
 
@@ -143,10 +150,9 @@ fun FullScreenLyricsViewer(
             .background(
                 Brush.verticalGradient(colors = listOf(topColor, bottomColor))
             )
-            .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        if (apple) AppleBackdrop(track.coverUrl)
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             // Enhanced Header: Badge, title, artist, and stylish circular close button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -275,11 +281,14 @@ fun FullScreenLyricsViewer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                        transformOrigin = TransformOrigin(if (line.secondVoice) 1f else 0f, 0.5f)
-                                    }
+                                    .then(
+                                        if (apple) Modifier.appleLine(index - activeIndex, browsing || syncMode, line.secondVoice)
+                                        else Modifier.graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            transformOrigin = TransformOrigin(if (line.secondVoice) 1f else 0f, 0.5f)
+                                        }
+                                    )
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -293,8 +302,8 @@ fun FullScreenLyricsViewer(
                                     text = text,
                                     color = voiceColor(line, color).copy(alpha = color.alpha),
                                     textAlign = voiceAlign(line),
-                                    fontSize = 27.sp,
-                                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Light,
+                                    fontSize = if (apple) 30.sp else 27.sp,
+                                    fontWeight = if (apple) FontWeight.ExtraBold else if (isActive) FontWeight.Medium else FontWeight.Light,
                                     lineHeight = 38.sp,
                                     modifier = Modifier.weight(1f)
                                 )

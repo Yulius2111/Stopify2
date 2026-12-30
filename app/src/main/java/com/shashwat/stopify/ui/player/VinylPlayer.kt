@@ -46,6 +46,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import com.shashwat.stopify.data.SpotifyLyricLine
 
 private val Vinyl = Color(0xFF454067)
@@ -84,7 +85,8 @@ internal fun VinylLandscapePlayer(
     onOffset: (Long) -> Unit,
     plusOn: Boolean,
     onPlus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    plusActive: Boolean = false
 ) {
     HideSystemBars()
 
@@ -126,6 +128,8 @@ internal fun VinylLandscapePlayer(
         val cx = u * 0.43f
         val cy = top + u * 0.382f
         val label = u * 0.55f
+
+        if (plusActive) AppleBackdrop(coverUrl)
 
         Canvas(Modifier.fillMaxSize()) {
             val r = (u * 0.572f).toPx()
@@ -188,7 +192,8 @@ internal fun VinylLandscapePlayer(
             Modifier
                 .offset(x = maxWidth * 0.51f, y = maxHeight * 0.14f)
                 .width(maxWidth * 0.45f)
-                .height(maxHeight * 0.64f)
+                .height(maxHeight * 0.64f),
+            apple = plusActive
         )
 
         // Baris atas: "− 0 +" untuk lirik yang sudah synced, petunjuk saat mode sync menyala.
@@ -280,9 +285,10 @@ private fun VinylLyrics(
     onSeek: (Long) -> Unit,
     onStamp: (Int) -> Unit,
     unit: Float,
-    modifier: Modifier
+    modifier: Modifier,
+    apple: Boolean = false
 ) {
-    val size = with(LocalDensity.current) { (unit * 0.058f).dp.toSp() }
+    val size = with(LocalDensity.current) { (unit * if (apple) 0.068f else 0.058f).dp.toSp() }
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.CenterStart) {
             Text(
@@ -294,10 +300,12 @@ private fun VinylLyrics(
     }
     val active = if (synced) lines.indexOfLast { it.startTimeMs <= positionMs } else -1
     val state = rememberLazyListState()
+    val browsing by state.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(lines, active) {
         if (active >= 0) {
             val height = state.layoutInfo.viewportSize.height
-            state.animateScrollToItem(active, -(height * 0.35f).toInt())
+            if (apple) state.appleScroll(active, (height * 0.2f).toInt())
+            else state.animateScrollToItem(active, -(height * 0.35f).toInt())
         }
     }
     LazyColumn(
@@ -321,12 +329,13 @@ private fun VinylLyrics(
             Text(
                 karaoke(line, i == active, positionMs, voiceColor(line, Color.White)),
                 textAlign = voiceAlign(line),
-                color = voiceColor(line, Color.White).copy(alpha = if (i == active) 1f else 0.58f),
+                color = voiceColor(line, Color.White).copy(alpha = if (i == active || apple) 1f else 0.58f),
                 fontSize = size,
                 lineHeight = size * 1.3f,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (apple) FontWeight.ExtraBold else FontWeight.Bold,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (apple) Modifier.appleLine(i - active, browsing || syncMode, line.secondVoice) else Modifier)
                     .clickable(enabled = syncMode || (synced && line.startTimeMs != Long.MAX_VALUE)) {
                         if (syncMode) onStamp(i) else onSeek(line.startTimeMs)
                     }

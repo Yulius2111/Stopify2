@@ -425,6 +425,7 @@ fun SimpFullPlayer(
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
                 onVideo = { if (aiSearching) aiPeek = true else openVideo() },
                 plusOn = plusOn,
+                plusActive = plusActive,
                 onPlus = { togglePlus() },
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
@@ -452,6 +453,7 @@ fun SimpFullPlayer(
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
+        if (plusActive) AppleBackdrop(track.coverUrl)
         RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText) { sheet.value }
 
         val density = LocalDensity.current
@@ -555,7 +557,8 @@ fun SimpFullPlayer(
                 shown?.lines.orEmpty(), shown?.syncType == "LINE_SYNCED", isLyricsLoading,
                 positionMs + lyricsOffset, accent, { if (it != Long.MAX_VALUE) onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
                 { showLyricsSearch = true },
-                Modifier.weight(1f).fillMaxWidth()
+                Modifier.weight(1f).fillMaxWidth(),
+                apple = plusActive
             )
 
             // tarik ke atas dari area kontrol = buka antrian; tarik ke bawah = tutup player

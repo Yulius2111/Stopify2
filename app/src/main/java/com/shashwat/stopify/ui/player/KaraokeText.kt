@@ -27,7 +27,16 @@ internal fun karaoke(line: SpotifyLyricLine, active: Boolean, positionMs: Long, 
                 color = color.copy(alpha = color.alpha * (0.35f + 0.65f * done)),
                 fontStyle = if (part.background) FontStyle.Italic else FontStyle.Normal
             )
-            withStyle(style) { append(part.text) }
+            if (done <= 0f || done >= 1f) {
+                withStyle(style) { append(part.text) }
+            } else {
+                // Suku kata yang sedang dinyanyikan: terang menyapu huruf demi huruf, tepinya lembut.
+                val head = done * (part.text.length + 2)
+                part.text.forEachIndexed { i, letter ->
+                    val lit = ((head - i) / 2f).coerceIn(0f, 1f)
+                    withStyle(style.copy(color = color.copy(alpha = color.alpha * (0.35f + 0.65f * lit)))) { append(letter) }
+                }
+            }
         }
     }
 }

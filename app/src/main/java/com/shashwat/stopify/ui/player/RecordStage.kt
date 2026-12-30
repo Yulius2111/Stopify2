@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import com.shashwat.stopify.data.SpotifyLyricLine
 
 /** Tinggi bagian atas saat antrian terbuka, dan ukuran piringan kecil di sisi kanannya. */
@@ -195,7 +196,8 @@ internal fun StageLyrics(
     accent: Color,
     onSeek: (Long) -> Unit,
     onFind: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    apple: Boolean = false
 ) {
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -211,9 +213,12 @@ internal fun StageLyrics(
     }
     val active = if (synced) lines.indexOfLast { it.startTimeMs <= positionMs } else -1
     val state = rememberLazyListState()
+    val browsing by state.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(lines, active) {
         val height = state.layoutInfo.viewportSize.height
-        state.animateScrollToItem(active.coerceAtLeast(0), -(height * 0.14f).toInt())
+        val top = (height * 0.14f).toInt()
+        if (apple) state.appleScroll(active.coerceAtLeast(0), top)
+        else state.animateScrollToItem(active.coerceAtLeast(0), -top)
     }
     LazyColumn(
         state = state,
@@ -235,18 +240,19 @@ internal fun StageLyrics(
                 Modifier.fillMaxWidth().clickable(enabled = synced) { onSeek(line.startTimeMs) }.padding(vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (current) {
+                if (current && !apple) {
                     Box(Modifier.width(4.dp).height(28.dp).clip(CircleShape).background(accent))
                     Spacer(Modifier.width(12.dp))
                 }
                 Text(
                     karaoke(line, current, positionMs, voiceColor(line, Color.White)),
                     textAlign = voiceAlign(line),
-                    color = voiceColor(line, Color.White).copy(alpha = if (current) 1f else 0.55f),
-                    fontSize = if (current) 25.sp else 20.sp,
-                    lineHeight = if (current) 31.sp else 26.sp,
-                    fontWeight = FontWeight.Bold,
+                    color = voiceColor(line, Color.White).copy(alpha = if (current || apple) 1f else 0.55f),
+                    fontSize = if (apple) 27.sp else if (current) 25.sp else 20.sp,
+                    lineHeight = if (apple) 33.sp else if (current) 31.sp else 26.sp,
+                    fontWeight = if (apple) FontWeight.ExtraBold else FontWeight.Bold,
                     modifier = Modifier.weight(1f)
+                        .then(if (apple) Modifier.appleLine(i - active, browsing, line.secondVoice) else Modifier)
                 )
             }
         }
