@@ -239,7 +239,7 @@ internal fun StageLyrics(
                     Spacer(Modifier.width(12.dp))
                 }
                 Text(
-                    line.words.ifBlank { "♪" },
+                    karaoke(line, current, positionMs, Color.White),
                     color = Color.White.copy(alpha = if (current) 1f else 0.55f),
                     fontSize = if (current) 25.sp else 20.sp,
                     lineHeight = if (current) 31.sp else 26.sp,

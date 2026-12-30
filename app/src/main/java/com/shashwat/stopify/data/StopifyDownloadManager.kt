@@ -26,7 +26,9 @@ data class DownloadJob(
     val state: DownloadState = DownloadState.QUEUED,
     val error: String? = null,
     /** Audio diambil dari YouTube, bukan dari Spotify. */
-    val youtube: Boolean = false
+    val youtube: Boolean = false,
+    /** Lagu ini sudah pernah diunduh: file lamanya diganti. */
+    val again: Boolean = false
 )
 
 class StopifyDownloadManager private constructor(private val appContext: Context) {
@@ -71,6 +73,11 @@ class StopifyDownloadManager private constructor(private val appContext: Context
 
     private val slots = kotlinx.coroutines.sync.Semaphore(2)
 
+    private val notifier = DownloadNotifier(appContext)
+    /** Nomor antrean terbaru per lagu, supaya unduhan yang dibatalkan tidak ikut jalan. */
+    private val tickets = ConcurrentHashMap<String, Long>()
+    private val nextTicket = java.util.concurrent.atomic.AtomicLong()
+
     private fun setJob(track: SpotifyTrack, transform: (DownloadJob) -> DownloadJob) {
         synchronized(_jobs) {
             val cur = _jobs.value
@@ -85,9 +92,10 @@ class StopifyDownloadManager private constructor(private val appContext: Context
     }
 
     /** Queues one track; ignored when it is already saved or already queued. */
-    fun enqueue(track: SpotifyTrack, clientOverride: SpotifyWebClient? = null, youtube: Boolean = false) {
-        if (isDownloaded(track.id)) return
+    fun enqueue(track: SpotifyTrack, clientOverride: SpotifyWebClient? = null, youtube: Boolean = false, again: Boolean = false) {
         val existing = _jobs.value.firstOrNull { it.track.id == track.id }
+        val redo = again || existing?.again == true
+        if (isDownloaded(track.id) && !redo) return
         if (existing != null && existing.state != DownloadState.FAILED) return
         val activeClient = clientOverride ?: client
         // Dicoba ulang dari daftar unduhan: tetap pakai sumber yang sama.
@@ -96,11 +104,15 @@ class StopifyDownloadManager private constructor(private val appContext: Context
             _downloadStatusMessage.value = "Download failed: Spotify client not ready"
             return
         }
-        setJob(track) { it.copy(progress = 0f, state = DownloadState.QUEUED, error = null, youtube = fromYouTube) }
+        setJob(track) { it.copy(progress = 0f, state = DownloadState.QUEUED, error = null, youtube = fromYouTube, again = redo) }
         _downloadStatusMessage.value = "Queued '${track.name}' for download"
+        val ticket = nextTicket.incrementAndGet()
+        tickets[track.id] = ticket
+        notifier.queued(track, redo)
         managerScope.launch {
             slots.acquire()
             try {
+                if (tickets[track.id] != ticket) return@launch // sudah dibatalkan
                 setJob(track) { it.copy(state = DownloadState.DOWNLOADING) }
                 var res = downloadTrack(track, activeClient, youtube = fromYouTube)
                 if (res.isFailure && res.exceptionOrNull()?.message != "Download already in progress") {
@@ -110,10 +122,12 @@ class StopifyDownloadManager private constructor(private val appContext: Context
                 }
                 if (res.isSuccess) {
                     dropJob(track.id)
+                    notifier.done(track, redo)
                     _downloadStatusMessage.value = "Downloaded '${track.name}'"
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "Unknown error"
                     setJob(track) { it.copy(state = DownloadState.FAILED, error = err) }
+                    notifier.failed(track, redo, err)
                     _downloadStatusMessage.value = "Download failed: $err"
                     if (fromYouTube) toast("Unduhan gagal: $err")
                     Log.e(TAG, "Download failed for ${track.name}: $err")
@@ -128,7 +142,10 @@ class StopifyDownloadManager private constructor(private val appContext: Context
 
     /** Removes a queued or failed entry from the list. */
     fun dismissJob(trackId: String) {
-        if (activeDownloads[trackId] != true) dropJob(trackId)
+        if (activeDownloads[trackId] == true) return
+        tickets.remove(trackId)
+        dropJob(trackId)
+        notifier.cancel(trackId)
     }
 
     private val _downloadStatusMessage = MutableStateFlow<String?>(null)
@@ -140,6 +157,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
     var client: SpotifyWebClient? = null
 
     init {
+        notifier.clearStale()
         loadDownloadedTracks()
         managerScope.launch { restoreFromDownloadFolder() }
     }
@@ -416,7 +434,14 @@ class StopifyDownloadManager private constructor(private val appContext: Context
                 updateProgress(track.id, 0.05f + part * 0.9f)
                 onProgress?.invoke(0.05f + part * 0.9f)
             }
+            if (found.suffix == "m4a" && !Mp4Tags.write(temp, track.name, track.artist, track.album, coverBytes(track.coverUrl))) {
+                Log.w(TAG, "Tag tidak bisa ditulis untuk ${track.name}")
+            }
+            val old = YtFiles.uriFor(appContext, track.id)
             YtFiles.publish(appContext, track, temp, found.suffix, found.mime)
+            // Download ulang: file lama baru dibuang setelah yang baru tersimpan.
+            if (old != null && old != YtFiles.uriFor(appContext, track.id)) YtFiles.delete(appContext, old)
+            if (isDownloaded(track.id)) deleteDownload(track.id) // salinan lama di dalam aplikasi
             updateProgress(track.id, 1.0f)
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -432,6 +457,12 @@ class StopifyDownloadManager private constructor(private val appContext: Context
     }
 
 
+    private fun coverBytes(url: String?): ByteArray? = if (url.isNullOrEmpty()) null else runCatching {
+        okHttpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (response.isSuccessful) response.body?.bytes() else null
+        }
+    }.getOrNull()
+
     private fun toast(text: String) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             android.widget.Toast.makeText(appContext, text, android.widget.Toast.LENGTH_SHORT).show()
@@ -439,6 +470,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
     }
 
     private fun updateProgress(trackId: String, progress: Float) {
+        _jobs.value.firstOrNull { it.track.id == trackId }?.let { notifier.progress(it.track, it.again, progress) }
         val currentMap = _downloadProgress.value.toMutableMap()
         currentMap[trackId] = progress.coerceIn(0f, 1f)
         _downloadProgress.value = currentMap

@@ -93,8 +93,12 @@ enum class LibraryKind { PLAYLIST, FOLDER, ALBUM, ARTIST, PODCAST, AUDIOBOOK }
 data class SpotifyLyricLine(
     val startTimeMs: Long,
     val words: String,
-    val endTimeMs: Long = 0L
+    val endTimeMs: Long = 0L,
+    /** Waktu per suku kata (Lyrics+). Kosong = hanya per baris. */
+    val parts: List<LyricPart> = emptyList()
 )
+
+data class LyricPart(val startMs: Long, val durationMs: Long, val text: String, val background: Boolean = false)
 
 data class SpotifyColorLyrics(
     val syncType: String,

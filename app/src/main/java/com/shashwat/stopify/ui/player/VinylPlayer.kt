@@ -82,6 +82,8 @@ internal fun VinylLandscapePlayer(
     onYouTube: (() -> Unit)?, // null = lagu ini tidak diambil dari YouTube
     offsetMs: Long,
     onOffset: (Long) -> Unit,
+    plusOn: Boolean,
+    onPlus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     HideSystemBars()
@@ -193,7 +195,7 @@ internal fun VinylLandscapePlayer(
         Row(
             Modifier
                 .offset(x = maxWidth * 0.51f, y = 18.dp)
-                .width((maxWidth * 0.49f - if (onYouTube != null) 204.dp else 136.dp).coerceAtLeast(0.dp))
+                .width((maxWidth * 0.49f - if (onYouTube != null) 260.dp else 200.dp).coerceAtLeast(0.dp))
                 .height(36.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -210,22 +212,26 @@ internal fun VinylLandscapePlayer(
         // Label YouTube di sebelah kiri tombol sync, sama seperti di tampilan tegak.
         if (onYouTube != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 132.dp).height(48.dp),
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 200.dp).height(48.dp),
                 contentAlignment = Alignment.Center
             ) { YouTubeBadge(onYouTube) }
         }
 
+        // Sync manual (cap waktu per baris), terpisah dari tombol Lyrics+.
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 128.dp).height(48.dp)
+                .clickable {
+                    if (!canSync) onFindLyrics()
+                    else { if (plusOn) onPlus(); syncMode = !syncMode }
+                },
+            contentAlignment = Alignment.Center
+        ) { Text(if (syncOn) "Sync: ON" else "Sync: OFF", color = if (syncOn) SyncOnColor else Color.White, fontSize = 13.sp) }
         androidx.compose.material3.IconButton(
-            { if (videoSearching) onPeek() else if (canSync) syncMode = !syncMode else onFindLyrics() },
-            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 80.dp).size(48.dp)
+            onPlus,
+            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 76.dp).size(48.dp)
+                .background(if (plusOn) Color.Gray.copy(alpha = 0.35f) else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
         ) {
-            androidx.compose.material3.Icon(
-                PlayerIcons.Sync,
-                when { videoSearching -> "Intip pencarian video"; syncOn -> "Matikan sync lirik"; else -> "Sync lirik" },
-                // Selagi video dicari, tombol ini berputar dan dipakai untuk mengintip.
-                Modifier.size(28.dp).graphicsLayer { rotationZ = if (videoSearching) spin.value * 8f else 0f },
-                tint = if (syncOn) SyncOnColor else Color.White.copy(alpha = 0.85f)
-            )
+            androidx.compose.material3.Icon(PlayerIcons.Sync, "Lyrics+", Modifier.size(28.dp), tint = Color.White.copy(alpha = 0.85f))
         }
         androidx.compose.material3.IconButton(
             onVideo,
@@ -312,7 +318,7 @@ private fun VinylLyrics(
     ) {
         itemsIndexed(lines) { i, line ->
             Text(
-                line.words.ifBlank { "♪" },
+                karaoke(line, i == active, positionMs, Color.White),
                 color = Color.White.copy(alpha = if (i == active) 1f else 0.58f),
                 fontSize = size,
                 lineHeight = size * 1.3f,

@@ -10,6 +10,11 @@
 
 ## Catatan update (kumulatif)
 
+### 166
+- Tombol putar (tegak dan landscape) menjadi saklar lirik Lyrics+ per suku kata; latar abu-abu saat aktif.
+- Landscape: tombol "Sync: ON/OFF" terpisah untuk sync manual.
+- Perbaikan build: file 164/165 yang terunggah di luar `app/` dipindah, `build.gradle.kts` di root dipulihkan.
+
 ### 143
 - Antrean maksimal 20 lagu dari daftar asal saja (Local, playlist, pencarian, web, riwayat), tidak dicampur offline/online.
 - Daftar isi 1-3 lagu: sisanya diisi dari luar dengan jenis yang sama.

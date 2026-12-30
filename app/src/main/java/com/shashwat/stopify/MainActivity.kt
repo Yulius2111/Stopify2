@@ -76,6 +76,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         audioPlayer = SpotifyAudioPlayer.getInstance(this)
+        // Dibuka lewat "Buka dengan". Tidak diulang saat activity dibuat ulang atau dibuka dari daftar aplikasi terbaru.
+        if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            com.shashwat.stopify.data.ExternalOpen.capture(intent)
+        }
 
         val sessionToken = androidx.media3.session.SessionToken(
             this,
@@ -228,6 +232,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        com.shashwat.stopify.data.ExternalOpen.capture(intent)
     }
 
     override fun onDestroy() {
@@ -1338,6 +1348,16 @@ fun SimpMusicApp(
     }
 
     // Registered after the other handlers so back closes the full player first
+    // File musik dari "Buka dengan": langsung diputar.
+    LaunchedEffect(com.shashwat.stopify.data.ExternalOpen.pending) {
+        val uri = com.shashwat.stopify.data.ExternalOpen.pending ?: return@LaunchedEffect
+        val opened = com.shashwat.stopify.data.ExternalOpen.resolve(appContext, uri)
+        // File di luar pustaka tidak masuk riwayat: izin membacanya hanya sementara.
+        playTrackInternal(opened.track, addToHistory = opened.inLibrary)
+        showFullPlayer = true
+        com.shashwat.stopify.data.ExternalOpen.pending = null
+    }
+
     BackHandler(enabled = showFullPlayer && (playbackState.currentTrack != null || playbackHistory.isNotEmpty())) { showFullPlayer = false }
 
     // ── Spotify Connect sync ──────────────────────────────────────────────────

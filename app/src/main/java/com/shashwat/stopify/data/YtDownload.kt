@@ -65,10 +65,9 @@ object YtDownload {
     private fun saveHere(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
         val manager = StopifyDownloadManager.getInstance(app)
-        if (manager.isDownloaded(track.id) || YtFiles.uriFor(app, track.id) != null) {
-            return
-        }
-        manager.enqueue(track, youtube = true)
+        // Sudah pernah diunduh = download ulang.
+        val again = manager.isDownloaded(track.id) || YtFiles.wasSaved(app, track.id)
+        manager.enqueue(track, youtube = true, again = again)
     }
 
     /**

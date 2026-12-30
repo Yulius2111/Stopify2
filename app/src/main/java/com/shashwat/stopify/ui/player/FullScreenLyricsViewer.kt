@@ -256,7 +256,7 @@ fun FullScreenLyricsViewer(
                         verticalArrangement = Arrangement.spacedBy(22.dp)
                     ) {
                         itemsIndexed(lyrics.lines) { index, line ->
-                            val text = line.words.ifEmpty { "♪" }
+                            val text = karaoke(line, index == activeIndex, currentPositionMs, activeHighlightColor)
                             val isActive = index == activeIndex
                             val targetColor = when {
                                 !isSynced -> activeHighlightColor.copy(alpha = 0.9f)

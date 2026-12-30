@@ -62,6 +62,20 @@ object YtFiles {
         }.getOrNull()
     }
 
+    fun wasSaved(context: Context, trackId: String): Boolean = prefs(context).contains("yt_file_$trackId")
+
+    /** Membuang file unduhan lama. Gagal (mis. bukan milik aplikasi lagi) = dibiarkan. */
+    fun delete(context: Context, uri: Uri) {
+        runCatching {
+            when {
+                uri.scheme == "file" -> File(uri.path!!).delete()
+                android.provider.DocumentsContract.isDocumentUri(context, uri) && uri.authority != MediaStore.AUTHORITY ->
+                    android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+                else -> context.contentResolver.delete(uri, null, null) > 0
+            }
+        }
+    }
+
     /** (artis, judul) dari nama file unduhan, supaya peta artis tidak perlu menamainya lagi. */
     fun namesFor(context: Context, fileName: String): List<String>? =
         prefs(context).getString("yt_name_$fileName", null)?.split("\n")?.takeIf { it.size == 2 }

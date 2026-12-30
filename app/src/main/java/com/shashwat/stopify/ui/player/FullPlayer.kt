@@ -344,6 +344,24 @@ fun SimpFullPlayer(
         }
     }
 
+    // Mode Lyrics+ (per suku kata): tombol putar menyalakan/mematikan, pilihan diingat.
+    val plusPrefs = remember { lyricsContext.getSharedPreferences("lyricsplus", android.content.Context.MODE_PRIVATE) }
+    var plusOn by remember { mutableStateOf(plusPrefs.getBoolean("on", false)) }
+    var plusLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
+    LaunchedEffect(track.id, plusOn) {
+        if (plusOn && plusLyrics == null) {
+            // Durasi belum pasti saat lagu baru mulai, jadi tidak dikirim.
+            plusLyrics = com.shashwat.stopify.data.LyricsPlus.find(lyricsContext, track, 0L)
+            if (plusLyrics == null) android.widget.Toast.makeText(lyricsContext, "Lyrics+ tidak ada, pakai lirik biasa", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val plusActive = plusOn && plusLyrics != null
+    val shown = if (plusActive) plusLyrics else colorLyrics
+    fun togglePlus() {
+        plusOn = !plusOn
+        plusPrefs.edit().putBoolean("on", plusOn).apply()
+    }
+
     // Dipakai di tampilan tegak maupun landscape.
     @Composable
     fun LyricsSheets() {
@@ -365,7 +383,7 @@ fun SimpFullPlayer(
             BackHandler { showLyrics = false }
             FullScreenLyricsViewer(
                 track = track,
-                lyrics = colorLyrics,
+                lyrics = shown,
                 isLoading = isLyricsLoading,
                 currentPositionMs = positionMs + lyricsOffset,
                 onSeekTo = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
@@ -375,7 +393,7 @@ fun SimpFullPlayer(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                onStamp = { stampLine(it) }
+                onStamp = { if (plusActive) togglePlus() else stampLine(it) }
             )
         }
     }
@@ -387,10 +405,10 @@ fun SimpFullPlayer(
                 coverUrl = track.coverUrl,
                 discText = discText,
                 look = look,
-                lines = colorLyrics?.lines.orEmpty(),
+                lines = shown?.lines.orEmpty(),
                 lyricsLoading = isLyricsLoading,
-                synced = colorLyrics?.syncType == "LINE_SYNCED",
-                canSync = !isLyricsLoading && !colorLyrics?.lines.isNullOrEmpty(),
+                synced = shown?.syncType == "LINE_SYNCED",
+                canSync = !isLyricsLoading && !shown?.lines.isNullOrEmpty(),
                 trackId = track.id,
                 positionMs = positionMs + lyricsOffset,
                 isPlaying = playbackState.isPlaying,
@@ -401,12 +419,14 @@ fun SimpFullPlayer(
                 onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                onStamp = { stampLine(it) },
+                onStamp = { if (plusActive) togglePlus() else stampLine(it) },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
-                onVideo = { openVideo() },
+                onVideo = { if (aiSearching) aiPeek = true else openVideo() },
+                plusOn = plusOn,
+                onPlus = { togglePlus() },
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) showLyricsSearch = true },
@@ -533,7 +553,7 @@ fun SimpFullPlayer(
             Spacer(Modifier.height(stageHeight))
 
             StageLyrics(
-                colorLyrics?.lines.orEmpty(), colorLyrics?.syncType == "LINE_SYNCED", isLyricsLoading,
+                shown?.lines.orEmpty(), shown?.syncType == "LINE_SYNCED", isLyricsLoading,
                 positionMs + lyricsOffset, accent, { if (it != Long.MAX_VALUE) onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
                 { showLyricsSearch = true },
                 Modifier.weight(1f).fillMaxWidth()
@@ -576,7 +596,7 @@ fun SimpFullPlayer(
 
             // ---- Transport ----
             // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol. Di sebelahnya label YouTube.
-            val found = colorLyrics?.takeIf { it.lines.isNotEmpty() }
+            val found = shown?.takeIf { it.lines.isNotEmpty() }
             if (found != null || ytDefault != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (found != null) {
@@ -629,17 +649,14 @@ fun SimpFullPlayer(
                         tint = if (isFav) Color(0xFFFF3B4E) else grey
                     )
                 }
-                if (!colorLyrics?.lines.isNullOrEmpty()) {
+                if (!shown?.lines.isNullOrEmpty()) {
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { openInSync = false; showLyrics = true } }
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    ImmBare(PlayerIcons.Sync, "Sync lyrics", 28.dp, 44.dp, {
-                        // Selagi video dicari: intip. Belum ada lirik sama sekali: cari dulu.
-                        if (aiSearching) { aiPeek = true }
-                        else if (!isLyricsLoading && colorLyrics?.lines.isNullOrEmpty()) { showLyricsSearch = true }
-                        else { openInSync = true; showLyrics = true }
-                    }, tint = Color.White.copy(alpha = 0.85f))
-                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
+                    Box(Modifier.clip(CircleShape).background(if (plusOn) Color.Gray.copy(alpha = 0.35f) else Color.Transparent)) {
+                        ImmBare(PlayerIcons.Sync, "Lyrics+", 28.dp, 44.dp, { togglePlus() }, tint = Color.White.copy(alpha = 0.85f))
+                    }
+                    ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (aiSearching) aiPeek = true else openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -919,7 +936,7 @@ fun SpotifyColorLyricsCard(
                             Spacer(modifier = Modifier.width(10.dp))
                         }
                         Text(
-                            text = line.words.ifEmpty { "♪" },
+                            text = karaoke(line, isCurrent, currentPositionMs, highlightColor),
                             style = if (isCurrent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isCurrent) highlightColor else if (isPast) highlightColor.copy(alpha = 0.65f) else normalTextColor,

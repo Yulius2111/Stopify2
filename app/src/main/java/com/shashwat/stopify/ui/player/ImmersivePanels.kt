@@ -53,7 +53,7 @@ internal fun ImmLyricsPanel(
     LazyColumn(state = state, modifier = modifier, contentPadding = PaddingValues(vertical = 24.dp)) {
         itemsIndexed(lines) { i, line ->
             Text(
-                text = line.words.ifBlank { "♪" },
+                text = karaoke(line, i == active, positionMs, Color.White),
                 style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
                 color = Color.White.copy(alpha = if (i == active) 1f else if (i < active) 0.35f else 0.5f),
                 modifier = Modifier
