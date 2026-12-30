@@ -242,7 +242,9 @@ fun SimpFullPlayer(
                 track, upNext, discText, onNext, onPrevious,
                 preferred = link,
                 nextLink = nextLink,
-                onNearEnd = { nearEndOf = track.id }
+                onNearEnd = { nearEndOf = track.id },
+                isFavorite = isFav,
+                onToggleFavorite = { onToggleFavorite(track) }
             ) { closeVideo() }
         }
     }

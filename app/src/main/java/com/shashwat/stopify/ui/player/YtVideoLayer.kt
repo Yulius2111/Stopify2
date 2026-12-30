@@ -40,6 +40,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.Icons
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
@@ -129,6 +132,8 @@ internal fun YtVideoLayer(
     preferred: String?, // link lagu ini; null = masih dicari, "" = pakai pencarian otomatis
     nextLink: String?, // link lagu berikutnya kalau sudah ketemu
     onNearEnd: () -> Unit, // sudah 70%: cari video lagu berikutnya
+    isFavorite: Boolean, // love yang sama dengan pemutar utama
+    onToggleFavorite: () -> Unit,
     onClose: () -> Unit
 ) {
     val nextReady = !nextLink.isNullOrEmpty()
@@ -493,7 +498,7 @@ internal fun YtVideoLayer(
     LaunchedEffect(boost, tick.id) { js("gain(${videoGain(boost)})") }
 
     var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(showControls, scrub == null, boost) {
+    LaunchedEffect(showControls, scrub == null, boost, isFavorite) {
         if (showControls && scrub == null) { delay(3500); showControls = false }
     }
 
@@ -572,8 +577,28 @@ internal fun YtVideoLayer(
                 Text(clock(length), color = Color.White)
             }
         }
-        AnimatedVisibility(showControls || searching, Modifier.align(Alignment.TopEnd).padding(20.dp), fadeIn(), fadeOut()) {
-            FindMoreButton(searching, { searching = true })
+        Row(
+            Modifier.align(Alignment.TopEnd).padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            androidx.compose.animation.AnimatedVisibility(showControls && clips == null, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(onClick = onToggleFavorite),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (isFavorite) "Remove from favourites" else "Add to favourites",
+                        Modifier.size(28.dp),
+                        tint = if (isFavorite) Color(0xFFFF3B4E) else Color.White
+                    )
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(showControls || searching, enter = fadeIn(), exit = fadeOut()) {
+                FindMoreButton(searching, { searching = true })
+            }
         }
         // Judul, artis, dan status; muncul bersama tombol saat layar diketuk.
         AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopStart), fadeIn(), fadeOut()) {
