@@ -126,7 +126,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
         layer.addView(ProgressBar(context).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFF1ED760.toInt())
         }, LayoutParams((36 * density).toInt(), (36 * density).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            .apply { topMargin = (20 * density).toInt() })
+            .apply { topMargin = (120 * density).toInt() })
         cover = layer
         addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         postDelayed(timeout, 11_000L)

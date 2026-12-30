@@ -82,7 +82,14 @@ fun SimpDock(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .glassSurface(cardShape, 12.dp)
+                    .then(
+                        // Di atas peta: transparan biasa, tanpa kaca (kaca membuat peta berkedip).
+                        if (com.shashwat.stopify.ui.screens.MapOnScreen.active) Modifier
+                            .clip(cardShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(0.8.dp, glassEdge(), cardShape)
+                        else Modifier.glassSurface(cardShape, 12.dp)
+                    )
             ) { player() }
         }
     }

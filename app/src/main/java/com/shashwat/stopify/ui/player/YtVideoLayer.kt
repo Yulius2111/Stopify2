@@ -1,5 +1,9 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.graphics.graphicsLayer
 import android.annotation.SuppressLint
 import androidx.compose.ui.layout.ContentScale
@@ -262,6 +266,8 @@ internal fun YtVideoLayer(
     }
     BackHandler { close() }
     BackHandler(enabled = clips != null) { clips = null }
+    var playlists by remember { mutableStateOf(false) }
+    BackHandler(enabled = playlists) { playlists = false }
     val closeNow by rememberUpdatedState<() -> Unit> { close() }
     fun previous() {
         if (handed && tick.time > 3f) js("p.seekTo(0,true)") else leave { if (handed) player.seekTo(0L); onPrevious() }
@@ -626,7 +632,11 @@ internal fun YtVideoLayer(
         }
         // Judul, artis, dan status; muncul bersama tombol saat layar diketuk.
         AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopStart), fadeIn(), fadeOut()) {
-            Column(Modifier.fillMaxWidth(0.38f).padding(horizontal = 48.dp, vertical = 24.dp)) {
+            Column(
+                Modifier.fillMaxWidth(0.38f)
+                    .clickable { playlists = true; showControls = false }
+                    .padding(horizontal = 48.dp, vertical = 24.dp)
+            ) {
                 Text(
                     info.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -660,6 +670,32 @@ internal fun YtVideoLayer(
             }
         }
         notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 80.dp), color = Color.White) }
+        // Ketuk di luar panel menutupnya.
+        if (playlists) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { playlists = false } })
+        AnimatedVisibility(
+            playlists, Modifier.align(Alignment.TopStart),
+            slideInVertically(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(240)),
+            slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(280))
+        ) {
+            VideoPlaylists(
+                track.uri,
+                playing = if (handed) !paused else audio.isPlaying,
+                onTogglePlay = {
+                    if (handed) { paused = !paused; js(if (paused) "p.pauseVideo()" else "p.playVideo()") }
+                    else player.togglePlayPause()
+                },
+                onPlay = { list, index, shuffle ->
+                    // Acak: lagu yang sedang jalan tidak ikut dipilih lagi.
+                    val tracks = if (shuffle && list.size > 1) list.filter { it.uri != track.uri } else list
+                    if (shuffle || tracks[index].uri != track.uri) {
+                        // Video lama dihentikan dulu; audio lagu baru masuk, videonya menyusul.
+                        if (handed) { js("p.pauseVideo()"); handed = false; player.setVolume(1f) }
+                        com.shashwat.stopify.ui.screens.SpotifyLink.onPlayContext(tracks, index, shuffle)
+                    }
+                },
+                modifier = Modifier.padding(start = 32.dp).fillMaxWidth(0.3f).fillMaxHeight(0.8f)
+            )
+        }
         clips?.let { found ->
             // Tombol kembali hanya ada kalau lagu ini memang punya pilihan sendiri.
             val picked = VideoPick.saved(context, track) != null

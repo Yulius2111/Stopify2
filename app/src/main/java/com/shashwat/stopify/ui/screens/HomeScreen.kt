@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.screens
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -126,16 +127,14 @@ fun DeviceMusicList(
             }
         }
     }
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val headerDp = with(androidx.compose.ui.platform.LocalDensity.current) { headerHeight.toDp() }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = PrismTokens.Space.gutter)) {
-            header()
-            if (query.isBlank() && allowed && localSongs.isNotEmpty()) folderRow()
-        }
+        // Daftar memenuhi layar, jadi lagu lewat di belakang tab dan chip folder.
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, bottom = 200.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = PrismTokens.Space.gutter, end = PrismTokens.Space.gutter, top = headerDp, bottom = 200.dp)
         ) {
             item(key = "info") {
                 Column(Modifier.padding(top = 16.dp)) {
@@ -155,6 +154,9 @@ fun DeviceMusicList(
                 }
             }
         }
+        Column(Modifier.onSizeChanged { headerHeight = it.height }.padding(horizontal = PrismTokens.Space.gutter)) {
+            header()
+            if (query.isBlank() && allowed && localSongs.isNotEmpty()) folderRow()
         }
         DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = topInset + 60.dp, bottom = 180.dp))
     }

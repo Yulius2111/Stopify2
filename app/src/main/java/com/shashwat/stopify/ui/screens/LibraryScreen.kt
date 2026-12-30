@@ -1564,8 +1564,8 @@ private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.f
     val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
     Box(
         Modifier.fillMaxSize().background(Color(0xFF121212))
-            .statusBarsPadding().navigationBarsPadding()
-            .padding(top = LibraryTabsHeight, bottom = 84.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 84.dp)
     ) {
         SpotifyLoginWebView(
             initialCookies = client.cookieHeaderString,

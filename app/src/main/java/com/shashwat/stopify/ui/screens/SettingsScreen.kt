@@ -85,29 +85,22 @@ fun SimpSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     var isRefreshingToken by remember { mutableStateOf(false) }
     var tokenStatusMsg by remember { mutableStateOf("") }
-    var tokenDisplay by remember { mutableStateOf(client.customAccessToken) }
     val prefs = remember { context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
-    var normalizeVolume by remember { mutableStateOf(prefs.getBoolean("pref_normalize_volume", true)) }
-    var gaplessPlayback by remember { mutableStateOf(prefs.getBoolean("pref_gapless_playback", true)) }
     var canvasToggleLocal by remember { mutableStateOf(canvasEnabled) }
 
     LaunchedEffect(canvasEnabled) { canvasToggleLocal = canvasEnabled }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            SubPageHeader(title = "Settings", onBack = onBack)
-        }
-    ) { innerPadding ->
+    val pageColor = MaterialTheme.colorScheme.background
+    Box(modifier.fillMaxSize().background(pageColor)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = bottomPadding + 16.dp)
         ) {
+            // Tombol kembali dan judul ikut bergulir; isi lewat sampai ke atas layar.
+            SubPageHeader(title = "Settings", onBack = onBack)
             // ── AKUN, SESI, SINKRON, BACKUP ─────────────────────────
             SettingsSectionHeader("Akun & Sinkron")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
@@ -161,17 +154,11 @@ fun SimpSettingsScreen(
                         }
                     },
                     trailingContent = {
-                        if (!userProfile?.product.isNullOrBlank()) {
-                            Text(
-                                text = userProfile!!.product,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(glassFill(1.6f))
-                                    .border(1.dp, glassEdge(), CircleShape)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                        if (userProfile != null || !client.customAccessToken.isNullOrEmpty()) {
+                            TextButton(onClick = {
+                                prefs.edit().remove("spotify_cookies").remove("spotify_access_token").apply()
+                                client.updateCookies("")
+                            }) { Text("Log out", color = MaterialTheme.colorScheme.error) }
                         }
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -198,76 +185,6 @@ fun SimpSettingsScreen(
                         Text(if (userProfile != null || !client.customAccessToken.isNullOrEmpty()) "Manage Login" else "Sign In")
                     }
 
-                    if (userProfile != null || !client.customAccessToken.isNullOrEmpty()) {
-                        PrismOutlinedButton(
-                            onClick = {
-                                prefs.edit().remove("spotify_cookies").remove("spotify_access_token").apply()
-                                client.updateCookies("")
-                                tokenDisplay = null
-                            },
-                            contentColor = MaterialTheme.colorScheme.error
-                        ) {
-                            Text("Log out")
-                        }
-                    }
-                }
-                }
-                Hairline(Modifier.padding(horizontal = 16.dp))
-                Column {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Bearer Access Token",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = if (!tokenDisplay.isNullOrEmpty()) "Live authenticated session" else "Not generated",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.VpnKey,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (!tokenDisplay.isNullOrEmpty()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
-                        ) {
-                            Text(
-                                text = if (!tokenDisplay.isNullOrEmpty()) "ACTIVE" else "IDLE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (!tokenDisplay.isNullOrEmpty()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-
-                if (tokenStatusMsg.isNotEmpty()) {
-                    Text(
-                        text = tokenStatusMsg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     PrismTonalButton(
                         onClick = {
                             isRefreshingToken = true
@@ -275,7 +192,6 @@ fun SimpSettingsScreen(
                             SpotifyTokenManager.refreshAccessTokenInBackground(context, client) { newToken ->
                                 isRefreshingToken = false
                                 if (newToken != null) {
-                                    tokenDisplay = newToken
                                     tokenStatusMsg = "Token refreshed successfully!"
                                 } else {
                                     tokenStatusMsg = "Background refresh failed."
@@ -293,13 +209,14 @@ fun SimpSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(if (isRefreshingToken) "Refreshing…" else "Refresh")
                     }
-
-                    PrismOutlinedButton(
-                        onClick = onOpenCookieManager,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Web / Cookies")
-                    }
+                }
+                if (tokenStatusMsg.isNotEmpty()) {
+                    Text(
+                        text = tokenStatusMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    )
                 }
                 }
                 Hairline(Modifier.padding(horizontal = 16.dp))
@@ -391,106 +308,30 @@ fun SimpSettingsScreen(
                         folder = com.shashwat.stopify.data.YtFiles.folderName(folderContext)
                     }) { Text("Bawaan") }
                 }
-            }
-
-            // ── 3. PLAYBACK & AUDIO ─────────────────────────────────
-            SettingsSectionHeader("Playback & Audio")
-            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Normalize Volume",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Equalize loud and quiet tracks automatically",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        PrismSwitch(
-                            checked = normalizeVolume,
-                            onCheckedChange = {
-                                normalizeVolume = it
-                                prefs.edit().putBoolean("pref_normalize_volume", it).apply()
-                            }
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-
-                Hairline(Modifier.padding(horizontal = 16.dp))
-
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = "Gapless Playback",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "Seamless audio transitions between consecutive songs",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        PrismSwitch(
-                            checked = gaplessPlayback,
-                            onCheckedChange = {
-                                gaplessPlayback = it
-                                prefs.edit().putBoolean("pref_gapless_playback", it).apply()
-                            }
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-                Hairline(Modifier.padding(horizontal = 16.dp))
+                Hairline(Modifier.padding(vertical = 8.dp))
                 var wifiOnly by remember { mutableStateOf(com.shashwat.stopify.data.WifiGate.isEnabled(context)) }
-                ListItem(
-                    headlineContent = { Text("Only connect on Wi-Fi", style = MaterialTheme.typography.bodyLarge) },
-                    supportingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Only connect on Wi-Fi", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "Jangan gunakan paket data. Lagu lokal dan unduhan tetap bisa diputar.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    },
-                    leadingContent = {
-                        Icon(Icons.Rounded.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    },
-                    trailingContent = {
-                        PrismSwitch(
-                            checked = wifiOnly,
-                            onCheckedChange = {
-                                wifiOnly = it
-                                com.shashwat.stopify.data.WifiGate.setEnabled(it)
-                            }
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
+                    }
+                    Switch(checked = wifiOnly, onCheckedChange = {
+                        wifiOnly = it
+                        com.shashwat.stopify.data.WifiGate.setEnabled(it)
+                    })
+                }
             }
 
         }
+        // Bayangan tipis supaya jam tetap terbaca, sama seperti tab Home.
+        Box(
+            Modifier.fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(pageColor.copy(alpha = 0.85f), pageColor.copy(alpha = 0f))))
+                .statusBarsPadding()
+                .height(24.dp)
+        )
     }
 }
-

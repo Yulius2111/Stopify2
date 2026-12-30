@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -88,7 +89,7 @@ internal fun QueueSheet(
         modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-            .background(look.sheet)
+            .background(look.sheet.copy(alpha = 0.72f))
             .pointerInput(Unit) { detectTapGestures { } }
             .navigationBarsPadding()
     ) {
@@ -125,7 +126,7 @@ internal fun QueueSheet(
                                 track,
                                 playing = false,
                                 onClick = { onPlay(latestIndex) },
-                                background = look.sheet,
+                                background = if (dragging) look.sheet else Color.Transparent,
                                 handle = Modifier.pointerInput(key) {
                                     var at = 0
                                     detectDragGestures(
@@ -220,7 +221,8 @@ private fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit)
         }
     ) {
         if (offset.value < 0f) {
-            Box(Modifier.matchParentSize().background(DeleteRed), contentAlignment = Alignment.CenterEnd) {
+            val revealed = with(LocalDensity.current) { (-offset.value).toDp() }
+            Box(Modifier.align(Alignment.CenterEnd).width(revealed).fillMaxHeight().clipToBounds().background(DeleteRed), contentAlignment = Alignment.CenterEnd) {
                 Icon(PlayerIcons.RemoveCircle, "Remove", tint = Color.White, modifier = Modifier.padding(end = 72.dp).size(28.dp))
             }
         }

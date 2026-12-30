@@ -349,10 +349,22 @@ private fun removeOldLists(context: Context) {
     }
 }
 
+/**
+ * true selama peta (WebView) tampil. Kaca buram tidak boleh mengambil gambar dari WebView:
+ * peta digambar dua kali per frame dan berkedip.
+ */
+internal object MapOnScreen {
+    var active by mutableStateOf(false)
+}
+
 @Composable
 fun ArtistMap(modifier: Modifier = Modifier, onPlay: (List<SpotifyTrack>, Int) -> Unit) {
     val app = LocalContext.current.applicationContext
     SideEffect { Peta.onPlay = onPlay }
+    DisposableEffect(Unit) {
+        MapOnScreen.active = true
+        onDispose { MapOnScreen.active = false }
+    }
     AndroidView(
         factory = { Peta.view(app).also { (it.parent as? ViewGroup)?.removeView(it) } },
         modifier = modifier

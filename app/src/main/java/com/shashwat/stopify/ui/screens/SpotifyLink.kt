@@ -23,6 +23,8 @@ object SpotifyLink {
     var client: SpotifyWebClient? = null
     var onPlay: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> }
     var onLike: (SpotifyTrack, Boolean) -> Unit = { _, _ -> }
+    var isLiked: (SpotifyTrack) -> Boolean = { false }
+    var onPlayContext: (List<SpotifyTrack>, Int, Boolean) -> Unit = { _, _, _ -> }
     /** Menutup halaman web setelah lagu pindah ke pemutar aplikasi. */
     var close: () -> Unit = {}
 
@@ -36,6 +38,16 @@ object SpotifyLink {
     fun attach(web: WebView) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         web.addJavascriptInterface(object {
+            /** Tinggi status bar + tab (px CSS); 0 di luar tab Discovery. */
+            @JavascriptInterface
+            fun top(): Int {
+                if (web.parent !is DiscoveryHost) return 0
+                val res = web.resources
+                val id = res.getIdentifier("status_bar_height", "dimen", "android")
+                val bar = if (id > 0) res.getDimensionPixelSize(id) else 0
+                return (bar / res.displayMetrics.density).toInt() + LibraryTabsHeight.value.toInt()
+            }
+
             @JavascriptInterface
             fun play(context: String, track: String, index: Int, page: String) {
                 main.post { handlePlay(web, context, track, index, page) }
@@ -280,6 +292,9 @@ object SpotifyLink {
                 '#onetrust-consent-sdk'
             ].join(',') + '{display:none !important}' +
                 '.mainContent{--bottomMargin:0px !important}';
+            // Halaman sampai ke atas layar; isi awalnya diturunkan agar tidak tertutup tab.
+            var topGap = StopifyLink.top();
+            if (topGap) style.textContent += '.mainContent{padding-top:' + topGap + 'px !important}';
             // Saat skrip jalan halaman bisa masih kosong, jadi gaya dipasang begitu elemennya ada.
             function addStyle() {
                 var parent = document.head || document.documentElement;
@@ -298,7 +313,7 @@ object SpotifyLink {
                 if (!document.body) return;
                 if (!spinner || !spinner.isConnected) {
                     spinner = document.createElement('div');
-                    spinner.style.cssText = 'position:fixed;left:50%;top:0;width:40px;height:40px;margin-left:-20px;' +
+                    spinner.style.cssText = 'position:fixed;left:50%;top:' + topGap + 'px;width:40px;height:40px;margin-left:-20px;' +
                         'border-radius:50%;background:#282828;z-index:2147483647;pointer-events:none;';
                     var ring = document.createElement('div');
                     ring.style.cssText = 'width:20px;height:20px;margin:7px;border-radius:50%;' +

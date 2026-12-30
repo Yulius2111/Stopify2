@@ -1046,6 +1046,11 @@ fun SimpMusicApp(
     // Play dan love dari web player Spotify diteruskan ke pemutar aplikasi.
     SideEffect {
         com.shashwat.stopify.ui.screens.SpotifyLink.client = client
+        com.shashwat.stopify.ui.screens.SpotifyLink.isLiked = { isLiked(it) }
+        com.shashwat.stopify.ui.screens.SpotifyLink.onPlayContext = { list, index, shuffle ->
+            isShuffle = false
+            playContext(list, index, shuffle)
+        }
         com.shashwat.stopify.ui.screens.SpotifyLink.onPlay = { list, index ->
             isShuffle = false
             playContext(list, index, false)
@@ -1436,7 +1441,10 @@ fun SimpMusicApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .then(
+                    if (com.shashwat.stopify.ui.screens.MapOnScreen.active) Modifier
+                    else Modifier.layerBackdrop(backdrop)
+                )
         ) {
             // Main Tab Content
         when (currentTab) {
