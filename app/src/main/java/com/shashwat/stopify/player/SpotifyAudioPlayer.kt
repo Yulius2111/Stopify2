@@ -281,7 +281,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             // Keeps CPU and Wi-Fi awake while playing, so the next track can be fetched with the screen off.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        // Sedikit diturunkan supaya setara dengan kerasnya video YouTube.
+        // Audio selalu 100%. Video yang dinaikkan (lihat VIDEO_BOOST di YtVideoLayer).
         player.volume = OUTPUT_LEVEL
 
         player.addListener(object : Player.Listener {
@@ -476,11 +476,20 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         exoPlayer?.play()
     }
 
+    /** Dimatikan sebentar saat silang audio/video, supaya audio tidak diputus ketika video bersuara. */
+    fun setFocusHandling(on: Boolean) {
+        val attributes = AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
+        exoPlayer?.setAudioAttributes(attributes, on)
+    }
+
     fun play() {
         exoPlayer?.play()
     }
 
-    private val OUTPUT_LEVEL = 0.8f
+    private val OUTPUT_LEVEL = 1f
 
     private var fadeJob: Runnable? = null
 
