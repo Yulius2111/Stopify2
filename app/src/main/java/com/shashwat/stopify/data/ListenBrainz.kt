@@ -26,7 +26,8 @@ import java.util.Locale
 
 /**
  * Sinkron Liked dan Most played antar HP lewat akun ListenBrainz (cukup User Token).
- * Liked = "love" di ListenBrainz. Most played = jumlah listen yang dikirim aplikasi ini.
+ * Tiap lagu disimpan sebagai "catatan" (status liked + poin Most played + link lagunya) berupa listen
+ * bertanda stopify_record, supaya semua HP membaca data yang sama persis.
  */
 object ListenBrainz {
     private const val TAG = "ListenBrainz"
@@ -35,8 +36,8 @@ object ListenBrainz {
     private const val TOKEN = "lb_token"
     private const val USER = "lb_user"
     private const val PENDING = "lb_pending" // kiriman yang belum berhasil
-    private const val SYNCED = "lb_synced" // key lagu -> msid love yang sudah sama di cloud
-    private const val REMOVED = "lb_removed" // key lagu -> kapan di-unlike (detik)
+    private const val LIKES = "lb_likes" // key lagu -> {l: liked, at: kapan berubah (ms)}
+    private const val RECORD = "stopify_record"
 
     /** Naik tiap selesai sinkron, supaya layar membaca ulang. */
     var revision by mutableIntStateOf(0)
@@ -74,7 +75,7 @@ object ListenBrainz {
             val name = answer.getString("user_name")
             val edit = prefs(context).edit()
             // Ganti akun: catatan sinkron akun lama tidak boleh dipakai.
-            if (user(context) != name) edit.remove(PENDING).remove(SYNCED).remove(REMOVED)
+            if (user(context) != name) edit.remove(PENDING).remove(LIKES)
             edit.putString(TOKEN, value).putString(USER, name).apply()
             lastSync = 0L
             name
@@ -115,11 +116,10 @@ object ListenBrainz {
         val app = context.applicationContext
         if (token(app) == null) return
         val named = SongDb.dress(app, track)
-        enqueue(app, item(if (liked) "love" else "unlove", named))
-        val removed = json(app, REMOVED)
         val k = key(named.name, named.artist)
-        if (liked) removed.remove(k) else removed.put(k, System.currentTimeMillis() / 1000)
-        save(app, REMOVED, removed)
+        val now = System.currentTimeMillis()
+        save(app, LIKES, json(app, LIKES).put(k, JSONObject().put("l", liked).put("at", now)))
+        enqueue(app, item("record", named).put(RECORD, JSONObject().put("l", liked).put("at", now)))
         scope.launch { mutex.withLock { runCatching { flush(app) }.onFailure { Log.w(TAG, "kirim love gagal", it) } } }
     }
 
@@ -165,6 +165,7 @@ object ListenBrainz {
         val info = JSONObject()
             .put("media_player", APP).put("submission_client", APP)
             .put("stopify_uri", item.optString("uri")).put("stopify_id", item.optString("trackId"))
+        item.optJSONObject(RECORD)?.let { info.put(RECORD, it) }
         item.optString("cover").takeIf { it.startsWith("http") }?.let { info.put("cover", it) }
         item.optLong("duration").takeIf { it > 0 }?.let { info.put("duration_ms", it) }
         val meta = JSONObject()
@@ -175,16 +176,10 @@ object ListenBrainz {
         return meta
     }
 
-    /** MSID lagu tanpa menambah riwayat (dikirim sebagai "playing now"). */
-    private suspend fun msid(item: JSONObject, token: String): String {
-        val body = JSONObject().put("listen_type", "playing_now")
-            .put("payload", JSONArray().put(JSONObject().put("track_metadata", metadata(item))))
-        return call("/1/submit-listens?return_msid=true", token, body).getString("recording_msid")
-    }
-
-    private suspend fun score(msid: String, value: Int, token: String) {
-        call("/1/feedback/recording-feedback", token, JSONObject().put("recording_msid", msid).put("score", value))
-        delay(300)
+    private suspend fun submit(token: String, type: String, items: List<JSONObject>) {
+        val payload = JSONArray()
+        items.forEach { payload.put(JSONObject().put("listened_at", it.getLong("at")).put("track_metadata", metadata(it))) }
+        call("/1/submit-listens", token, JSONObject().put("listen_type", type).put("payload", payload))
     }
 
     private suspend fun flush(context: Context) {
@@ -192,25 +187,11 @@ object ListenBrainz {
         val queue = pending(context)
         for (i in 0 until queue.length()) {
             val op = queue.getJSONObject(i)
-            val k = key(op.optString("name"), op.optString("artist"))
             try {
+                // "love"/"unlove" sisa versi lama tinggal dibuang.
                 when (op.optString("type")) {
-                    "listen" -> call(
-                        "/1/submit-listens", token, JSONObject().put("listen_type", "single").put(
-                            "payload", JSONArray().put(JSONObject().put("listened_at", op.getLong("at")).put("track_metadata", metadata(op)))
-                        )
-                    )
-                    "love" -> {
-                        val id = msid(op, token)
-                        score(id, 1, token)
-                        save(context, SYNCED, json(context, SYNCED).put(k, id))
-                    }
-                    "unlove" -> {
-                        val synced = json(context, SYNCED)
-                        score(synced.optString(k).ifEmpty { msid(op, token) }, 0, token)
-                        synced.remove(k)
-                        save(context, SYNCED, synced)
-                    }
+                    "listen" -> submit(token, "single", listOf(op))
+                    "record" -> submit(token, "import", listOf(op))
                 }
             } catch (e: java.io.IOException) {
                 // Ditolak permanen (data tidak valid): dibuang supaya antrean tidak macet.
@@ -222,8 +203,16 @@ object ListenBrainz {
 
     // ---- Sinkron dua arah ----
 
-    private data class Loved(val msid: String, val name: String, val artist: String, val created: Long)
-    private data class Played(val name: String, val artist: String, val album: String, val info: JSONObject, var count: Int)
+    /** Lagu yang pernah di-love lewat versi lama. */
+    private data class Loved(val name: String, val artist: String)
+    private data class Played(
+        val name: String, val artist: String, val album: String, var info: JSONObject,
+        var count: Int = 0, var last: Long = 0L,
+        var liked: Boolean? = null, var likedAt: Long = 0L,
+        var recPoints: Int = 0, var recLast: Long = 0L
+    ) {
+        val points get() = maxOf(count, recPoints)
+    }
 
     private suspend fun loved(name: String, token: String): List<Loved> {
         val out = mutableListOf<Loved>()
@@ -232,10 +221,8 @@ object ListenBrainz {
             val answer = call("/1/feedback/user/$name/get-feedback?score=1&metadata=true&count=100&offset=$offset", token)
             val list = answer.getJSONArray("feedback")
             for (i in 0 until list.length()) {
-                val f = list.getJSONObject(i)
-                val meta = f.optJSONObject("track_metadata")
-                val id = f.optString("recording_msid").takeIf { it.isNotEmpty() && it != "null" } ?: continue
-                out += Loved(id, meta?.optString("track_name").orEmpty(), meta?.optString("artist_name").orEmpty(), f.optLong("created"))
+                val meta = list.getJSONObject(i).optJSONObject("track_metadata") ?: continue
+                out += Loved(meta.optString("track_name"), meta.optString("artist_name"))
             }
             offset += list.length()
             if (list.length() == 0 || offset >= answer.optInt("total_count")) break
@@ -246,7 +233,7 @@ object ListenBrainz {
     private suspend fun played(name: String, token: String): Map<String, Played> {
         val out = mutableMapOf<String, Played>()
         var maxTs = 0L
-        repeat(20) {
+        repeat(50) {
             val older = if (maxTs > 0) "&max_ts=$maxTs" else ""
             val list = call("/1/user/$name/listens?count=1000$older", token).getJSONObject("payload").getJSONArray("listens")
             if (list.length() == 0) return out
@@ -258,7 +245,21 @@ object ListenBrainz {
                 if (info.optString("media_player") != APP) continue
                 val title = meta.optString("track_name")
                 val artist = meta.optString("artist_name")
-                out.getOrPut(key(title, artist)) { Played(title, artist, meta.optString("release_name"), info, 0) }.count++
+                val p = out.getOrPut(key(title, artist)) { Played(title, artist, meta.optString("release_name"), info) }
+                // Link Spotify lebih berguna di HP lain daripada alamat file lokal.
+                if (info.optString("stopify_uri").startsWith("spotify:")) p.info = info
+                val record = info.optJSONObject(RECORD)
+                if (record == null) {
+                    p.count++
+                    p.last = maxOf(p.last, maxTs * 1000)
+                } else {
+                    p.recPoints = maxOf(p.recPoints, record.optInt("points"))
+                    p.recLast = maxOf(p.recLast, record.optLong("last"))
+                    if (record.has("l") && record.optLong("at") >= p.likedAt) {
+                        p.liked = record.optBoolean("l")
+                        p.likedAt = record.optLong("at")
+                    }
+                }
             }
         }
         return out
@@ -292,63 +293,97 @@ object ListenBrainz {
                 flush(app)
                 val path = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
                 // Semua diambil dulu; kalau ada yang gagal, data di HP tidak disentuh.
-                val history = played(path, token)
-                val cloud = loved(path, token)
+                val cloud = played(path, token)
+                val oldLoves = loved(path, token)
                 val store = prefs(app)
+                fun keyOf(t: SpotifyTrack) = SongDb.dress(app, t).let { key(it.name, it.artist) }
 
-                val local = runCatching { LocalMusic.load(app) }.getOrDefault(emptyList())
-                    .associateBy { t -> SongDb.dress(app, t).let { key(it.name, it.artist) } }
-                val liked = client.fetchLikedSongs(store).getOrDefault(emptyList())
-                    .map { SongDb.dress(app, it) }
-                    .filter { it.id in store.getStringSet("favorite_tracks_set", emptySet()).orEmpty() }
+                val local = runCatching { LocalMusic.load(app) }.getOrDefault(emptyList()).associateBy { keyOf(it) }
+                val fetched = client.fetchLikedSongs(store).getOrDefault(emptyList())
+                val likedIds = store.getStringSet("favorite_tracks_set", emptySet()).orEmpty()
+                val liked = fetched.filter { it.id in likedIds }.map { SongDb.dress(app, it) }
                     .associateBy { key(it.name, it.artist) }
 
-                val synced = json(app, SYNCED)
-                val removed = json(app, REMOVED)
-                val cloudIds = cloud.map { it.msid }.toSet()
-
-                // Di-unlike di HP lain.
-                for (k in synced.keys().asSequence().toList()) {
-                    if (synced.getString(k) in cloudIds) continue
-                    liked[k]?.let { t -> Liked.variants(app, t).forEach { client.setTrackFavorite(it, false, store) } }
-                    removed.put(k, System.currentTimeMillis() / 1000)
-                    synced.remove(k)
+                val states = json(app, LIKES)
+                val old = oldLoves.filter { it.name.isNotEmpty() }.associateBy { key(it.name, it.artist) }
+                val mostKeys = MostPlayed.all(app).let { all ->
+                    all.keys().asSequence().toList()
+                        .map { MostPlayed.track(it, all.getJSONObject(it)) }
+                        .groupBy { keyOf(it) }
                 }
-                // Di-like di HP lain.
+
+                val upload = mutableListOf<JSONObject>()
                 var missed = 0
-                for (f in cloud) {
-                    if (f.name.isEmpty()) continue
-                    val k = key(f.name, f.artist)
-                    if (removed.has(k) && f.created <= removed.getLong(k)) {
-                        score(f.msid, 0, token)
-                        continue
-                    }
-                    removed.remove(k)
-                    if (k !in liked) {
-                        val track = resolve(app, client, local, f.name, f.artist, history[k])
-                        if (track == null) { missed++; continue }
-                        client.setTrackFavorite(track, true, store)
-                    }
-                    synced.put(k, f.msid)
-                }
-                // Liked di HP ini yang belum ada di cloud.
-                val cloudKeys = cloud.map { key(it.name, it.artist) }.toSet()
-                for ((k, track) in liked) {
-                    if (k in cloudKeys || synced.has(k) || removed.has(k)) continue
-                    val id = msid(item("love", track), token)
-                    score(id, 1, token)
-                    synced.put(k, id)
-                    save(app, SYNCED, synced)
-                }
-                save(app, SYNCED, synced)
-                save(app, REMOVED, removed)
+                val now = System.currentTimeMillis()
 
-                // Most played: poin = yang terbesar antara HP ini dan jumlah listen di cloud.
-                val known = MostPlayed.top(app, Int.MAX_VALUE).associateBy { t -> SongDb.dress(app, t).let { key(it.name, it.artist) } }
-                for ((k, p) in history) {
-                    val track = known[k] ?: resolve(app, client, local, p.name, p.artist, p) ?: continue
-                    MostPlayed.raise(app, track, p.count)
+                for (k in liked.keys + old.keys + cloud.keys + mostKeys.keys) {
+                    val p = cloud[k]
+                    var track: SpotifyTrack? = liked[k] ?: mostKeys[k]?.first() ?: local[k]
+                    suspend fun find(): SpotifyTrack? {
+                        if (track == null) {
+                            val title = p?.name ?: old[k]?.name ?: return null
+                            val artist = p?.artist ?: old[k]?.artist.orEmpty()
+                            track = resolve(app, client, local, title, artist, p)
+                        }
+                        return track
+                    }
+
+                    // ---- Liked: perubahan paling baru yang menang; data lama digabung. ----
+                    val isLikedHere = k in liked
+                    val saved = states.optJSONObject(k)
+                    // Lagu yang tidak muncul di daftar BUKAN berarti di-unlike; unlike hanya dari tombol love.
+                    val localState: Boolean? = if (isLikedHere) true else saved?.optBoolean("l")
+                    val localAt = when {
+                        saved == null -> 1L
+                        saved.optBoolean("l") == localState -> saved.optLong("at")
+                        else -> now // di-love lagi lewat Spotify
+                    }
+                    val cloudState: Boolean? = p?.liked ?: if (k in old) true else null
+                    val cloudAt = if (p?.liked != null) p.likedAt else 1L
+                    val wanted: Boolean? = when {
+                        localState == null -> cloudState
+                        cloudState == null -> localState
+                        cloudAt > localAt -> cloudState
+                        localAt > cloudAt -> localState
+                        else -> localState || cloudState
+                    }
+                    val wantedAt = maxOf(if (localState != null) localAt else 0L, if (cloudState != null) cloudAt else 0L)
+                    var applied = true
+                    if (wanted == true && !isLikedHere) {
+                        val t = find()
+                        if (t != null) client.setTrackFavorite(t, true, store) else applied = false
+                    } else if (wanted == false && isLikedHere) {
+                        liked[k]?.let { t -> Liked.variants(app, t).forEach { client.setTrackFavorite(it, false, store) } }
+                    }
+                    if (wanted != null && applied) states.put(k, JSONObject().put("l", wanted).put("at", wantedAt))
+
+                    // ---- Most played: poin terbesar, sama di semua HP. ----
+                    val rows = mostKeys[k].orEmpty()
+                    val entries = MostPlayed.all(app)
+                    val points = maxOf(p?.points ?: 0, rows.maxOfOrNull { entries.optJSONObject(it.uri)?.optInt("points") ?: 0 } ?: 0)
+                    val last = maxOf(p?.last ?: 0L, p?.recLast ?: 0L, rows.maxOfOrNull { entries.optJSONObject(it.uri)?.optLong("last") ?: 0L } ?: 0L)
+                    if (points > 0) {
+                        val t = find()
+                        if (t != null) MostPlayed.merge(app, t, points, last, rows.map { it.uri }) else applied = false
+                    }
+                    if (!applied) missed++
+
+                    // ---- Kirim kalau cloud belum sama. ----
+                    val likeChanged = wanted != null && (p?.liked != wanted)
+                    val pointsChanged = points > 0 && (points > (p?.recPoints ?: 0) || last > (p?.recLast ?: 0L))
+                    val t = track
+                    if (t != null && (likeChanged || pointsChanged)) {
+                        val record = JSONObject().put("points", points).put("last", last)
+                        if (wanted != null) record.put("l", wanted).put("at", wantedAt)
+                        upload += item("record", SongDb.dress(app, t)).put(RECORD, record)
+                    }
                 }
+                save(app, LIKES, states)
+
+                // Waktu dibuat berbeda-beda supaya tidak ada yang terlewat saat dibaca per halaman.
+                val stamp = now / 1000
+                upload.forEachIndexed { i, record -> record.put("at", stamp - i) }
+                upload.chunked(100).forEach { submit(token, "import", it); delay(300) }
 
                 lastSync = System.currentTimeMillis()
                 val time = SimpleDateFormat("HH:mm", Locale.US).format(Date())

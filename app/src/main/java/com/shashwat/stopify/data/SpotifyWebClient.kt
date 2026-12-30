@@ -2368,7 +2368,11 @@ class SpotifyWebClient {
         val clientToken = customClientToken ?: CLIENT_TOKEN
         val onlineList = mutableListOf<SpotifyTrack>()
 
+        var offset = 0
+        var more = true
         // 1. Primary: GraphQL fetchLibraryTracks query (matches Spotui, avoids Web API 429)
+        while (more && offset < 10_000) {
+        more = false
         try {
             val gqlUrl = URL("https://api-partner.spotify.com/pathfinder/v2/query")
             val conn = (gqlUrl.openConnection() as HttpURLConnection).apply {
@@ -2387,7 +2391,7 @@ class SpotifyWebClient {
             }
             val payload = JSONObject().apply {
                 put("variables", JSONObject().apply {
-                    put("offset", 0)
+                    put("offset", offset)
                     put("limit", 50)
                 })
                 put("operationName", "fetchLibraryTracks")
@@ -2405,6 +2409,7 @@ class SpotifyWebClient {
                 val json = JSONObject(resBody)
                 val items = json.optJSONObject("data")?.optJSONObject("me")?.optJSONObject("library")?.optJSONObject("tracks")?.optJSONArray("items")
                 if (items != null) {
+                    more = items.length() == 50
                     for (i in 0 until items.length()) {
                         val elem = items.getJSONObject(i)
                         val trackWrapper = elem.optJSONObject("track") ?: continue
@@ -2451,9 +2456,16 @@ class SpotifyWebClient {
             Log.w(TAG, "GraphQL fetchLibraryTracks error, falling back to Web API", e)
         }
 
+        offset += 50
+        }
+
+        offset = 0
+        more = true
         // 2. Secondary: Spotify Web API v1/me/tracks
+        while (more && offset < 10_000) {
+        more = false
         try {
-            val url = URL("https://api.spotify.com/v1/me/tracks?limit=50")
+            val url = URL("https://api.spotify.com/v1/me/tracks?limit=50&offset=$offset")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
@@ -2468,6 +2480,7 @@ class SpotifyWebClient {
                 val json = JSONObject(text)
                 val items = json.optJSONArray("items")
                 if (items != null) {
+                    more = items.length() == 50
                     for (i in 0 until items.length()) {
                         val tObj = items.getJSONObject(i).optJSONObject("track") ?: continue
                         val id = tObj.optString("id")
@@ -2510,6 +2523,8 @@ class SpotifyWebClient {
             }
         } catch (e: Exception) {
             Log.w(TAG, "fetchLikedSongs API failed, fallback to local cache", e)
+        }
+        offset += 50
         }
 
         // Merge with local favorites meta

@@ -227,7 +227,7 @@ fun SimpLibraryScreen(
             if (likedRes.isSuccess) {
                 likedTracksCount = likedRes.getOrThrow().size
             } else {
-                likedTracksCount = client.favoriteTrackIds.size
+                likedTracksCount = com.shashwat.stopify.data.Liked.keys(context).size
             }
         }
         coroutineScope.launch {
@@ -240,6 +240,13 @@ fun SimpLibraryScreen(
 
     LaunchedEffect(Unit) {
         refreshData()
+    }
+
+    // Hasil sinkron: jumlah Liked Songs dihitung ulang.
+    LaunchedEffect(com.shashwat.stopify.data.ListenBrainz.revision) {
+        if (com.shashwat.stopify.data.ListenBrainz.revision > 0) {
+            client.fetchLikedSongs(prefs).onSuccess { likedTracksCount = it.size }
+        }
     }
 
     LaunchedEffect(playbackState.currentTrack) {
@@ -657,6 +664,7 @@ fun SimpLibraryScreen(
                                 }
                             }
                         }
+                        if (searchQuery.isBlank()) item { SpotifyWebCard(client) }
                         if (recentTracks.isNotEmpty()) {
                             item {
                                 com.shashwat.stopify.ui.components.SectionHeader(
@@ -1477,6 +1485,45 @@ fun DownloadJobRow(job: com.shashwat.stopify.data.DownloadJob, onCancel: () -> U
         }
         IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Kartu di bawah playlist: membuka web player Spotify satu layar penuh. */
+@Composable
+private fun SpotifyWebCard(client: SpotifyWebClient) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().pane(PaneShape).clickable { open = true }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(62.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1DB954)),
+            contentAlignment = Alignment.Center
+        ) { Text("🌐", fontSize = 30.sp) }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text("Spotify Web", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("Buka web player", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (open) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { open = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        DisposableEffect(Unit) {
+            com.shashwat.stopify.ui.screens.SpotifyLink.close = { open = false }
+            onDispose { com.shashwat.stopify.ui.screens.SpotifyLink.close = {} }
+        }
+        Column(Modifier.fillMaxSize().background(Color(0xFF121212))) {
+            androidx.compose.material3.TextButton(onClick = { open = false }) { Text("✕ Tutup", color = Color.White) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                com.shashwat.stopify.ui.screens.SpotifyLoginWebView(
+                    initialCookies = client.cookieHeaderString,
+                    onCookiesFound = {},
+                    onTokenFound = {}
+                )
+            }
         }
     }
 }

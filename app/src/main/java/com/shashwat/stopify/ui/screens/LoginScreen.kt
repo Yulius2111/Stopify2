@@ -709,6 +709,7 @@ fun SpotifyLoginWebView(
                     }
                 }
 
+                SpotifyLink.attach(this)
                 if (hasValidSession) {
                     loadUrl("https://open.spotify.com/")
                 } else {

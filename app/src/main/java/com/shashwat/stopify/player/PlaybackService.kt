@@ -106,7 +106,9 @@ class PlaybackService : MediaSessionService() {
             handler(track)
         } else {
             val set = prefs.getStringSet(FAVORITES, emptySet()).orEmpty().toMutableSet()
-            if (com.shashwat.stopify.data.Liked.isLiked(this, track)) {
+            val wasLiked = com.shashwat.stopify.data.Liked.isLiked(this, track)
+            com.shashwat.stopify.data.ListenBrainz.onFavorite(this, track, !wasLiked)
+            if (wasLiked) {
                 set.removeAll(com.shashwat.stopify.data.Liked.variants(this, track).map { it.id }.toSet())
             } else set.add(track.id)
             prefs.edit().putStringSet(FAVORITES, set).apply()

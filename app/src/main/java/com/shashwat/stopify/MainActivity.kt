@@ -960,6 +960,18 @@ fun SimpMusicApp(
         playTrackInternal(first)
     }
 
+    // Play dan love dari web player Spotify diteruskan ke pemutar aplikasi.
+    SideEffect {
+        com.shashwat.stopify.ui.screens.SpotifyLink.client = client
+        com.shashwat.stopify.ui.screens.SpotifyLink.onPlay = { list, index ->
+            isShuffle = false
+            playContext(list, index, false)
+        }
+        com.shashwat.stopify.ui.screens.SpotifyLink.onLike = { track, liked ->
+            if (isLiked(track) != liked) onToggleFavoriteLambda(track)
+        }
+    }
+
     /**
      * Resolves and plays or opens any media item.
      * Songs and albums clicked on Home play immediately!

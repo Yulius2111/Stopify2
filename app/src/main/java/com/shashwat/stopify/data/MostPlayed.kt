@@ -64,14 +64,28 @@ object MostPlayed {
         ListenBrainz.onListen(context, track)
     }
 
-    /** Dari sinkron: poin lagu dinaikkan ke [points] kalau di HP ini masih lebih kecil. */
-    fun raise(context: Context, track: SpotifyTrack, points: Int) {
+    fun all(context: Context): JSONObject = read(context)
+
+    fun track(uri: String, e: JSONObject) = SpotifyTrack(
+        id = e.optString("id"),
+        uri = uri,
+        name = e.optString("name"),
+        artist = e.optString("artist"),
+        album = e.optString("album"),
+        coverUrl = e.optString("cover").ifEmpty { null },
+        durationMs = e.optLong("duration")
+    )
+
+    /** Dari sinkron: satu lagu satu baris, poin dan waktu disamakan; baris kembar [duplicates] dibuang. */
+    fun merge(context: Context, track: SpotifyTrack, points: Int, last: Long, duplicates: List<String>) {
         val all = read(context)
+        val before = all.toString()
         val entry = all.optJSONObject(track.uri) ?: JSONObject()
-            .put("last", 0L).put("id", track.id).put("name", track.name).put("artist", track.artist)
+            .put("id", track.id).put("name", track.name).put("artist", track.artist)
             .put("album", track.album).put("cover", track.coverUrl.orEmpty()).put("duration", track.durationMs)
-        if (points <= entry.optInt("points")) return
-        all.put(track.uri, entry.put("points", points))
+        duplicates.filter { it != track.uri }.forEach { all.remove(it) }
+        all.put(track.uri, entry.put("points", points).put("last", last))
+        if (all.toString() == before) return
         prefs(context).edit().putString(KEY, all.toString()).apply()
         revision++
     }

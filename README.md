@@ -10,6 +10,23 @@
 
 ## Catatan update (kumulatif)
 
+### 141
+- Tanpa perubahan fitur. ZIP hanya berisi file yang berubah atau baru sejak versi 137 (gabungan 138-140), plus README dan build.yml.
+
+### 140
+- Play di web Spotify diteruskan ke pemutar aplikasi, dengan urutan daftar Spotify (tidak diacak).
+- Love/batal love di web ikut masuk ke Liked Songs aplikasi.
+
+### 139
+- Kartu "Spotify Web" di bawah playlist (Home) membuka web player satu layar penuh.
+- Liked dari Spotify diambil semua halaman, tidak hanya 50 lagu.
+- Sinkron tidak lagi menghapus love hanya karena lagunya tidak muncul di daftar; unlike hanya dari tombol love.
+
+### 138
+- Sinkron ListenBrainz ditulis ulang: Liked dan Most played digabung dari semua HP, termasuk data sebelum akun disambungkan.
+- Link lagu ikut disimpan di cloud; love dari notifikasi ikut tersinkron; lagu kembar di Most played disatukan.
+- Semua HP harus memakai versi ini. Urutan pertama: sinkron HP, lalu tablet, lalu HP lagi.
+
 ### 120
 - Kode dikembalikan ke versi 118 (lebih stabil). Semua perubahan 119 dibatalkan.
 
