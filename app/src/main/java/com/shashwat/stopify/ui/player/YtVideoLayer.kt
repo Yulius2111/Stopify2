@@ -62,6 +62,7 @@ var p,q,ready=false,spare=false,want=null,later='',next='',held=false,fader=0;
 function stopFade(){clearInterval(fader);fader=0}
 function fade(){if(fader)return;var n=12;fader=setInterval(function(){n--;p.setVolume(Math.round(n*100/12));if(n<=0){stopFade();p.pauseVideo()}},100)}
 function unfade(){if(ready){stopFade();p.setVolume(100)}}
+function gain(k){[p,q].forEach(function(y){var f=y&&y.getIframe&&y.getIframe();if(f&&f.contentWindow)f.contentWindow.postMessage({stopifyGain:k},'*')})}
 function load(id,t){want=[id,t];if(!ready)return;stopFade();
 if(spare&&id===next&&t===0){var o=p;p=q;q=o;next='';stack();o.stopVideo();p.mute();p.playVideo()}
 else{p.mute();p.loadVideoById(id,t)}
@@ -91,14 +92,22 @@ private const val TRUE_VOLUME = """(function(){function fix(e){var v=e.target,m=
 if(v.tagName!=='VIDEO'||!m||!m.getVolume)return;var w=m.getVolume()/100;if(Math.abs(v.volume-w)>0.01)v.volume=w}
 addEventListener('volumechange',fix,true);addEventListener('playing',fix,true)})();"""
 
-// Suara video +1 dB: volume pemutar mentok di 100, jadi ditambah lewat Web Audio.
-// Hanya disambungkan kalau Web Audio sudah jalan; kalau tidak, suara tetap 100% (tidak bisu).
-private const val VIDEO_BOOST = """(function(){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var x,g,done=new WeakSet();
-function boost(v){if(done.has(v)||x.state!=='running'||String(v.currentSrc).indexOf('blob:')!==0)return;
-try{var s=x.createMediaElementSource(v);s.connect(g);done.add(v)}catch(e){}}
-addEventListener('playing',function(e){var v=e.target;if(v.tagName!=='VIDEO')return;
-try{if(!x){x=new C();g=x.createGain();g.gain.value=1.122;g.connect(x.destination)}
-if(x.state==='running')boost(v);else x.resume().then(function(){boost(v)},function(){})}catch(e){}},true)})();"""
+// Boost suara video, diatur di layar video per 0,5 dB (disimpan sebagai jumlah langkah; 0 = 100%, tanpa boost).
+private const val VIDEO_BOOST_KEY = "video_boost_half_db"
+private const val VIDEO_BOOST_MAX = 12 // +6 dB
+
+private fun videoGain(steps: Int): Double = Math.pow(10.0, steps * 0.5 / 20.0)
+
+// Volume pemutar mentok di 100, jadi boost ditambah lewat Web Audio.
+// Hanya disambungkan kalau boost dipakai dan Web Audio sudah jalan; kalau tidak, suara tetap 100% (tidak bisu).
+private const val VIDEO_BOOST = """(function(){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var k=__GAIN__,x,g,cur,done=new WeakSet();
+function link(){if(!cur||done.has(cur)||x.state!=='running'||String(cur.currentSrc).indexOf('blob:')!==0)return;
+try{var s=x.createMediaElementSource(cur);s.connect(g);done.add(cur)}catch(e){}}
+function apply(){if(g)g.gain.value=k;if(!cur||(!x&&k===1))return;
+try{if(!x){x=new C();g=x.createGain();g.gain.value=k;g.connect(x.destination)}
+if(x.state==='running')link();else x.resume().then(link,function(){})}catch(e){}}
+addEventListener('playing',function(e){if(e.target.tagName!=='VIDEO')return;cur=e.target;apply()},true);
+addEventListener('message',function(e){if(e.source===parent&&e.data&&typeof e.data.stopifyGain==='number'){k=e.data.stopifyGain;apply()}})})();"""
 
 private data class Tick(val id: String = "", val state: Int = -1, val time: Float = 0f, val length: Float = 0f)
 
@@ -152,6 +161,8 @@ internal fun YtVideoLayer(
         handed = false
         candidate++
     }
+    val boostPrefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
+    var boost by remember { androidx.compose.runtime.mutableIntStateOf(boostPrefs.getInt(VIDEO_BOOST_KEY, 0).coerceIn(0, VIDEO_BOOST_MAX)) }
     val web = remember {
         WebView(context).apply {
                 com.shashwat.stopify.data.WifiGate.guard(this)
@@ -165,7 +176,7 @@ internal fun YtVideoLayer(
         }.also { w ->
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(
-                    w, NO_SUGGESTIONS + TRUE_VOLUME + VIDEO_BOOST, setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
+                    w, NO_SUGGESTIONS + TRUE_VOLUME + VIDEO_BOOST.replace("__GAIN__", videoGain(boost).toString()), setOf("https://www.youtube.com", "https://www.youtube-nocookie.com")
                 )
             }
             w.addJavascriptInterface(VideoBridge(w, { tick = it }, { failed() }), "app")
@@ -474,8 +485,15 @@ internal fun YtVideoLayer(
     // Lagunya ternyata tidak pindah (mis. ulang satu lagu): suara audio dikembalikan.
     LaunchedEffect(track.id, ended) { if (ended) { delay(1500); player.fadeIn() } }
 
+    fun setBoost(value: Int) {
+        boost = value.coerceIn(0, VIDEO_BOOST_MAX)
+        boostPrefs.edit().putInt(VIDEO_BOOST_KEY, boost).apply()
+    }
+    // Dikirim ulang tiap ganti video, supaya kedua pemutar memakai nilai yang sama.
+    LaunchedEffect(boost, tick.id) { js("gain(${videoGain(boost)})") }
+
     var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(showControls, scrub == null) {
+    LaunchedEffect(showControls, scrub == null, boost) {
         if (showControls && scrub == null) { delay(3500); showControls = false }
     }
 
@@ -559,7 +577,7 @@ internal fun YtVideoLayer(
         }
         // Judul, artis, dan status; muncul bersama tombol saat layar diketuk.
         AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopStart), fadeIn(), fadeOut()) {
-            Column(Modifier.fillMaxWidth(0.65f).padding(horizontal = 48.dp, vertical = 24.dp)) {
+            Column(Modifier.fillMaxWidth(0.38f).padding(horizontal = 48.dp, vertical = 24.dp)) {
                 Text(
                     info.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -577,7 +595,22 @@ internal fun YtVideoLayer(
                 }
             }
         }
-        notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(32.dp), color = Color.White) }
+        // Boost suara video, tengah atas.
+        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopCenter).padding(top = 20.dp), fadeIn(), fadeOut()) {
+            Row(
+                Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.TextButton(onClick = { setBoost(boost - 1) }, enabled = boost > 0) {
+                    Text("−", color = Color.White.copy(alpha = if (boost > 0) 1f else 0.35f), fontSize = 22.sp)
+                }
+                Text(if (boost == 0) "0 dB" else "+${boost * 0.5f} dB", color = Color.White, fontSize = 15.sp)
+                androidx.compose.material3.TextButton(onClick = { setBoost(boost + 1) }, enabled = boost < VIDEO_BOOST_MAX) {
+                    Text("+", color = Color.White.copy(alpha = if (boost < VIDEO_BOOST_MAX) 1f else 0.35f), fontSize = 22.sp)
+                }
+            }
+        }
+        notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 80.dp), color = Color.White) }
         clips?.let { found ->
             // Tombol kembali hanya ada kalau lagu ini memang punya pilihan sendiri.
             val picked = VideoPick.saved(context, track) != null
