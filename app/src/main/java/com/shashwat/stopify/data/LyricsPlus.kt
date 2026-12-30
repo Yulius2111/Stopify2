@@ -42,7 +42,12 @@ object LyricsPlus {
     }
 
     private fun parse(body: String): SpotifyColorLyrics? {
-        val array = JSONObject(body).optJSONArray("lyrics") ?: return null
+        val root = JSONObject(body)
+        val array = root.optJSONArray("lyrics") ?: return null
+        val agents = root.optJSONObject("metadata")?.optJSONObject("agents")
+        // Suara grup (mis. v1000) tetap rata kiri.
+        fun isGroup(id: String) = id == "v1000" || agents?.optJSONObject(id)?.optString("type") == "group"
+        var lead: String? = null
         val lines = (0 until array.length()).map { i ->
             val line = array.getJSONObject(i)
             val start = line.optLong("time")
@@ -52,7 +57,10 @@ object LyricsPlus {
                 LyricPart(s.optLong("time"), s.optLong("duration"), s.optString("text"), s.optBoolean("isBackground"))
             }
             val words = line.optString("text").ifBlank { parts.joinToString("") { it.text } }.trim()
-            SpotifyLyricLine(start, words, start + line.optLong("duration"), parts)
+            val singer = line.optJSONObject("element")?.optString("singer").orEmpty()
+            val solo = singer.isNotEmpty() && !isGroup(singer)
+            if (solo && lead == null) lead = singer
+            SpotifyLyricLine(start, words, start + line.optLong("duration"), parts, solo && singer != lead)
         }.sortedBy { it.startTimeMs }
         // Waktu kosong semua = bukan lirik synced.
         if (lines.isEmpty() || lines.all { it.startTimeMs == 0L }) return null

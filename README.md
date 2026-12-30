@@ -10,6 +10,10 @@
 
 ## Catatan update (kumulatif)
 
+### 168
+- Lyrics+: duet (penyanyi kedua rata kanan, warna hangat).
+- Lirik: tiga titik saat intro dan jeda musik minimal 5 detik.
+
 ### 167
 - Perbaikan build Lyrics+ (import model dan nama judul lagu salah); durasi lagu ikut dikirim.
 

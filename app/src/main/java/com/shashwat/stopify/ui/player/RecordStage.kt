@@ -229,6 +229,7 @@ internal fun StageLyrics(
             }
     ) {
         itemsIndexed(lines) { i, line ->
+            InterludeDots(lines, i, positionMs)
             val current = i == active
             Row(
                 Modifier.fillMaxWidth().clickable(enabled = synced) { onSeek(line.startTimeMs) }.padding(vertical = 9.dp),
@@ -239,8 +240,9 @@ internal fun StageLyrics(
                     Spacer(Modifier.width(12.dp))
                 }
                 Text(
-                    karaoke(line, current, positionMs, Color.White),
-                    color = Color.White.copy(alpha = if (current) 1f else 0.55f),
+                    karaoke(line, current, positionMs, voiceColor(line, Color.White)),
+                    textAlign = voiceAlign(line),
+                    color = voiceColor(line, Color.White).copy(alpha = if (current) 1f else 0.55f),
                     fontSize = if (current) 25.sp else 20.sp,
                     lineHeight = if (current) 31.sp else 26.sp,
                     fontWeight = FontWeight.Bold,

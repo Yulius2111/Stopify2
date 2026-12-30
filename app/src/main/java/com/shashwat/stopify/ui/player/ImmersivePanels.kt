@@ -52,10 +52,12 @@ internal fun ImmLyricsPanel(
     }
     LazyColumn(state = state, modifier = modifier, contentPadding = PaddingValues(vertical = 24.dp)) {
         itemsIndexed(lines) { i, line ->
+            InterludeDots(lines, i, positionMs)
             Text(
-                text = karaoke(line, i == active, positionMs, Color.White),
+                text = karaoke(line, i == active, positionMs, voiceColor(line, Color.White)),
+                textAlign = voiceAlign(line),
                 style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
-                color = Color.White.copy(alpha = if (i == active) 1f else if (i < active) 0.35f else 0.5f),
+                color = voiceColor(line, Color.White).copy(alpha = if (i == active) 1f else if (i < active) 0.35f else 0.5f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))

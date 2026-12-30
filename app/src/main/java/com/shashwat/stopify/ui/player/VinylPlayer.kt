@@ -317,9 +317,11 @@ private fun VinylLyrics(
             }
     ) {
         itemsIndexed(lines) { i, line ->
+            InterludeDots(lines, i, positionMs)
             Text(
-                karaoke(line, i == active, positionMs, Color.White),
-                color = Color.White.copy(alpha = if (i == active) 1f else 0.58f),
+                karaoke(line, i == active, positionMs, voiceColor(line, Color.White)),
+                textAlign = voiceAlign(line),
+                color = voiceColor(line, Color.White).copy(alpha = if (i == active) 1f else 0.58f),
                 fontSize = size,
                 lineHeight = size * 1.3f,
                 fontWeight = FontWeight.Bold,

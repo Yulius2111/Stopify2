@@ -256,7 +256,8 @@ fun FullScreenLyricsViewer(
                         verticalArrangement = Arrangement.spacedBy(22.dp)
                     ) {
                         itemsIndexed(lyrics.lines) { index, line ->
-                            val text = karaoke(line, index == activeIndex, currentPositionMs, activeHighlightColor)
+            InterludeDots(lyrics.lines, index, currentPositionMs)
+                            val text = karaoke(line, index == activeIndex, currentPositionMs, voiceColor(line, activeHighlightColor))
                             val isActive = index == activeIndex
                             val targetColor = when {
                                 !isSynced -> activeHighlightColor.copy(alpha = 0.9f)
@@ -277,7 +278,7 @@ fun FullScreenLyricsViewer(
                                     .graphicsLayer {
                                         scaleX = scale
                                         scaleY = scale
-                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                        transformOrigin = TransformOrigin(if (line.secondVoice) 1f else 0f, 0.5f)
                                     }
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -290,7 +291,8 @@ fun FullScreenLyricsViewer(
                             ) {
                                 Text(
                                     text = text,
-                                    color = color,
+                                    color = voiceColor(line, color).copy(alpha = color.alpha),
+                                    textAlign = voiceAlign(line),
                                     fontSize = 27.sp,
                                     fontWeight = if (isActive) FontWeight.Medium else FontWeight.Light,
                                     lineHeight = 38.sp,

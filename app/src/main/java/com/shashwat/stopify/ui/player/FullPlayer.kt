@@ -914,6 +914,7 @@ fun SpotifyColorLyricsCard(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 itemsIndexed(lyrics.lines) { index, line ->
+            InterludeDots(lyrics.lines, index, currentPositionMs)
                     val isCurrent = index == activeIndex
                     val isPast = index < activeIndex
 
@@ -935,7 +936,8 @@ fun SpotifyColorLyricsCard(
                             Spacer(modifier = Modifier.width(10.dp))
                         }
                         Text(
-                            text = karaoke(line, isCurrent, currentPositionMs, highlightColor),
+                            text = karaoke(line, isCurrent, currentPositionMs, voiceColor(line, highlightColor)),
+                            textAlign = voiceAlign(line),
                             style = if (isCurrent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isCurrent) highlightColor else if (isPast) highlightColor.copy(alpha = 0.65f) else normalTextColor,

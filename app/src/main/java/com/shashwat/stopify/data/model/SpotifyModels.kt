@@ -95,7 +95,9 @@ data class SpotifyLyricLine(
     val words: String,
     val endTimeMs: Long = 0L,
     /** Waktu per suku kata (Lyrics+). Kosong = hanya per baris. */
-    val parts: List<LyricPart> = emptyList()
+    val parts: List<LyricPart> = emptyList(),
+    /** Penyanyi kedua dalam duet: ditampilkan rata kanan. */
+    val secondVoice: Boolean = false
 )
 
 data class LyricPart(val startMs: Long, val durationMs: Long, val text: String, val background: Boolean = false)
