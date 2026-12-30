@@ -10,6 +10,12 @@
 
 ## Catatan update (kumulatif)
 
+### 173
+- Lyrics+ aktif sejak awal; kalau dimatikan, pilihan itu tetap diingat.
+
+### 172
+- Tombol Lyrics+: ikon baris lirik (biasa) dan baris lirik bertanda plus (aktif), berganti memudar halus.
+
 ### 171
 - Lyrics+: pegas baris sedikit memantul, gulir mendahului suara sampai 1 detik, suku kata naik saat dinyanyikan, baris lain lebih kabur, baris lama lebih cepat redup, titik jeda lebih halus.
 

@@ -346,7 +346,7 @@ fun SimpFullPlayer(
 
     // Mode Lyrics+ (per suku kata): tombol putar menyalakan/mematikan, pilihan diingat.
     val plusPrefs = remember { lyricsContext.getSharedPreferences("lyricsplus", android.content.Context.MODE_PRIVATE) }
-    var plusOn by remember { mutableStateOf(plusPrefs.getBoolean("on", false)) }
+    var plusOn by remember { mutableStateOf(plusPrefs.getBoolean("on2", true)) }
     var plusLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
     LaunchedEffect(track.id, plusOn) {
         if (plusOn && plusLyrics == null) {
@@ -358,7 +358,7 @@ fun SimpFullPlayer(
     val shown = if (plusActive) plusLyrics else colorLyrics
     fun togglePlus() {
         plusOn = !plusOn
-        plusPrefs.edit().putBoolean("on", plusOn).apply()
+        plusPrefs.edit().putBoolean("on2", plusOn).apply()
     }
 
     // Dipakai di tampilan tegak maupun landscape.
@@ -656,7 +656,9 @@ fun SimpFullPlayer(
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.clip(CircleShape).background(if (plusOn) Color.Gray.copy(alpha = 0.35f) else Color.Transparent)) {
-                        ImmBare(PlayerIcons.Sync, "Lyrics+", 28.dp, 44.dp, { togglePlus() }, tint = Color.White.copy(alpha = 0.85f))
+                        Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { togglePlus() }, contentAlignment = Alignment.Center) {
+                            LyricsSourceIcon(plusOn, Modifier.size(28.dp))
+                        }
                     }
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (aiSearching) aiPeek = true else openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }

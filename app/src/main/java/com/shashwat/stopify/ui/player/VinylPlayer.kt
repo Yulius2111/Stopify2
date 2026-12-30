@@ -235,7 +235,7 @@ internal fun VinylLandscapePlayer(
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 76.dp).size(48.dp)
                 .background(if (plusOn) Color.Gray.copy(alpha = 0.35f) else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
         ) {
-            androidx.compose.material3.Icon(PlayerIcons.Sync, "Lyrics+", Modifier.size(28.dp), tint = Color.White.copy(alpha = 0.85f))
+            LyricsSourceIcon(plusOn, Modifier.size(28.dp))
         }
         androidx.compose.material3.IconButton(
             onVideo,
