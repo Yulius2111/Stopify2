@@ -491,7 +491,8 @@ object SpotifyLink {
                         { status: 200, headers: { 'content-type': 'application/json' } }));
                 }
                 if (engine(String((input && input.url) || input))) {
-                    return Promise.resolve(new Response('{}', { status: 403 }));
+                    // Tidak dikirim dan tidak dijawab: kalau dijawab gagal, web menampilkan pesan error.
+                    return new Promise(function() {});
                 }
                 var result = oldFetch.apply(this, arguments);
                 if (String((input && input.url) || input).indexOf('pathfinder') >= 0) {
