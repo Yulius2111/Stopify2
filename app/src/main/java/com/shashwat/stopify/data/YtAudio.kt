@@ -16,9 +16,6 @@ import java.util.concurrent.TimeUnit
 
 /** Cadangan saat loading kelamaan: ambil stream AUDIO SAJA dari YouTube (video tidak pernah diunduh). */
 object YtAudio {
-    const val WAIT_KEY = "pref_yt_wait"
-    const val ASK_KEY = "pref_yt_ask"
-
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)

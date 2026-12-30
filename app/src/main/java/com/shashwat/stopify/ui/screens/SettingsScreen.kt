@@ -248,31 +248,6 @@ fun SimpSettingsScreen(
 
             SettingsSectionHeader("Cadangan YouTube")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
-                var wait by remember { mutableIntStateOf(prefs.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 10)) }
-                var ask by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false)) }
-                fun setWait(value: Int) {
-                    wait = value.coerceIn(5, 120)
-                    prefs.edit().putInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, wait).apply()
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Batas loading (detik)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { setWait(wait - 5) }, enabled = wait > 5) { Text("−") }
-                    Text("$wait", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { setWait(wait + 5) }, enabled = wait < 120) { Text("+") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Tawarkan YouTube dulu", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Mati: langsung putar audio YouTube",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = ask, onCheckedChange = {
-                        ask = it
-                        prefs.edit().putBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, it).apply()
-                    })
-                }
                 var maglev by remember { mutableStateOf(prefs.getBoolean(com.shashwat.stopify.data.YtDownload.MAGLEV_KEY, false)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

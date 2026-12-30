@@ -130,10 +130,6 @@ class MainActivity : ComponentActivity() {
             .putString("stopify_color_mode", ThemeColorMode.DARK.name)
             .putString("stopify_glass_style", GlassStyle.LIQUID.name)
             .putBoolean("pref_dynamic_color", true).apply()
-        // Sekali saja: batas loading sebelum pindah ke YouTube jadi 10 detik.
-        if (!prefs.getBoolean("yt_wait_10", false)) {
-            prefs.edit().putInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 10).putBoolean("yt_wait_10", true).apply()
-        }
 
         setContent {
             // Hanya alamat cover yang dipantau di sini: posisi lagu tidak boleh menggambar ulang seluruh aplikasi.
@@ -201,6 +197,7 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    com.shashwat.stopify.ui.player.AiLinkHost()
                     SimpMusicApp(
                         client = spotifyClient,
                         player = audioPlayer,
@@ -570,7 +567,6 @@ fun SimpMusicApp(
 
     // Naik tiap kali sebuah lagu diminta, supaya hitungan "loading kelamaan" mulai dari nol
     var playAttempt by remember { mutableIntStateOf(0) }
-    var ytOffer by remember { mutableStateOf<SpotifyTrack?>(null) }
 
     // ---- Layar mati: lagu online gagal -> coba sekali lagi -> lompat diam-diam ke lagu offline. ----
     fun screenOff() = !appContext.getSystemService(android.os.PowerManager::class.java).isInteractive
@@ -618,7 +614,6 @@ fun SimpMusicApp(
         // Instantly notify player of loading state so buffering spinners show immediately
         player.notifyLoading(track)
         playAttempt++
-        ytOffer = null
 
         val current = playbackState.currentTrack
         if (addToPrevious && current != null && current.uri != track.uri) {
@@ -683,7 +678,6 @@ fun SimpMusicApp(
     }
 
     fun playFromYouTube(track: SpotifyTrack, resumeAt: Long, videoId: String? = null) {
-        ytOffer = null
         playJobHolder[0]?.cancel()
         loading[0] = false
         playJobHolder[0] = coroutineScope.launch {
@@ -728,7 +722,7 @@ fun SimpMusicApp(
             .distinctUntilChanged()
             .collectLatest { (id, stalled, _) ->
                 if (id == null || !stalled) return@collectLatest
-                delay((prefs?.getInt(com.shashwat.stopify.data.YtAudio.WAIT_KEY, 10) ?: 10) * 1000L)
+                delay(10_000L) // batas loading sebelum pindah ke audio YouTube
                 if (screenOff()) return@collectLatest // diurus pengawas layar mati
                 val state = player.playbackState.value
                 val track = state.currentTrack ?: return@collectLatest
@@ -740,8 +734,7 @@ fun SimpMusicApp(
                     com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) != null
                 ) return@collectLatest
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
-                if (prefs?.getBoolean(com.shashwat.stopify.data.YtAudio.ASK_KEY, false) == true) ytOffer = track
-                else playFromYouTube(track, resumeAt)
+                playFromYouTube(track, resumeAt)
             }
     }
 
@@ -764,24 +757,6 @@ fun SimpMusicApp(
                     maxAttempts = 1, resumeAt = state.currentPositionMs
                 )
             }
-    }
-
-    ytOffer?.let { offered ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { ytOffer = null },
-            title = { androidx.compose.material3.Text("Masih loading") },
-            text = { androidx.compose.material3.Text("Putar '${offered.name}' dari audio YouTube?") },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    val state = player.playbackState.value
-                    if (state.currentTrack?.id == offered.id) playFromYouTube(offered, state.currentPositionMs.takeIf { it < offered.durationMs } ?: 0L)
-                    else ytOffer = null
-                }) { androidx.compose.material3.Text("Putar") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { ytOffer = null }) { androidx.compose.material3.Text("Tunggu") }
-            }
-        )
     }
 
     // ---- Antrean per kelompok: isinya hanya dari daftar asal lagu yang dipilih. ----

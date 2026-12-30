@@ -71,18 +71,23 @@ object YtDownload {
         manager.enqueue(track, youtube = true)
     }
 
+    /**
+     * Link untuk diunduh: pilihanmu sendiri atau yang sudah terbukti benar, selain itu dicari lewat AI Mode.
+     * null = pakai pencocokan biasa.
+     */
+    suspend fun linkFor(context: Context, track: SpotifyTrack): String? =
+        VideoPick.saved(context, track) ?: YtDefault.get(context, track.id)?.id
+            ?: VideoPick.proven(context, track)
+            ?: com.shashwat.stopify.ui.player.AiLinks.find(track)
+
     fun start(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
-        VideoPick.lastUsed(app, track)?.let {
-            share(app, "https://music.youtube.com/watch?v=$it")
-            return
-        }
         val client = StopifyDownloadManager.getInstance(app).client
         scope.launch {
             try {
-                val hit = withContext(Dispatchers.IO) { find(track, client) }
-                if (hit == null) searchOnYouTube(app, track)
-                else share(app, "https://music.youtube.com/watch?v=${hit.videoId}")
+                val id = linkFor(app, track) ?: withContext(Dispatchers.IO) { find(track, client) }?.videoId
+                if (id == null) searchOnYouTube(app, track)
+                else share(app, "https://music.youtube.com/watch?v=$id")
             } catch (e: Exception) {
                 Log.e(TAG, "Pencarian gagal", e)
                 toast(app, "Download YT gagal: ${e.message}")

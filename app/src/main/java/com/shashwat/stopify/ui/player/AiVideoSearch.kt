@@ -241,6 +241,7 @@ internal fun AiVideoSeek(
     song: SpotifyTrack,
     peek: Boolean,
     onPeek: (Boolean) -> Unit,
+    onDismissPeek: () -> Unit = {},
     onDone: (String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -319,5 +320,5 @@ internal fun AiVideoSeek(
         done(result)
     }
 
-    if (peek) AiPeek(context, web) { onPeek(false) }
+    if (peek) AiPeek(context, web) { onPeek(false); onDismissPeek() }
 }
