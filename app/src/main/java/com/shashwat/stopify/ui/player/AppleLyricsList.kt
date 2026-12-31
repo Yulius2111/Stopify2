@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.shashwat.stopify.data.SpotifyLyricLine
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -170,6 +171,9 @@ internal fun AppleLyricsList(
                         ) { onClick(i) }
                     )
                 }
+            }
+            lines.firstOrNull()?.credit?.let { credit ->
+                item { Text(credit, Modifier.padding(vertical = 16.dp), color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp) }
             }
         }
     }

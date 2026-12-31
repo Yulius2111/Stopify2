@@ -82,10 +82,11 @@ internal fun VinylLandscapePlayer(
     onYouTube: (() -> Unit)?, // null = lagu ini tidak diambil dari YouTube
     offsetMs: Long,
     onOffset: (Long) -> Unit,
-    plusOn: Boolean,
+    canPick: Boolean,
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
-    plusActive: Boolean = false
+    plusActive: Boolean = false,
+    onOwn: () -> Unit = {}
 ) {
     HideSystemBars()
 
@@ -226,16 +227,16 @@ internal fun VinylLandscapePlayer(
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 128.dp).height(48.dp)
                 .clickable {
                     if (!canSync) onFindLyrics()
-                    else { if (plusOn) onPlus(); syncMode = !syncMode }
+                    else { if (plusActive) onOwn(); syncMode = !syncMode }
                 },
             contentAlignment = Alignment.Center
         ) { Text(if (syncOn) "Sync: ON" else "Sync: OFF", color = if (syncOn) SyncOnColor else Color.White, fontSize = 13.sp) }
         androidx.compose.material3.IconButton(
             onPlus,
-            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 76.dp).size(48.dp)
-                .background(lyricsButtonColor(plusOn), androidx.compose.foundation.shape.CircleShape)
+            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 76.dp).size(48.dp),
+            enabled = canPick
         ) {
-            LyricsSourceIcon(plusOn, Modifier.size(28.dp))
+            LyricsSourceIcon(canPick, Modifier.size(28.dp))
         }
         androidx.compose.material3.IconButton(
             onVideo,

@@ -108,7 +108,7 @@ object YtDownload {
         YtMatcher.best(hits, track.name, track.artist, track.durationMs)
 
     /** ISRC hanya pelengkap: kalau Spotify menolak, pencarian biasa tetap jalan. */
-    private suspend fun isrc(trackId: String, client: SpotifyWebClient): String? = try {
+    internal suspend fun isrc(trackId: String, client: SpotifyWebClient): String? = try {
         client.getAccessToken().getOrNull()?.let { token ->
             val request = Request.Builder()
                 .url("https://api.spotify.com/v1/tracks/$trackId")

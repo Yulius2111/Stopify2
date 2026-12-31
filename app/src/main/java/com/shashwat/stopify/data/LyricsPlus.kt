@@ -17,9 +17,9 @@ object LyricsPlus {
         "https://lrc.red"
     )
 
-    suspend fun find(context: Context, track: SpotifyTrack, durationMs: Long): SpotifyColorLyrics? = withContext(Dispatchers.IO) {
+    suspend fun find(context: Context, track: SpotifyTrack, durationMs: Long, fresh: Boolean = false): SpotifyColorLyrics? = withContext(Dispatchers.IO) {
         val file = File(File(context.filesDir, "lyricsplus").apply { mkdirs() }, "${track.id.hashCode()}.json")
-        if (file.exists()) runCatching { parse(file.readText()) }.getOrNull()?.let { return@withContext it }
+        if (!fresh && file.exists()) runCatching { parse(file.readText()) }.getOrNull()?.let { return@withContext it }
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         var query = "title=${enc(track.name)}&artist=${enc(track.artist)}"
         if (durationMs > 0) query += "&duration=${durationMs / 1000}"

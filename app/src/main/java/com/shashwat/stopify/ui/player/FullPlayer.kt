@@ -272,6 +272,9 @@ fun SimpFullPlayer(
         }
     }
     // Mencatat waktu baris yang diketuk; dipakai layar lirik penuh dan layar piringan.
+    val choices = remember { lyricsContext.getSharedPreferences("lyric_choice", android.content.Context.MODE_PRIVATE) }
+    // "" = otomatis, "pick" = dari daftar, "color" = Spotify dari daftar, "own" = cari atau sinkron sendiri.
+    var choice by remember(track.id) { mutableStateOf(choices.getString(track.id, "").orEmpty()) }
     fun stampLine(index: Int) {
         colorLyrics?.let { old ->
             val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
@@ -300,6 +303,8 @@ fun SimpFullPlayer(
             val made = old.copy(syncType = "LINE_SYNCED", lines = lines, providerDisplayName = "Buatan sendiri")
             colorLyrics = made
             setOffset(0L)
+            choice = "own"
+            choices.edit().putString(track.id, "own").apply()
             com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
             com.shashwat.stopify.data.LyricsFinder.saveHomemade(lyricsContext, track, made)
         }
@@ -344,25 +349,57 @@ fun SimpFullPlayer(
         }
     }
 
-    // Mode Lyrics+ (per suku kata): tombol putar menyalakan/mematikan, pilihan diingat.
-    val plusPrefs = remember { lyricsContext.getSharedPreferences("lyricsplus", android.content.Context.MODE_PRIVATE) }
-    var plusOn by remember { mutableStateOf(plusPrefs.getBoolean("on2", true)) }
+    // Sumber lirik otomatis. Daftar manual hanya terbuka kalau hasilnya mentok per baris.
+    var picked by remember(track.id) { mutableStateOf(com.shashwat.stopify.data.WordLyrics.readPick(lyricsContext, track.id)) }
     var plusLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
-    LaunchedEffect(track.id, plusOn) {
-        if (plusOn && plusLyrics == null) {
-            plusLyrics = com.shashwat.stopify.data.LyricsPlus.find(lyricsContext, track, track.durationMs)
-        }
+    var autoDone by remember(track.id) { mutableStateOf(false) }
+    var showSources by remember(track.id) { mutableStateOf(false) }
+    LaunchedEffect(track.id, client) {
+        autoDone = false
+        plusLyrics = try {
+            com.shashwat.stopify.data.WordLyrics.find(lyricsContext, client, track)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        autoDone = true
     }
-    val plusActive = plusOn && plusLyrics != null
-    val shown = if (plusActive) plusLyrics else colorLyrics
-    fun togglePlus() {
-        plusOn = !plusOn
-        plusPrefs.edit().putBoolean("on2", plusOn).apply()
+    fun choose(value: String) {
+        choice = value
+        choices.edit().putString(track.id, value).apply()
     }
+    val hasWord = plusLyrics?.let { com.shashwat.stopify.data.LyricsParsers.level(it.lines, track.durationMs) == 2 } == true
+    // Tanpa timing per kata, lirik sinkron dari Spotify atau buatan sendiri lebih diutamakan.
+    val preferred = colorLyrics?.let { it.syncType == "LINE_SYNCED" && it.providerDisplayName != "LRCLIB" } == true
+    val shown = when {
+        choice == "own" -> colorLyrics
+        hasWord -> plusLyrics
+        choice == "pick" && picked != null -> picked
+        choice == "color" || preferred -> colorLyrics
+        else -> plusLyrics ?: colorLyrics
+    }
+    val plusActive = shown != null && shown !== colorLyrics
+    val canPick = autoDone && !isLyricsLoading && (choice == "own" || (!hasWord && shown?.syncType == "LINE_SYNCED"))
+    fun openSources() { if (canPick) showSources = true }
 
     // Dipakai di tampilan tegak maupun landscape.
     @Composable
     fun LyricsSheets() {
+        if (showSources) {
+            LyricsSourceDialog(
+                track = track,
+                client = client,
+                color = colorLyrics,
+                current = shown,
+                onAuto = { choose(""); showSources = false },
+                onColor = { choose("color"); showSources = false },
+                onPick = {
+                    picked = it
+                    com.shashwat.stopify.data.WordLyrics.savePick(lyricsContext, track.id, it)
+                    choose("pick")
+                    showSources = false
+                },
+                onDismiss = { showSources = false }
+            )
+        }
+
         if (showLyricsSearch) {
             LyricsSearchDialog(
                 track = track,
@@ -370,6 +407,7 @@ fun SimpFullPlayer(
                 onOffset = { setOffset(it) },
                 onPick = {
                     colorLyrics = it
+                    choose(if (hasWord) "own" else "color")
                     com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, it)
                     showLyricsSearch = false
                 },
@@ -391,7 +429,7 @@ fun SimpFullPlayer(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                onStamp = { if (plusActive) togglePlus() else stampLine(it) }
+                onStamp = { if (plusActive) choose("own") else stampLine(it) }
             )
         }
     }
@@ -417,15 +455,16 @@ fun SimpFullPlayer(
                 onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                onStamp = { if (plusActive) togglePlus() else stampLine(it) },
+                onStamp = { if (plusActive) choose("own") else stampLine(it) },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
                 onVideo = { if (aiSearching) aiPeek = true else openVideo() },
-                plusOn = plusOn,
+                canPick = canPick,
                 plusActive = plusActive,
-                onPlus = { togglePlus() },
+                onPlus = { openSources() },
+                onOwn = { choose("own") },
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) showLyricsSearch = true },
@@ -654,10 +693,8 @@ fun SimpFullPlayer(
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { openInSync = false; showLyrics = true } }
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).background(lyricsButtonColor(plusOn))) {
-                        Box(Modifier.size(44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { togglePlus() }, contentAlignment = Alignment.Center) {
-                            LyricsSourceIcon(plusOn, Modifier.size(28.dp))
-                        }
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = canPick, role = androidx.compose.ui.semantics.Role.Button) { openSources() }, contentAlignment = Alignment.Center) {
+                        LyricsSourceIcon(canPick, Modifier.size(28.dp))
                     }
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (aiSearching) aiPeek = true else openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }
