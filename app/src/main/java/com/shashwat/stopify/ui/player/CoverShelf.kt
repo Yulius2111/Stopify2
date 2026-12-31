@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -59,15 +60,17 @@ internal class ShelfState {
                 data.put(JSONArray().put(it.track.name).put(it.track.artist).put("/cover?i=$i&g=$generation"))
             }
             web?.onResume()
-            js("isi($data,$now,$playing)")
-        }
-        js("tekan()")
+            js("isi($data,$now,$playing);tekan()") // satu panggilan, supaya rak tidak menutup di sela-selanya
+        } else js("tekan()")
     }
 
     fun dragTo(px: Float) = js("geser($px)")
     fun release(speed: Float) = js("lepas($speed)")
     fun tap(x: Float, y: Float) = js("ketuk($x,$y)")
-    fun close() = js("tutup()")
+    fun close() {
+        if (!drawn) { visible = false; pending.clear() } // HTML belum tampil: kembali ke piringan asli
+        js("tutup()")
+    }
 
     fun release() {
         web?.destroy()
@@ -114,6 +117,7 @@ internal fun CoverShelfView(state: ShelfState) {
             object : WebView(context) {
                 override fun dispatchTouchEvent(event: MotionEvent?) = false
             }.apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 addJavascriptInterface(state, "Android")

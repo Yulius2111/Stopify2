@@ -8,7 +8,7 @@
 <style>
 @font-face{font-family:Outfit;src:url(/outfit.ttf)}
 *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
-html,body{height:100%;overflow:hidden}
+html,body{overflow:visible}
 body{background:transparent;font-family:Outfit,system-ui,sans-serif;color:#fff}
 #app{width:360px;height:800px;flex:none;position:relative;overflow:hidden;touch-action:none}
 #glow,#kanvas,#arm,#player{position:absolute;left:0;top:0;width:360px;height:800px;pointer-events:none}
@@ -153,7 +153,7 @@ function isi(data,now,putarkan){
   kotak=album.map(buat);kotak[aktif].g.add(piring);putaran=0;tekstur.forEach(l=>l());
   drag=null;roda=null;t=vt=tt=vf=0;f=tf=now;main=putarkan;nol=null;tx=ty=gx=gy=0;
   if(!hidup){hidup=true;lalu=performance.now();requestAnimationFrame(ulang)}
-  requestAnimationFrame(()=>Android.ready());
+  requestAnimationFrame(()=>{pas();render();if(innerWidth>0&&innerHeight>0)Android.ready()});
 }
 
 // CD menjadi bagian dari kotak aktif, jadi selalu ikut posisi dan miringnya
@@ -262,7 +262,7 @@ function putar(n){
   if(n!==aktif){aktif=n;kotak[n].g.add(piring);putaran=0;tekstur[0]();main=true;Android.play(n)}
   roda=null;tf=f=n;vf=0;tt=0;
 }
-function pas(){app.style.zoom=innerWidth/360}
+function pas(){app.style.zoom=(innerWidth||screen.width)/360}
 addEventListener('resize',pas);pas();
 document.fonts.load('700 20px Outfit').finally(()=>tekstur.forEach(l=>l()));
 </script>

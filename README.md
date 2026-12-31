@@ -10,6 +10,12 @@
 
 ## Catatan update (kumulatif)
 
+### 220
+- Perbaikan hasil simulasi: rak CD bisa langsung menutup sendiri sebelum geseran diterima.
+
+### 219
+- Perbaikan layar kosong di rak CD: WebView dibuat memenuhi pemutar, dan piringan asli baru disembunyikan setelah HTML punya ukuran.
+
 ### 218
 - Rak CD memakai HTML asli (cover.html): tutup mengikuti jari, kotak 3D, efek, dan sensitivitas gyroscope sesuai desain; posisi HP saat rak dibuka dianggap lurus. three.js diunduh otomatis saat build.
 
