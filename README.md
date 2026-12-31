@@ -10,6 +10,12 @@
 
 ## Catatan update (kumulatif)
 
+### 193
+- YT Music: pemutar bawaan web tidak lagi memuat lagu dan disembunyikan; web hanya untuk menjelajah.
+
+### 192
+- Tombol video pada lagu YT Music kembali mencari video klipnya, tidak memakai ID audio.
+
 ### 191
 - YT Music: ketukan juga dikenali dari judul di data halaman, dan permintaan antrean memakai tanda tangan akun.
 

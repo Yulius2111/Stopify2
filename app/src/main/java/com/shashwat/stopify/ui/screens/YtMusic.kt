@@ -177,7 +177,7 @@ object YtMusicLink {
             function load(w, title) {
                 var key = (w.videoId || '') + '|' + (w.playlistId || '');
                 var id = w.videoId || w.playlistId;
-                if (id === last && Date.now() - lastAt < 4000) return;
+                if (id === last && Date.now() - lastAt < 1500) return;
                 last = id; lastAt = Date.now();
                 StopifyYt.say('Memuat lagu…');
                 function single(why) {
@@ -242,9 +242,20 @@ object YtMusicLink {
                 seeded = true;
                 first.forEach(function(x) { try { remember(JSON.parse(x.data), 0); } catch (e) {} });
             }
+            // Dibiarkan menggantung (tidak dikirim, tidak dijawab) supaya web tidak menampilkan error.
+            function media(url) { return /\/youtubei\/v1\/player(\?|$)|\/videoplayback\?/.test(url); }
+            var open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function(method, url) {
+                this.__media = media(String(url));
+                return open.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.send = function() {
+                if (!this.__media) return send.apply(this, arguments);
+            };
             var plain = window.fetch;
             window.fetch = function(input) {
                 var url = String((input && input.url) || input);
+                if (media(url)) return new Promise(function() {});
                 var result = plain.apply(this, arguments);
                 if (/youtubei\/v1\/(browse|search)\?/.test(url)) {
                     result.then(function(r) { return r.clone().json(); })
@@ -322,7 +333,33 @@ object YtMusicLink {
                 if (history.length > 1) history.back(); else location.replace('/');
             }, 400);
             var style = document.createElement('style');
-            style.textContent = 'ytmusic-player-bar,ytmusic-mealbar-promo-renderer{display:none !important}';
+            style.textContent = 'ytmusic-player-bar,ytmusic-player-page,#movie_player,video,[slot="player-bar"],' +
+                '#player-bar-background,#player-page,tp-yt-paper-tooltip,yt-bubble-hint-renderer,' +
+                'ytmusic-mealbar-promo-renderer{display:none !important}';
+            // Pemutar bawaan web disembunyikan begitu muncul: halaman hanya untuk menjelajah.
+            function clean() {
+                var layout = document.querySelector('ytmusic-app-layout');
+                if (layout) ['player-page-open', 'player-visible', 'show-fullscreen-controls'].forEach(function(a) {
+                    if (layout.hasAttribute(a)) layout.removeAttribute(a);
+                });
+                var all = document.body.getElementsByTagName('*');
+                for (var i = 0; i < all.length; i++) {
+                    var e = all[i];
+                    if (/player-bar|miniplayer/i.test(e.tagName)) e.style.setProperty('display', 'none', 'important');
+                    else if (!e.firstElementChild && /^(start playback|mulai pemutaran)$/i.test(e.textContent.trim())) {
+                        for (var box = e; box && box !== document.body; box = box.parentElement) {
+                            if (/fixed|absolute/.test(getComputedStyle(box).position)) {
+                                box.style.setProperty('display', 'none', 'important');
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            var waiting = 0;
+            new MutationObserver(function() {
+                if (!waiting) waiting = setTimeout(function() { waiting = 0; if (document.body) clean(); }, 250);
+            }).observe(document, { childList: true, subtree: true });
             function add() { var p = document.head || document.documentElement; if (p) p.appendChild(style); }
             add();
             document.addEventListener('DOMContentLoaded', add);

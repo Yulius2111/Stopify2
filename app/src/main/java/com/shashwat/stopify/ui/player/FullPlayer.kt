@@ -216,9 +216,10 @@ fun SimpFullPlayer(
     val links = remember { mutableStateMapOf<String, String>() } // id lagu ke id video; "" = tidak ketemu
     val videoScope = rememberCoroutineScope()
     fun linkOf(t: SpotifyTrack): String? = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, t)
-        ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(t)?.id
         ?: links[t.id]
+        // ID audio dari YT Music bukan video klip: tidak dipakai di mode video.
         ?: com.shashwat.stopify.data.VideoPick.proven(lyricsContext, t)
+            ?.takeIf { it != com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(t)?.id }
     val upNext = playbackQueue.firstOrNull()
     val link = remember(track.id, videoMode, links.size) { if (videoMode) linkOf(track) else null }
     val nextLink = remember(upNext?.id, videoMode, links.size) { if (videoMode) upNext?.let { linkOf(it) } else null }
