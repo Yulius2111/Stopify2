@@ -40,6 +40,14 @@ object Liked {
             .sortedWith(compareByDescending<Pair<SpotifyTrack, Long>> { it.second }
                 .thenBy { it.first.name.lowercase() }.thenBy { it.first.id })
             .map { it.first }
+            // Lagu yang sama hanya tampil sekali; versi Spotify didahulukan.
+            .groupBy { mergeKey(context, it) ?: it.id }.values
+            .map { same -> same.firstOrNull { it.uri.startsWith("spotify:") } ?: same.first() }
+    }
+
+    private fun mergeKey(context: Context, track: SpotifyTrack): String? {
+        val named = SongKey.tidy(SongDb.dress(context, track))
+        return if (named.name.isBlank()) null else ListenBrainz.key(named.name, named.artist)
     }
 
     /** Sekali saja: salin lagu dari Spotify ke catatan aplikasi. */
@@ -92,7 +100,10 @@ object Liked {
     /** Semua entri liked untuk lagu ini (termasuk [track] sendiri), untuk dihapus sekaligus. */
     fun variants(context: Context, track: SpotifyTrack): List<SpotifyTrack> {
         val wanted = key(context, track)
-        val same = entries(context).filter { wanted != null && key(context, it) == wanted }
+        val merged = mergeKey(context, track)
+        val same = entries(context).filter {
+            (wanted != null && key(context, it) == wanted) || (merged != null && mergeKey(context, it) == merged)
+        }
         return (listOf(track) + same).distinctBy { it.id }
     }
 }

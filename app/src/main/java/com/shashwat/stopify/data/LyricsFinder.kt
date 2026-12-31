@@ -103,14 +103,23 @@ object LyricsFinder {
             }
             // Pilihan manual dan lirik yang sudah bergerak langsung dipakai.
             if (cached != null && (cached.syncType != "UNSYNCED" || manual(saved).exists())) return@withContext cached
+            // Lirik sinkron yang sudah ketemu lewat pintu lain (YouTube / Spotify / Liked) dipakai juga.
+            val shared = File(context.filesDir, "lyrics")
+            SongKey.existing(shared, track)?.let { read(it) }?.takeIf { it.syncType != "UNSYNCED" }?.let {
+                write(saved, it)
+                return@withContext it
+            }
             val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
                 client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }
             } else null
             // 1. Spotify sinkron, 2. KuGou per kalimat (cadangan), 3. tersimpan / teks Spotify, 4. teks YouTube Music.
             val found = if (spotify != null && spotify.syncType != "UNSYNCED") spotify
-            else runCatching { KuGou.find(track)?.let { KuGou.perLine(it) } }.getOrNull()
+            else runCatching { KuGou.find(SongKey.tidy(track))?.let { KuGou.perLine(it) } }.getOrNull()
                 ?: cached ?: spotify ?: fromYtm(track)
-            found?.also { runCatching { write(saved, it) } }
+            found?.also {
+                runCatching { write(saved, it) }
+                if (it.syncType != "UNSYNCED") runCatching { SongKey.target(shared, track)?.let { f -> write(f, it) } }
+            }
         }
 
     private fun manual(file: File) = File(file.path + ".manual")

@@ -18,56 +18,54 @@ import kotlin.math.abs
 object WordLyrics {
     private const val AGENT = "Stopify2 (personal player)"
     private const val CREDIT = "Lyrics from Unison (unison.boidu.dev)"
-    private const val RECHECK_MS = 7 * 24 * 60 * 60 * 1000L
     private val http = OkHttpClient.Builder().callTimeout(6, TimeUnit.SECONDS).build()
 
-    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val checking = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     /**
-     * Yang sudah tersimpan langsung dipakai. Kalau belum per kata, dicari lagi diam-diam
-     * setelah seminggu; hasilnya dipakai saat lagu diputar berikutnya.
+     * Yang sudah per kata langsung dipakai. Selain itu dicari lagi setiap kali dimuat.
      */
     suspend fun find(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): SpotifyColorLyrics? =
         withContext(Dispatchers.IO) {
             val folder = File(context.filesDir, "wordlyrics").apply { mkdirs() }
             val name = track.id.replace('/', '_')
             val file = File(folder, "$name.v2.json")
-            val none = File(folder, "$name.v3.none")
+            val none = File(folder, "$name.v4.none")
             val saved = read(file)
-            if (saved == null && !none.exists()) return@withContext runCatching { search(context, client, track, file, none, false) }.getOrNull()
-                ?: read(File(folder, "$name.json"))
-            val checked = maxOf(file.lastModified(), none.lastModified())
-            val stale = System.currentTimeMillis() - checked >= RECHECK_MS
-            if (stale && (saved == null || level(saved, track) < 2) && checking.add(track.id)) {
-                val app = context.applicationContext
-                background.launch {
-                    try {
-                        runCatching { search(app, client, track, file, none, true) }
-                    } finally {
-                        checking.remove(track.id)
-                    }
-                }
+            // Per kata selalu diutamakan, dari pintu mana pun lagu ini pernah ditemukan.
+            if (saved != null && level(saved, track) == 2) {
+                share(folder, track, saved)
+                return@withContext saved
             }
-            saved
+            SongKey.existing(folder, track)?.let { read(it) }?.takeIf { level(it, track) == 2 }?.let {
+                write(file, it)
+                return@withContext it
+            }
+            // Belum per kata: dicari lagi (Lyrics+ dulu) setiap lagu dimuat atau diputar ulang.
+            val found = runCatching { search(context, client, track, file, none, true) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            found ?: saved ?: read(File(folder, "$name.json"))
         }
 
     private suspend fun search(
         context: Context, client: SpotifyWebClient?, track: SpotifyTrack, file: File, none: File, fresh: Boolean
     ): SpotifyColorLyrics? = coroutineScope {
-        val plus = LyricsPlus.find(context, track, track.durationMs, fresh)
+        val tidy = SongKey.tidy(track)
+        val folder = file.parentFile!!
+        val plus = LyricsPlus.find(context, tidy, track.durationMs, fresh)
         if (plus != null && level(plus, track) == 2) {
             write(file, plus)
+            share(folder, track, plus)
             return@coroutineScope plus
         }
-        val unison = runCatching { unison(client, track) }
+        val unison = runCatching { unison(client, tidy) }
         // KuGou hanya ditanya kalau belum ada yang per kata.
-        val kugou = if (unison.getOrNull()?.let { level(it, track) } == 2) null else runCatching { KuGou.find(track) }
+        val kugou = if (unison.getOrNull()?.let { level(it, track) } == 2) null else runCatching { KuGou.find(tidy) }
         // Kalau levelnya sama, urutannya Lyrics+, Unison, KuGou.
         val best = listOfNotNull(plus, unison.getOrNull(), kugou?.getOrNull())
             .filter { level(it, track) > 0 }.maxByOrNull { level(it, track) }
         if (best != null) {
             write(file, best)
+            if (level(best, track) == 2) share(folder, track, best)
         } else if (unison.isSuccess && kugou?.isSuccess != false) {
             // Server menjawab tapi tidak ada: catat tanggalnya. Gagal karena internet tidak dicatat.
             if (file.exists()) file.setLastModified(System.currentTimeMillis()) else none.writeText("")
@@ -78,11 +76,16 @@ object WordLyrics {
     /** Pilihan per baris untuk daftar manual; yang tidak punya lirik tidak ikut. */
     suspend fun lineOptions(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): List<SpotifyColorLyrics> =
         coroutineScope {
-            val unison = async(Dispatchers.IO) { runCatching { unison(client, track) }.getOrNull() }
-            val plus = async { runCatching { LyricsPlus.find(context, track, track.durationMs) }.getOrNull() }
-            val kugou = async { runCatching { KuGou.find(track)?.let { KuGou.perLine(it) } }.getOrNull() }
+            val tidy = SongKey.tidy(track)
+            val unison = async(Dispatchers.IO) { runCatching { unison(client, tidy) }.getOrNull() }
+            val plus = async { runCatching { LyricsPlus.find(context, tidy, track.durationMs) }.getOrNull() }
+            val kugou = async { runCatching { KuGou.find(tidy)?.let { KuGou.perLine(it) } }.getOrNull() }
             listOfNotNull(plus.await(), unison.await(), kugou.await()).filter { level(it, track) > 0 }
         }
+
+    private fun share(folder: File, track: SpotifyTrack, lyrics: SpotifyColorLyrics) {
+        SongKey.target(folder, track)?.let { if (!it.exists()) write(it, lyrics) }
+    }
 
     private fun pickFile(context: Context, trackId: String) =
         File(File(context.filesDir, "wordlyrics").apply { mkdirs() }, trackId.replace('/', '_') + ".pick.json")

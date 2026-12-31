@@ -2373,7 +2373,7 @@ class SpotifyWebClient {
         if (context != null && store?.getBoolean(Liked.OWN, false) == true) {
             val own = Liked.songs(context)
             synchronized(favoriteTrackIds) { favoriteTrackIds.addAll(Liked.ids(context)) }
-            return@withContext Result.success(own.distinctBy { likedKey(it) ?: it.id })
+            return@withContext Result.success(own) // sudah digabung di Liked.songs
         }
         val token = getAccessToken().getOrElse { FALLBACK_BEARER_TOKEN }
         val clientToken = customClientToken ?: CLIENT_TOKEN

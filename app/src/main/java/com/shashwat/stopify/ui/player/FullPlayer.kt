@@ -361,11 +361,24 @@ fun SimpFullPlayer(
     var plusLyrics by remember(track.id) { mutableStateOf<SpotifyColorLyrics?>(null) }
     var autoDone by remember(track.id) { mutableStateOf(false) }
     var showSources by remember(track.id) { mutableStateOf(false) }
-    LaunchedEffect(track.id, client) {
+    // Putaran: naik kalau lagu yang sama mulai lagi dari awal (diulang).
+    var round by remember(track.id) { mutableStateOf(0) }
+    var pastHalf by remember(track.id) { mutableStateOf(false) }
+    val late = playbackState.currentPositionMs > 15_000 // sudah lewat 15 detik, lalu kembali ke awal = diulang
+    val early = playbackState.currentPositionMs < 5_000
+    LaunchedEffect(track.id, late, early) {
+        if (late) pastHalf = true
+        else if (early && pastHalf) {
+            pastHalf = false
+            round++
+        }
+    }
+    LaunchedEffect(track.id, client, round) {
         autoDone = false
-        plusLyrics = try {
+        val found = try {
             com.shashwat.stopify.data.WordLyrics.find(lyricsContext, client, track)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        if (found != null) plusLyrics = found
         autoDone = true
     }
     fun choose(value: String) {

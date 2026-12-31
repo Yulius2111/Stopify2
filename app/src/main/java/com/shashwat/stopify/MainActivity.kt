@@ -511,6 +511,8 @@ fun SimpMusicApp(
 
     // Only one load is ever in flight: a newer tap cancels the older resolve so stale results can't override it.
     val playJobHolder = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    // Lagu yang dipilih dari Liked Songs: cari di Spotify, lalu YouTube Music, baru sumber aslinya.
+    val likedPlay = remember { mutableSetOf<String>() }
 
     /** Resolves (or finds offline) the audio and hands it to the player. Returns false if it could not start. */
     suspend fun startStream(track: SpotifyTrack, forceFreshToken: Boolean): Boolean {
@@ -605,7 +607,49 @@ fun SimpMusicApp(
         .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "stopify:load")
         .apply { setReferenceCounted(false); acquire(60_000L) }
 
-    fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true, maxAttempts: Int = 3, resumeAt: Long = 0L) {
+    fun playTrackInternal(source: SpotifyTrack, addToHistory: Boolean = true, addToPrevious: Boolean = true, userChosen: Boolean = true, maxAttempts: Int = 3, resumeAt: Long = 0L, direct: Boolean = false) {
+        if (!direct && source.uri in likedPlay && !source.uri.startsWith("spotify:") &&
+            !com.shashwat.stopify.data.Offline.active && com.shashwat.stopify.data.WifiGate.allowed
+        ) {
+            playJobHolder[0]?.cancel()
+            player.pause()
+            player.notifyLoading(source)
+            statusLog = "Mencari '${source.name}' di Spotify..."
+            playJobHolder[0] = coroutineScope.launch {
+                val wanted = com.shashwat.stopify.data.SongKey.tidy(com.shashwat.stopify.data.SongDb.dress(appContext, source))
+                fun keyOf(t: SpotifyTrack) = com.shashwat.stopify.data.SongKey.tidy(t)
+                    .let { com.shashwat.stopify.data.ListenBrainz.key(it.name, it.artist) }
+                val match = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    client.searchTracks("${wanted.name} ${wanted.artist}").getOrNull()?.firstOrNull {
+                        it.uri.startsWith("spotify:") && keyOf(it) == keyOf(wanted) &&
+                            (wanted.durationMs <= 0 || kotlin.math.abs(it.durationMs - wanted.durationMs) <= 7_000)
+                    }
+                }
+                if (match != null) {
+                    playTrackInternal(match, addToHistory, addToPrevious, userChosen, maxAttempts, resumeAt, true)
+                    return@launch
+                }
+                statusLog = "Mencari '${source.name}' di YouTube Music..."
+                val found = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                    val hit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            com.shashwat.stopify.data.YtmLyrics.find(wanted.name, wanted.artist, wanted.durationMs / 1000)
+                        }.getOrNull()
+                    }
+                    hit?.let { com.shashwat.stopify.data.YtAudio.find(source, client, it.videoId) }
+                }
+                if (found != null) {
+                    if (userChosen) fillRequest++
+                    if (addToHistory) recordLocalPlay(source)
+                    statusLog = "Memutar '${source.name}' dari YouTube Music"
+                    player.playTrack(source, found.url, "", null)
+                    if (resumeAt > 0L) player.seekTo(resumeAt)
+                } else {
+                    playTrackInternal(source, addToHistory, addToPrevious, userChosen, maxAttempts, resumeAt, true)
+                }
+            }
+            return
+        }
         // Offline: lagu yang tidak ada filenya dilompati, lanjut ke yang bisa diputar.
         if (com.shashwat.stopify.data.Offline.active && !isOffline(source)) {
             val next = takeOffline(source)
@@ -1686,8 +1730,16 @@ fun SimpMusicApp(
                     client = client,
                     playbackState = playbackState,
                     onBack = { viewingPlaylistUri = null },
-                    onPlayTrack = { playTrackInternal(it) },
-                    onPlayContext = { l, i, sh -> playContext(l, i, sh) },
+                    onPlayTrack = {
+                        if (plUri.contains("library:tracks") || plUri.contains("collection/tracks")) likedPlay.add(it.uri)
+                        else likedPlay.remove(it.uri)
+                        playTrackInternal(it)
+                    },
+                    onPlayContext = { l, i, sh ->
+                        likedPlay.clear()
+                        if (plUri.contains("library:tracks") || plUri.contains("collection/tracks")) likedPlay.addAll(l.map { it.uri })
+                        playContext(l, i, sh)
+                    },
                     onTogglePlayback = { player.togglePlayPause() },
                     onPlayNext = { track ->
                         playbackQueue.add(0, track)

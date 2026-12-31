@@ -23,14 +23,14 @@ object LyricsPlus {
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         var query = "title=${enc(track.name)}&artist=${enc(track.artist)}"
         if (durationMs > 0) query += "&duration=${durationMs / 1000}"
-        // Batas total 5 detik untuk semua mirror.
-        withTimeoutOrNull(5_000) {
+        // Batas total 10 detik untuk semua mirror.
+        withTimeoutOrNull(10_000) {
             for (base in MIRRORS) {
                 ensureActive()
                 val body = runCatching {
                     val c = URL("$base/v2/lyrics/get?$query").openConnection() as HttpURLConnection
-                    c.connectTimeout = 2_000
-                    c.readTimeout = 3_000
+                    c.connectTimeout = 3_000
+                    c.readTimeout = 5_000
                     try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
                 }.getOrNull() ?: continue
                 val found = runCatching { parse(body) }.getOrNull() ?: continue
