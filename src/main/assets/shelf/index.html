@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rak CD Geser</title>
+<meta name="claude:search" content="A 3D music player mockup. Swiping left hinges a disc case lid closed over the CD, then the cases swipe like a carousel. Real 3D lighting, invented sample albums.">
+<style>
+@font-face{font-family:Outfit;src:url(/outfit.ttf)}
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+html,body{overflow:visible}
+body{background:transparent;font-family:Outfit,system-ui,sans-serif;color:#fff}
+#app{width:360px;height:800px;flex:none;position:relative;overflow:hidden;touch-action:none}
+#glow,#kanvas,#arm,#player{position:absolute;left:0;top:0;width:360px;height:800px;pointer-events:none}
+#player>*{position:absolute}
+button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .2s;-webkit-tap-highlight-color:transparent}
+button:active{transform:scale(.84);opacity:.6}
+button svg{width:1em;height:1em;fill:currentColor;display:block;margin:auto}
+.row{left:0;right:0;display:flex;justify-content:center;align-items:center;gap:52px;font-size:34px}
+#bar{left:24px;right:24px;top:592px;height:5px;border-radius:3px;background:#ffffff30;overflow:hidden}
+#bar i{display:block;height:100%;background:#fff;transform-origin:left;transform:scaleX(.031)}
+.waktu{top:608px;font-size:13px;opacity:.6}
+</style>
+</head>
+<body>
+<div id="app" tabindex="0" aria-label="Pemutar musik, geser atau tekan panah">
+ <div id="glow"></div>
+ <canvas id="kanvas"></canvas>
+ <svg id="arm" viewBox="0 0 360 800"><path d="M190 262L256 281L370 275" fill="none" stroke="#fff" stroke-width="6"/><rect x="173" y="250" width="32" height="18" rx="9" fill="#fff" transform="rotate(18 189 259)"/></svg>
+</div>
+<script src="/three.min.js"></script>
+<script>
+let album=[],kotak=[],hidup=false,N=0;
+let kotor=true,jejak='',warna='';
+const simpanan=new Map(),BATAS=30; // kotak yang sudah jadi, dipakai ulang antar buka
+const $=s=>document.querySelector(s),app=$('#app'),TAU=Math.PI*2;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),ease=k=>k*k*(3-2*k),lerp=(a,b,k)=>a+(b-a)*k;
+const R=new THREE.WebGLRenderer({canvas:$('#kanvas'),alpha:true,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setSize(360,800,false);
+const scene=new THREE.Scene(),D=1804,cam=new THREE.PerspectiveCamera(25,360/800,10,4000);
+cam.position.z=D;cam.setViewOffset(360,800,0,245,360,800);
+scene.add(new THREE.AmbientLight(0xffffff,.74));
+const lampu=new THREE.DirectionalLight(0xffffff,.3);lampu.position.set(-1,1.2,1.6);scene.add(lampu);
+
+function bentuk(w,h,r,p=new THREE.Shape(),k=r){
+  const x=w/2,y=h/2;
+  p.moveTo(-x+r,-y);p.lineTo(x-k,-y);p.quadraticCurveTo(x,-y,x,-y+k);p.lineTo(x,y-k);p.quadraticCurveTo(x,y,x-k,y);
+  p.lineTo(-x+r,y);p.quadraticCurveTo(-x,y,-x,y-r);p.lineTo(-x,-y+r);p.quadraticCurveTo(-x,-y,-x+r,-y);return p;
+}
+const tebal=(sh,d)=>{const g=new THREE.ExtrudeGeometry(sh,{depth:d-2.4,bevelThickness:1.2,bevelSize:1.2,bevelOffset:-1.2,bevelSegments:3,curveSegments:10});g.translate(0,0,1.2-d/2);return g};
+function kanvas(n,gambar,th=n){
+  const c=document.createElement('canvas');c.width=n;c.height=th;const x=c.getContext('2d');
+  const t=new THREE.CanvasTexture(c);t.anisotropy=8;
+  const lukis=()=>{x.clearRect(0,0,n,n);gambar(x,n);t.needsUpdate=true};
+  lukis();t.lukis=lukis;return t;
+}
+const bulat=(x,a,b,r,w)=>{x.beginPath();x.arc(a,b,r,0,TAU);x.fillStyle=w;x.fill()};
+function sampul(x,n,d,tinggi=100){
+  if(!d)return;const a=[d.judul,d.artis,d.bg,d.rona];x.save();x.scale(n/100,n/100);
+  x.fillStyle=a[2];x.fillRect(0,0,100,tinggi);
+  // judul dan artis di pita sempit; huruf diperkecil kalau kepanjangan
+  const tulis=(teks,y,uk,berat)=>{do{x.font=berat+' '+uk+'px Outfit,sans-serif';uk-=.25}while(x.measureText(teks).width>90&&uk>4);x.fillStyle=a[3];x.fillText(teks,6,y,90)};
+  const im=d.im,atas=tinggi>100?27:0,sisi=tinggi-atas;
+  if(!im||(im.complete&&!im.naturalWidth)){ // belum ada foto: motif titik
+    for(let k=0;k<9;k++)bulat(x,20+k%3*30,atas+sisi*(.2+(k/3|0)*.3),5+(k*5)%9,a[3]);
+  }else if(im.complete&&im.naturalWidth){
+    const w=im.naturalWidth,h=im.naturalHeight,m=Math.min(w,h);
+    x.drawImage(im,(w-m)/2,(h-m)/2,m,m,(100-sisi)/2,atas,sisi,sisi);
+  }
+  if(atas){tulis(a[0],13,10.5,'700');x.globalAlpha=.72;tulis(a[1],22.5,6,'600');x.globalAlpha=1}
+  x.restore();
+}
+// Ukuran asli kotak DVD: 135 x 190 x 14 mm
+const LK=220,TK=LK*190/135,RP=LK*60/135; // lebar, tinggi, jari-jari CD (120 mm)
+function mukaDVD(x,n,d){
+  x.save();x.scale(n/135,n/135);                       // satuan mm
+  x.fillStyle='#17181b';x.fillRect(0,0,135,190);       // plastik hitam
+  x.save();x.translate(3,4);x.scale(1.22,1.22);        // kertas sampul
+  x.beginPath();x.rect(0,0,100,182/1.22);x.clip();sampul(x,100,d,182/1.22);x.restore();
+  const k=x.createLinearGradient(0,0,135,95);          // plastik bening
+  k.addColorStop(0,'#ffffff38');k.addColorStop(.35,'#ffffff00');k.addColorStop(.8,'#ffffff00');k.addColorStop(1,'#ffffff22');
+  x.fillStyle=k;x.fillRect(3,4,122,182);
+  x.strokeStyle='#ffffff30';x.lineWidth=.5;x.strokeRect(3,4,122,182);
+  x.fillStyle='#000';x.fillRect(126,0,1.6,190);x.fillStyle='#ffffff45';x.fillRect(127.6,0,.7,190); // alur engsel
+  x.fillStyle='#ffffff18';x.fillRect(131,0,.6,190);
+  x.fillStyle='#08090a';x.beginPath();x.ellipse(0,95,4.5,15,0,0,TAU);x.fill();   // cekungan jempol
+  x.strokeStyle='#ffffff40';x.stroke();
+  x.restore();
+}
+let aktif=0; // kotak yang sedang berisi CD
+let gy_={vinyl:'#33303c',rim:'#55506a',riak:'#c9c4e0',judul:'#dcd0d8',nama:'',artis:'',status:'online',kbps:''};
+let sudut=0,waktu=0,bas=.25,tgh=.25,tre=.25,maju=0;
+const lingkar=(x,cx,cy,r,w)=>{x.beginPath();x.arc(cx,cy,r,0,TAU);x.fillStyle=w;x.fill()};
+const C=768,m_=C/2,r_=m_/1.06; // r_ = jari-jari piringan di dalam tekstur
+const alas=kanvas(C,x=>{
+  lingkar(x,m_,m_+r_*.02,r_*1.025,'rgba(0,0,0,.18)');lingkar(x,m_,m_,r_,gy_.rim);lingkar(x,m_,m_,r_*.955,gy_.vinyl);
+  x.strokeStyle='rgba(255,255,255,.04)';x.lineWidth=r_*.004;
+  for(let g=.62;g<.94;g+=.022){x.beginPath();x.arc(m_,m_,r_*g,0,TAU);x.stroke()}
+  if(x.createConicGradient){const k=x.createConicGradient(0,m_,m_);
+    [[0,0],[.1,.07],[.2,0],[.5,0],[.6,.07],[.7,0],[1,0]].forEach(([p,a])=>k.addColorStop(p,'rgba(255,255,255,'+a+')'));lingkar(x,m_,m_,r_*.955,k)}
+  lingkar(x,m_,m_,r_*.582,'rgba(255,255,255,.1)');
+});
+const teksPiring=kanvas(C,x=>{
+  const d=album[aktif];if(!d)return;
+  const c=r_*.54;x.save();x.beginPath();x.arc(m_,m_,c,0,TAU);x.clip();x.fillStyle=gy_.vinyl;x.fill();
+  if(d.im&&d.im.naturalWidth){const w=d.im.naturalWidth,h=d.im.naturalHeight,n=Math.min(w,h);x.drawImage(d.im,(w-n)/2,(h-n)/2,n,n,m_-c,m_-c,c*2,c*2)}
+  x.restore();
+  const asli=d.judul===gy_.nama,judul=d.judul.toUpperCase();
+  const bagian=[[judul,gy_.judul],[' • '+(asli?gy_.artis:d.artis)+' • ','rgba(168,155,163,.7)'],
+    [asli?gy_.status:'online',asli&&gy_.status==='offline'?'rgba(168,155,163,.7)':'rgba(46,204,113,.9)'],[asli?gy_.kbps:'','rgba(168,155,163,.7)']];
+  let uk=r_*.068;const huruf=()=>x.font='700 '+uk+'px sans-serif';huruf();
+  const dasar=r_*.84,total=()=>bagian.reduce((n,b)=>n+x.measureText(b[0]).width,0),batas=dasar*250*Math.PI/180;
+  if(total()>batas){uk*=Math.max(.75,batas/total());huruf()}
+  const tepi=dasar+uk*.72;let a=170*Math.PI/180+total()/dasar/2;
+  x.textAlign='center';
+  for(const [teks,warna] of bagian){x.fillStyle=warna;
+    for(const h of teks){const w=x.measureText(h).width/tepi;a-=w/2;
+      x.save();x.translate(m_+Math.cos(a)*tepi,m_+Math.sin(a)*tepi);x.rotate(a-Math.PI/2);x.fillText(h,0,0);x.restore();a-=w/2}}
+});
+const riak=kanvas(384,()=>{});
+function lukisRiak(){
+  const x=riak.image.getContext('2d'),m=192,r=192/1.06*.54,turn=sudut*Math.PI/180;x.clearRect(0,0,384,384);
+  const rgba=a=>{const v=rgb(gy_.riak);return'rgba('+v+','+a+')'};
+  const h=x.createRadialGradient(m,m,0,m,m,r*1.5);h.addColorStop(.62,rgba(.14+.12*bas));h.addColorStop(1,rgba(0));lingkar(x,m,m,r*1.5,h);
+  const lapis=(jangkau,n,laju,geser_,dorong,tinggi,alfa)=>{
+    const dasar=r*(jangkau+dorong),ombak=r*(.02+.09*tinggi),halus=r*.038*tre;x.beginPath();
+    for(let i=0;i<=120;i++){const a=i*TAU/120;
+      const q=dasar+ombak*(.72*Math.sin(n*a+waktu*laju+geser_)+.28*Math.sin((n+5)*a-waktu*laju*1.6))+halus*Math.sin((n*2+3)*a+waktu*laju*2.5);
+      x[i?'lineTo':'moveTo'](m+q*Math.cos(a+turn),m+q*Math.sin(a+turn))}
+    x.closePath();
+    x.strokeStyle=rgba(.05+.04*bas);x.lineWidth=r*.09;x.stroke();x.strokeStyle=rgba(.09+.05*bas);x.lineWidth=r*.035;x.stroke();
+    x.fillStyle=rgba(alfa);x.fill()};
+  lapis(1.18,11,-1.4,2.1,.075*bas,bas,.24);lapis(1.11,13,1.9,0,.045*bas,tgh,.48);
+  x.globalCompositeOperation='destination-out';lingkar(x,m,m,r*.99,'#000');x.globalCompositeOperation='source-over';
+  riak.needsUpdate=true;
+}
+const piring=new THREE.Group();
+const lembar=[alas,riak,teksPiring].map((map,i)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(2.12,2.12),new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false}));o.position.z=i*.3;o.renderOrder=i+1;piring.add(o);return o});
+scene.add(piring);
+
+function gaya(g){gy_=g;alas.lukis();teksPiring.lukis();kotor=true}
+function sinkron(s,w,p,b,t_,h){sudut=s;waktu=w;maju=p;bas=b;tgh=t_;tre=h;kotor=true}
+
+const bayang=kanvas(128,x=>{const g=x.createRadialGradient(64,64,20,64,64,64);g.addColorStop(0,'#000a');g.addColorStop(1,'#0000');x.fillStyle=g;x.fillRect(0,0,128,128)});
+const G={},geo=(k,f)=>G[k]||(G[k]=f());
+function buat(d){
+  const g=new THREE.Group(),badan=new THREE.Group(),mat=[];g.add(badan);
+  const m=(o)=>{const v=new THREE.MeshPhongMaterial(Object.assign({shininess:70,specular:0x333333,transparent:true},o));mat.push(v);return v};
+  const balok=(w,h,d,bahan,x,y,z,induk=badan)=>{const b=new THREE.Mesh(geo('b'+w+h,()=>new THREE.BoxGeometry(w,h,d)),bahan);b.position.set(x,y,z);induk.add(b);return b};
+  const plastik=m({color:0x151619}),dalam=m({color:0x0c0d0f}),rim=m({color:0x33363d,shininess:120});
+  const pasang=(geo,bahan,x,y,z,induk=badan)=>{const o=new THREE.Mesh(geo,bahan);o.position.set(x,y,z);induk.add(o);return o};
+  // dasar dan bibir: sisi engsel (kanan) hampir siku, sisi bukaan (kiri) membulat
+  const luar=(w,h)=>bentuk(w,h,8,new THREE.Shape(),2);
+  pasang(geo('dasar',()=>tebal(luar(LK,TK),8)),[plastik,rim],0,0,-12);
+  const bingkai=luar(LK,TK);bingkai.holes.push(bentuk(LK-9,TK-12,5,new THREE.Path(),2));
+  pasang(geo('bibir',()=>tebal(bingkai,8.6)),[plastik,rim],0,0,-4.7); // menyisakan celah di antara dua tutup
+  // dudukan CD: cincin dengan dua celah jari, poros bergerigi
+  [0,Math.PI].forEach(p=>{const c=new THREE.Mesh(geo('torus',()=>new THREE.TorusGeometry(RP+3,1.6,8,48,Math.PI*.82)),rim);c.rotation.z=p+Math.PI*.09;c.position.z=-7;badan.add(c)});
+  // tutup berengsel di kanan
+  const engsel=new THREE.Group();engsel.position.set(LK/2,0,4);badan.add(engsel);
+  let tx0;const depan=m({map:tx0=kanvas(360,(x,n)=>mukaDVD(x,n,d),507)});
+  pasang(geo('tutup',()=>tebal(luar(LK,TK),7)),[dalam,rim],-LK/2,0,0,engsel);
+  const muka=geo('muka',()=>{const muka=new THREE.ShapeGeometry(luar(LK-2.4,TK-2.4),10),xy=muka.attributes.position,uv=muka.attributes.uv;
+  for(let n=0;n<xy.count;n++)uv.setXY(n,xy.getX(n)/(LK-2.4)+.5,xy.getY(n)/(TK-2.4)+.5);return muka});
+  pasang(muka,depan,-LK/2,0,3.6,engsel);
+  [TK*.32,-TK*.32].forEach(y=>balok(18,8,4,rim,18-LK,y,-5,engsel)); // klip buklet
+  const sh=new THREE.Mesh(geo('sh',()=>new THREE.PlaneGeometry(LK*1.5,TK*1.4)),new THREE.MeshBasicMaterial({map:bayang,transparent:true,depthWrite:false}));
+  sh.position.set(-8,-22,-34);badan.add(sh);mat.push(sh.material);
+  const atas=[];
+  engsel.traverse(o=>{if(!o.isMesh)return;const salin=v=>{const c=v.clone();atas.push(c);return c};
+    o.material=Array.isArray(o.material)?o.material.map(salin):salin(o.material)});
+  g.visible=false;scene.add(g);return{g,badan,engsel,mat,atas,tx:tx0};
+}
+const hex=(p,f)=>'#'+[0,1,2].map(k=>Math.round(f(p[k])).toString(16).padStart(2,'0')).join('');
+function muat(d){
+  d.im=new Image();
+  d.im.onload=()=>{
+    const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(d.im,0,0,1,1);
+    const p=x.getImageData(0,0,1,1).data;d.bg=hex(p,v=>v*.4);d.rona=hex(p,v=>150+v*.4);
+    const o=simpanan.get(d.k);if(o){o.o.tx.lukis();R.initTexture(o.o.tx)}
+    if(album[aktif]===d)teksPiring.lukis();
+    kotor=true;
+  };
+  d.im.src=d.url;
+}
+function pastikan(i){
+  if(i<0||i>=N||kotak[i])return false;
+  const d=album[i];let c=simpanan.get(d.k);
+  if(!c){muat(d);c={d,o:buat(d)};simpanan.set(d.k,c);R.initTexture(c.o.tx)}else album[i]=c.d;
+  simpanan.delete(d.k);simpanan.set(d.k,c); // paling baru dipakai pindah ke belakang
+  kotak[i]=c.o;kotor=true;pangkas();return true;
+}
+function buang(k){
+  const c=simpanan.get(k);if(!c)return;const o=c.o;o.g.remove(piring);scene.remove(o.g);
+  o.tx.dispose();o.mat.concat(o.atas).forEach(v=>v.dispose());simpanan.delete(k);
+}
+function pangkas(){
+  for(const k of simpanan.keys()){
+    if(simpanan.size<=BATAS)break;
+    const i=album.findIndex(d=>d.k===k);
+    if(i>=0&&kotak[i]){if(i===aktif||Math.abs(i-Math.round(f))<=5)continue;delete kotak[i]}
+    buang(k);
+  }
+}
+// satu kotak per frame di sekitar kamera (±5), yang jauh dilepas
+function sekitar(){
+  const c=Math.round(f);
+  for(let r=0;r<=5;r++)if(pastikan(c-r)||pastikan(c+r))break;
+}
+// siaga: hanya 3 kotak (sebelum, sekarang, sesudah) disiapkan saat pemutar diam
+function siapkan(data,now){
+  hidup=false;simpanan.forEach(c=>c.o.g.visible=false);kotor=true;
+  const ada={};
+  data=data.map(a=>{const n=ada[a[0]]=(ada[a[0]]||0)+1;return[a[0]+'#'+n,a[1],a[2],a[3]]}); // lagu kembar tetap punya kotak sendiri
+  album=data.map(a=>(simpanan.get(a[0])||{}).d||{k:a[0],judul:a[1],artis:a[2],url:a[3],bg:'#1d3645',rona:'#ffd7c9'});
+  N=album.length;aktif=now;kotak=new Array(N);
+  [now,now-1,now+1].forEach(pastikan);
+  kotak[now].g.add(piring);putaran=0;teksPiring.lukis();R.initTexture(teksPiring);R.compile(scene,cam);
+  clearTimeout(antre);antre=setTimeout(cicil,200);
+}
+let antre=0;
+function cicil(){
+  clearTimeout(antre);if(hidup)return;
+  for(let r=2;r<N&&simpanan.size<BATAS;r++)if(pastikan(aktif-r)||pastikan(aktif+r)){antre=setTimeout(cicil,r<=5?40:200);return}
+}
+function buka(putarkan){
+  if(!N)return;
+  drag=null;roda=null;t=vt=tt=vf=0;f=tf=aktif;main=putarkan;nol=null;tx=ty=gx=gy=0;
+  if(!hidup){hidup=true;lalu=performance.now();requestAnimationFrame(ulang)}
+  clearTimeout(antre);kotor=true;tekan();
+  requestAnimationFrame(()=>{pas();render();if(innerWidth>0&&innerHeight>0)Android.ready()});
+}
+
+// CD menjadi bagian dari kotak aktif, jadi selalu ikut posisi dan miringnya
+piring.scale.set(RP,RP,1);piring.position.set(0,0,-4);
+
+let t=0,f=0,drag,vt=0,vf=0,tt=0,tf=0,lalu=0,main=false,detik=9,putaran=0,roda=null; // roda: gelindingan setelah jari dilepas
+// goyang mengikuti sensor gerak
+let nol=null,kini=null,tx=0,ty=0,gx=0,gy=0;
+const zona=(v,z)=>Math.sign(v)*Math.max(0,Math.abs(v)-z); // getaran tangan diabaikan
+const titik=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+// sumbu kanan, atas, dan depan layar HP di dunia nyata
+function sumbu(e){
+  const d=Math.PI/180,a=(e.alpha||0)*d,b=e.beta*d,g=e.gamma*d;
+  const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+  return{kanan:[ca*cg-sa*sb*sg,sa*cg+ca*sb*sg,-cb*sg],atas:[-cb*sa,ca*cb,sb],depan:[ca*sg+sa*sb*cg,sa*sg-ca*sb*cg,cb*cg]};
+}
+function sensor(e){
+  if(e.beta===null||e.gamma===null)return;
+  const d=Math.PI/180;
+  kini=sumbu(e);
+  if(!nol)nol=kini; // posisi saat halaman dibuka = koordinat 0,0
+  const y=titik(kini.depan,nol.atas);
+  const dongak=Math.asin(clamp(y,-1,1));
+  tx=-clamp(zona(dongak,1.5*d)/(28*d),-1,1)*.45;
+  ty=0; // gerak kanan-kiri dimatikan
+}
+// ketuk sampul: posisi HP sekarang jadi 0,0 yang baru
+function luruskan(){if(kini){nol=kini;tx=ty=0}}
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
+  addEventListener('deviceorientation',sensor);
+}
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function render(){
+  const u=clamp(t,0,1),k=ease(clamp(u/.85,0,1)),a=ease(clamp((u-.08)/.92,0,1));
+  const HT=(innerHeight||800)*360/(innerWidth||360),cy=HT*.165,r=lerp(207,RP,k),skala=r/RP;
+  const poros=cy+143.64;
+  $('#arm').innerHTML=`<g transform="rotate(${10.8-21.8*maju} 360 ${poros})"><path d="M189 ${poros+14.8}L257.4 ${poros+22}L367.2 ${poros-1.44}" fill="none" stroke="#fff" stroke-width="5.76" stroke-linecap="round" stroke-linejoin="round"/><rect x="174.24" y="${poros+6.88}" width="29.52" height="15.84" rx="7.92" fill="#fff" transform="rotate(8 189 ${poros+14.8})"/></g>`;
+  lembar[2].rotation.z=-sudut*Math.PI/180;
+  const goy=waktu*TAU/7;lembar[0].position.set(Math.cos(goy)*.011*(1-k),-Math.sin(goy)*.011*(1-k),0);
+  lembar[1].material.opacity=clamp(1-u*1.6,0,1);if(u<.62)lukisRiak();piring.visible=u<.97;
+  kotak.forEach((o,j)=>{
+    const d=f-j,ad=Math.abs(d),m=Math.min(ad,1),s=Math.sign(d);
+    let x=-s*(m*178+Math.max(ad-1,0)*34),y=-20,z=-ease(m)*170,sc=1-ease(m)*.12,op=1,miring=1,buka=0;
+    if(j===aktif){
+      if(u<1){x=lerp(46.8,x,k);y=lerp(155-cy,-20,k);sc=skala*lerp(1,sc,k);miring=k;buka=1-a;op=clamp(u*4,0,1)}
+      o.g.visible=true;o.badan.visible=u>.005;
+    }else{o.badan.visible=true;sc*=ease(clamp((u-.6)/.4,0,1));o.g.visible=sc>.01&&ad<2.5}
+    const goyang=j===Math.round(f)?Math.max(0,1-2*ad)*ease(u):0;
+    o.g.position.set(x,y,z);o.g.scale.set(sc,sc,sc*(1+.6*(1-m)*u));
+    o.g.rotation.set(gx*goyang,s*m*.75*ease(u)+gy*goyang,0);
+    o.engsel.rotation.y=buka*2.75;
+    // alas tembus pandang selagi terbuka, hitam penuh saat sampul depan sudah menghadap
+    const pekat=j===aktif?lerp(.25,1,ease(clamp((a-.45)/.5,0,1))):1;
+    o.mat.forEach(v=>v.opacity=op*pekat);
+    o.atas.forEach(v=>v.opacity=op);
+  });
+  $('#arm').style.opacity=1-clamp(u*3,0,1);
+  const i=Math.max(0,clamp(Math.floor(f),0,N-2)),q=clamp(f-i,0,1),w=rgb(album[i].bg),z=rgb(album[Math.min(i+1,N-1)].bg);
+  const latar=`radial-gradient(90% 50% at 50% 18%,rgba(${w.map((v,n)=>Math.round(lerp(v,z[n],q)))},${.55*ease(u)}),transparent 75%)`;
+  if(latar!==warna)$('#glow').style.background=warna=latar;
+  R.render(scene,cam);
+}
+function pegas(x,v,ke,respon,redam,dt){const w=TAU/respon;v+=(w*w*(ke-x)-2*redam*w*v)*dt;return[x+v*dt,v]}
+function ulang(now){
+  if(now-lalu<38){requestAnimationFrame(ulang);return} // sekitar 25 fps (24 rata di layar 120 Hz)
+  const dtNyata=(now-lalu)/1000||0;
+  const dt=Math.min(.05,(now-lalu)/1000||0);lalu=now;
+  if(!drag||!drag.moved){
+    for(let n=0;n<4;n++){[t,vt]=pegas(t,vt,tt,1.7,1,dt/4);if(!roda)[f,vf]=pegas(f,vf,tf,.5,.86,dt/4)}
+    if(Math.abs(t-tt)<.001&&Math.abs(vt)<.01){t=tt;vt=0}
+  }
+  if(roda&&!(drag&&drag.moved)){ // melambat halus lalu berhenti pas di sampul
+    roda.umur+=dt;f=roda.ke-(roda.ke-roda.dari)*Math.exp(-roda.umur/roda.tau);
+    if(Math.abs(roda.ke-f)<.002){f=roda.ke;roda=null}
+  }
+  if(!hidup)return;
+  sekitar();
+  if(main){const nyata=Math.min(.2,dtNyata);sudut=(sudut+nyata*20)%360;waktu+=nyata}
+  gx+=(tx-gx)*Math.min(1,dt*13);gy+=(ty-gy)*Math.min(1,dt*13);
+  lampu.position.set(-1+gy*2,1.2-gx*2,1.8);
+  const kini_=[t.toFixed(3),f.toFixed(3),t<.97?sudut.toFixed(1)+':'+waktu.toFixed(2):0,gx.toFixed(3),aktif].join();
+  if(kotor||kini_!==jejak){jejak=kini_;kotor=false;render()}
+  if(!drag&&tt===0&&t<.001){t=0;hidup=false;Android.closed();return}
+  requestAnimationFrame(ulang);
+}
+const ke=(n,tutup)=>{if(tutup)tt=clamp(n,0,1);else{roda=null;tf=clamp(n,0,N-1)}};
+function tekan(){
+  drag={moved:false,f,t,tutup:tt<1||t<.6};
+  if(roda){tf=Math.round(f);roda=null;vf=0;drag.f=f}
+}
+function geser(dx){
+  if(!drag)return;
+  if(!drag.moved){drag.moved=true;vt=vf=0}
+  if(drag.tutup)t=clamp(drag.t+(drag.t<.001?Math.abs(dx):-dx)/300,0,1); // tutup mengikuti jari
+  else{let n=drag.f-dx/155;if(n<0)n*=.3;if(n>N-1)n=N-1+(n-N+1)*.3;f=n}
+}
+function lepas(v){
+  if(!drag)return;const g=drag;drag=null;
+  if(g.tutup){vt=clamp((g.t<.001?Math.abs(v):-v)/600,-.9,.9);ke(t+vt*.2>.45?1:0,true)}
+  else{
+    const laju=clamp(-v/155,-11,11);
+    const tuju=clamp(Math.round(f+laju*.6),0,N-1),jarak=tuju-f;
+    ke(tuju);vf=0;
+    const tau=jarak*laju>0?clamp(jarak/laju,.25,1.1):.25;
+    roda={dari:f,ke:tuju,tau,umur:0};
+  }
+}
+function ketuk(x,y){
+  if(t<.9)return;
+  if(y<340){if(Math.abs(x-180)>110)ke(tf+(x>180?1:-1));else putar(Math.round(f))}
+  else luruskan();
+}
+const tutup=()=>{roda=null;drag=null;tf=f=aktif;vf=0;tt=0};
+// ketuk sampul: CD pindah ke kotak itu, tutup membuka, lagu diputar
+function putar(n){
+  if(n!==aktif){aktif=n;pastikan(n);kotak[n].g.add(piring);putaran=0;teksPiring.lukis();main=true;Android.play(n)}
+  roda=null;tf=f=n;vf=0;tt=0;
+}
+function pas(){app.style.zoom=(innerWidth||screen.width)/360}
+addEventListener('resize',pas);pas();
+document.fonts.load('700 20px Outfit').finally(()=>{teksPiring.lukis();simpanan.forEach(c=>c.o.tx.lukis())});
+</script>
+</body>
+</html>
