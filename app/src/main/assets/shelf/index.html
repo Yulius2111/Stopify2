@@ -273,7 +273,7 @@ function render(){
     const d=f-j,ad=Math.abs(d),m=Math.min(ad,1),s=Math.sign(d);
     let x=-s*(m*178+Math.max(ad-1,0)*34),y=-20,z=-ease(m)*170,sc=1-ease(m)*.12,op=1,miring=1,buka=0;
     if(j===aktif){
-      if(u<1){x=46.8*(1-k);y=lerp(155-cy,-20,k);sc=skala;miring=k;buka=1-a;op=clamp(u*4,0,1)}
+      if(u<1){x=lerp(46.8,x,k);y=lerp(155-cy,-20,k);sc=skala*lerp(1,sc,k);miring=k;buka=1-a;op=clamp(u*4,0,1)}
       o.g.visible=true;o.badan.visible=u>.005;
     }else{o.badan.visible=true;sc*=ease(clamp((u-.6)/.4,0,1));o.g.visible=sc>.01&&ad<2.5}
     const goyang=j===Math.round(f)?Math.max(0,1-2*ad)*ease(u):0;

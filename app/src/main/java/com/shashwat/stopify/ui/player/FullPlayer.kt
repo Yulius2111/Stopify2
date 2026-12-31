@@ -591,6 +591,7 @@ fun SimpFullPlayer(
         } while (true)
     }
     LaunchedEffect(sheetShown) { if (sheetShown && shelf.visible) shelf.close() }
+    LaunchedEffect(track.id) { if (shelf.visible) shelf.close() }
 
     BoxWithConstraints(
         modifier = modifier

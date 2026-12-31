@@ -39,6 +39,10 @@ internal class ShelfState {
     var onPlay: (ShelfItem) -> Unit = {}
     var playing = false
     var web: WebView? = null
+    var holding = false        // jari sedang menggeser rak
+        private set
+    var touchedAt = 0L         // sentuhan terakhir, untuk kembali otomatis ke tampilan normal
+        private set
     private var loaded = false
     private var sent = ""
     private val pending = mutableListOf<String>()
@@ -69,6 +73,8 @@ internal class ShelfState {
     }
 
     fun begin() {
+        holding = true
+        touchedAt = android.os.SystemClock.uptimeMillis()
         if (!visible) {
             prepare()
             if (items.isEmpty()) return
@@ -87,7 +93,10 @@ internal class ShelfState {
     }
 
     fun dragTo(px: Float) = js("geser($px)")
-    fun tap(x: Float, y: Float) = js("ketuk($x,$y)")
+    fun tap(x: Float, y: Float) {
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        js("ketuk($x,$y)")
+    }
     fun close() {
         if (!drawn) { visible = false; pending.clear() } // HTML belum tampil: kembali ke piringan asli
         js("tutup()")
@@ -95,12 +104,17 @@ internal class ShelfState {
 
     /** Pemutar ditutup: WebView tetap disimpan di memori. */
     fun park() {
+        holding = false
         visible = false
         drawn = false
         js("hidup=false")
     }
 
-    fun release(speed: Float) = js("lepas($speed)")
+    fun release(speed: Float) {
+        holding = false
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        js("lepas($speed)")
+    }
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -188,7 +202,22 @@ internal fun warmCoverShelf(context: Context) {
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 internal fun CoverShelfView(state: ShelfState) {
-    DisposableEffect(state) { onDispose { state.park() } }
+    // aplikasi ditinggal = rak ditutup, jadi saat dibuka lagi langsung tampilan normal
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(state, owner) {
+        val watcher = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) { state.park(); state.web?.onPause() }
+        }
+        owner.lifecycle.addObserver(watcher)
+        onDispose { owner.lifecycle.removeObserver(watcher); state.park() }
+    }
+    // tidak disentuh 4 detik = kembali ke tampilan normal
+    LaunchedEffect(state.visible) {
+        while (state.visible) {
+            kotlinx.coroutines.delay(500)
+            if (!state.holding && android.os.SystemClock.uptimeMillis() - state.touchedAt > 4000) state.close()
+        }
+    }
     if (state.visible) BackHandler { state.close() }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
