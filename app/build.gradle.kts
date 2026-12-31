@@ -1,3 +1,4 @@
+import java.net.URL
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,8 +12,8 @@ android {
         applicationId = "com.shashwat.stopify"
         minSdk = 24
         targetSdk = 36
-        versionCode = 217
-        versionName = "217"
+        versionCode = 218
+        versionName = "218"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -101,3 +102,17 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+// three.js untuk rak CD diunduh sekali saat build, lalu ikut di dalam APK (jalan offline).
+val downloadThree = tasks.register("downloadThree") {
+    val target = layout.projectDirectory.file("src/main/assets/shelf/three.min.js").asFile
+    outputs.file(target)
+    doLast {
+        if (target.length() < 100_000) {
+            target.parentFile.mkdirs()
+            URL("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js")
+                .openStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(downloadThree) }

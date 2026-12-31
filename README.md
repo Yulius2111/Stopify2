@@ -10,6 +10,9 @@
 
 ## Catatan update (kumulatif)
 
+### 218
+- Rak CD memakai HTML asli (cover.html): tutup mengikuti jari, kotak 3D, efek, dan sensitivitas gyroscope sesuai desain; posisi HP saat rak dibuka dianggap lurus. three.js diunduh otomatis saat build.
+
 ### 217
 - Tanpa perubahan fitur. ZIP hanya berisi file update (gabungan 216), plus README dan build.yml. Kembali ke CD: ketuk cover lagu sekarang atau tombol Back.
 

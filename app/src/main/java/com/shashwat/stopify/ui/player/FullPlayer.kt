@@ -555,7 +555,9 @@ fun SimpFullPlayer(
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
 
-    val shelf = remember { ShelfState(scope) }
+    val shelf = remember { ShelfState() }
+    shelf.playing = playbackState.isPlaying
+    shelf.onPlay = { item -> if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track) }
     shelf.build = {
         val old = recentTracks.filter { it.uri != track.uri }.distinctBy { it.uri }.take(10).reversed()
         val list = old.map { ShelfItem(it, -1) } + ShelfItem(track, -1) +
@@ -576,23 +578,24 @@ fun SimpFullPlayer(
                 var active = false
                 detectHorizontalDragGestures(
                     onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) shelf.begin() },
-                    onDragEnd = { if (active) shelf.fling(-tracker.calculateVelocity().x / (size.width * 0.43f)) },
-                    onDragCancel = { if (active) shelf.fling(0f) },
+                    onDragEnd = { if (active) shelf.release(tracker.calculateVelocity().x * 360f / size.width) },
+                    onDragCancel = { if (active) shelf.release(0f) },
                     onHorizontalDrag = { change, dx ->
                         if (active) {
                             change.consume()
                             total += dx
                             tracker.addPosition(change.uptimeMillis, Offset(total, 0f))
-                            shelf.dragBy(-dx / (size.width * 0.43f))
+                            shelf.dragTo(total * 360f / size.width)
                         }
                     }
                 )
             }
     ) {
         if (plusActive) AppleBackdrop(track.coverUrl)
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - (shelf.open.value * 4f).coerceIn(0f, 1f) }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (shelf.drawn) 0f else 1f }) {
             RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText.copy(kbps = kbps)) { sheet.value }
         }
+        CoverShelfView(shelf)
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -675,9 +678,7 @@ fun SimpFullPlayer(
             isScrubbing = false
         }
 
-        CoverShelf(shelf, accent) { item ->
-            if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track)
-        }
+        CoverShelfTaps(shelf)
 
         Column(
             modifier = Modifier.fillMaxSize()

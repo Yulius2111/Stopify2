@@ -1,187 +1,143 @@
 package com.shashwat.stopify.ui.player
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.webkit.*
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import androidx.compose.ui.viewinterop.AndroidView
+import com.shashwat.stopify.R
 import com.shashwat.stopify.data.SpotifyTrack
-import kotlin.math.*
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import org.json.JSONArray
+import java.io.ByteArrayInputStream
+import java.net.URL
 
 /** queueIndex < 0 = riwayat atau lagu sekarang. */
 internal class ShelfItem(val track: SpotifyTrack, val queueIndex: Int)
 
-/** Rak cover: kiri riwayat (maks 10), tengah lagu sekarang, kanan antrean (maks 20). */
-internal class ShelfState(private val scope: CoroutineScope) {
-    var items by mutableStateOf<List<ShelfItem>>(emptyList())
-    var now by mutableIntStateOf(0)
-    var visible by mutableStateOf(false)
-    val open = Animatable(0f)
-    val pos = Animatable(0f)
-    private var drag = 0f
+/** Penghubung ke rak CD di assets/shelf/index.html: kiri riwayat, tengah lagu sekarang, kanan antrean. */
+internal class ShelfState {
+    var visible by mutableStateOf(false)   // gestur sedang memakai rak
+    var drawn by mutableStateOf(false)     // HTML sudah siap, piringan asli disembunyikan
+    @Volatile var items: List<ShelfItem> = emptyList()
     var build: () -> Pair<List<ShelfItem>, Int> = { emptyList<ShelfItem>() to 0 }
+    var onPlay: (ShelfItem) -> Unit = {}
+    var playing = false
+    var web: WebView? = null
+    private var loaded = false
+    private var generation = 0
+    private val pending = mutableListOf<String>()
+
+    private fun js(code: String) {
+        if (loaded) web?.evaluateJavascript(code, null) else pending.add(code)
+    }
+
+    fun pageLoaded() {
+        loaded = true
+        pending.forEach { web?.evaluateJavascript(it, null) }
+        pending.clear()
+    }
 
     fun begin() {
         if (!visible) {
-            val (list, at) = build()
+            val (list, now) = build()
             if (list.isEmpty()) return
-            items = list; now = at; drag = at.toFloat(); visible = true
-            scope.launch { pos.snapTo(at.toFloat()) }
-        } else drag = pos.value
-        scope.launch { open.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
-    }
-
-    fun dragBy(covers: Float) {
-        if (!visible) return
-        drag = (drag + covers).coerceIn(-0.3f, items.lastIndex + 0.3f)
-        val to = drag
-        scope.launch { pos.snapTo(to) }
-    }
-
-    /** Meluncur sesuai kecepatan jari, berhenti pas di satu cover. */
-    fun fling(speed: Float) {
-        if (!visible) return
-        val to = (drag + speed.coerceIn(-11f, 11f) * 0.5f).roundToInt().coerceIn(0, items.lastIndex)
-        val ms = (350 + abs(to - drag) * 110).toInt().coerceAtMost(1200)
-        scope.launch { pos.animateTo(to.toFloat(), tween(ms, easing = LinearOutSlowInEasing)) }
-    }
-
-    fun close(at: Int = now) {
-        now = at
-        scope.launch {
-            pos.animateTo(at.toFloat(), tween(250))
-            open.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
-            visible = false
+            items = list
+            visible = true
+            generation++
+            val data = JSONArray()
+            list.forEachIndexed { i, it ->
+                data.put(JSONArray().put(it.track.name).put(it.track.artist).put("/cover?i=$i&g=$generation"))
+            }
+            web?.onResume()
+            js("isi($data,$now,$playing)")
         }
+        js("tekan()")
     }
+
+    fun dragTo(px: Float) = js("geser($px)")
+    fun release(speed: Float) = js("lepas($speed)")
+    fun tap(x: Float, y: Float) = js("ketuk($x,$y)")
+    fun close() = js("tutup()")
+
+    fun release() {
+        web?.destroy()
+        web = null
+        loaded = false
+        pending.clear()
+        visible = false
+        drawn = false
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface fun ready() { main.post { drawn = visible } }
+    @JavascriptInterface fun play(i: Int) { main.post { items.getOrNull(i)?.let(onPlay) } }
+    @JavascriptInterface fun closed() { main.post { visible = false; drawn = false; web?.onPause() } }
 }
 
-@Composable
-internal fun CoverShelf(state: ShelfState, accent: Color, onPlay: (ShelfItem) -> Unit) {
-    if (!state.visible) return
-    BackHandler { state.close() }
+private fun response(type: String, bytes: ByteArray) = WebResourceResponse(type, null, ByteArrayInputStream(bytes))
 
-    // miring mengikuti HP (atas-bawah), posisi saat rak dibuka dianggap lurus
-    var tilt by remember { mutableFloatStateOf(0f) }
-    val context = LocalContext.current
-    DisposableEffect(Unit) {
-        val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        var zero: Float? = null
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                val angle = Math.toDegrees(atan2(e.values[2].toDouble(), e.values[1].toDouble())).toFloat()
-                val base = zero ?: angle.also { zero = it }
-                tilt += (((angle - base) / 28f).coerceIn(-1f, 1f) * 22f - tilt) * 0.2f
-            }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+private fun serve(context: Context, state: ShelfState, url: Uri): WebResourceResponse? = runCatching {
+    when (url.path) {
+        "/index.html" -> response("text/html", context.assets.open("shelf/index.html").use { it.readBytes() })
+        "/three.min.js" -> response("application/javascript", context.assets.open("shelf/three.min.js").use { it.readBytes() })
+        "/outfit.ttf" -> response("font/ttf", context.resources.openRawResource(R.font.outfit).use { it.readBytes() })
+        "/cover" -> {
+            val cover = state.items[url.getQueryParameter("i")!!.toInt()].track.coverUrl!!
+            val stream = if (cover.startsWith("http")) URL(cover).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
+            else context.contentResolver.openInputStream(Uri.parse(cover))!!
+            response("image/jpeg", stream.use { it.readBytes() })
         }
-        manager.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { manager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
-        onDispose { manager.unregisterListener(listener) }
+        else -> null
     }
+}.getOrElse { response("text/plain", ByteArray(0)) }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
-        val caseH = min(w * 0.86f, h * 0.35f)
-        val caseW = caseH * 135f / 190f
-        val cy = h * 0.215f
-        val density = LocalDensity.current
-        val sizeW = with(density) { caseW.toDp() }
-        val sizeH = with(density) { caseH.toDp() }
-        val centre = state.pos.value.roundToInt()
-
-        state.items.forEachIndexed { i, item ->
-            if (abs(i - centre) > 3) return@forEachIndexed
-            val chosen = i == state.now
-            fun near() = abs(state.pos.value - i)
-            Box(
-                Modifier
-                    .zIndex(-abs(i - centre).toFloat())
-                    .size(sizeW, sizeH)
-                    .graphicsLayer {
-                        val d = i - state.pos.value
-                        val m = min(abs(d), 1f)
-                        val o = state.open.value
-                        translationX = (w - caseW) / 2 + sign(d) * (m * 0.5f + max(abs(d) - 1f, 0f) * 0.095f) * w
-                        translationY = cy - caseH / 2
-                        val s = (1f - m * 0.24f) * (if (chosen) 1f else ((o - 0.6f) / 0.4f).coerceIn(0f, 1f))
-                        scaleX = s; scaleY = s
-                        rotationX = tilt * (1f - m) * o
-                    }
-            ) {
-                // CD: dari piringan besar menyusut masuk ke kotak
-                if (chosen) Box(
-                    Modifier.align(Alignment.Center).size(sizeW * 0.9f).graphicsLayer {
-                        val k = 1f - (state.open.value / 0.85f).coerceIn(0f, 1f)
-                        val s = 1f + k * (w * 1.15f / (caseW * 0.9f) - 1f)
-                        scaleX = s; scaleY = s
-                        translationX = k * w * 0.13f
-                        translationY = k * (h * 0.165f - cy)
-                        alpha = (state.open.value * 4f).coerceIn(0f, 1f)
-                    }.clip(CircleShape).background(Color(0xFF3A444C))
-                ) {
-                    AsyncImage(item.track.coverUrl, null, Modifier.fillMaxSize().padding(sizeW * 0.2f).clip(CircleShape), contentScale = ContentScale.Crop)
+/** Lapisan gambar saja; sentuhan ditangani Compose supaya bisa digeser dari mana saja. */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+internal fun CoverShelfView(state: ShelfState) {
+    DisposableEffect(state) { onDispose { state.release() } }
+    if (state.visible) BackHandler { state.close() }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            object : WebView(context) {
+                override fun dispatchTouchEvent(event: MotionEvent?) = false
+            }.apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                settings.javaScriptEnabled = true
+                addJavascriptInterface(state, "Android")
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                        if (request.url.host == "shelf.local") serve(context, state, request.url) else null
+                    override fun onPageFinished(view: WebView, url: String) = state.pageLoaded()
                 }
-                // tutup berengsel di kanan
-                Column(
-                    Modifier.fillMaxSize()
-                        .graphicsLayer {
-                            val a = if (chosen) ((state.open.value - 0.08f) / 0.92f).coerceIn(0f, 1f) else 1f
-                            transformOrigin = TransformOrigin(1f, 0.5f)
-                            rotationY = (1f - a) * 155f
-                            cameraDistance = 16f * density.density
-                            alpha = if (chosen) (state.open.value * 3f).coerceIn(0f, 1f) else 1f
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF17181B))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-                        .clickable {
-                            if (near() > 0.6f) state.fling((i - state.pos.value) * 2f)
-                            else {
-                                if (i != state.now) onPlay(item)
-                                state.close(i)
-                            }
-                        }
-                        .padding(6.dp)
-                ) {
-                    Text(item.track.name, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.track.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    AsyncImage(item.track.coverUrl, item.track.name, Modifier.padding(top = 4.dp).fillMaxWidth().weight(1f), contentScale = ContentScale.Crop)
-                }
+                state.web = this
+                loadUrl("https://shelf.local/index.html")
             }
-        }
-        val label = when {
-            centre < state.now -> "Recent"
-            centre > state.now -> "Antrean ${centre - state.now}"
-            else -> "Sedang diputar"
-        }
-        Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().graphicsLayer { translationY = cy - caseH / 2 - 18.dp.toPx(); alpha = state.open.value })
+        },
+        update = { it.alpha = if (state.drawn) 1f else 0f }
+    )
+}
+
+/** Area ketuk di atas rak; koordinat diubah ke ukuran desain HTML (lebar 360). */
+@Composable
+internal fun CoverShelfTaps(state: ShelfState) {
+    if (!state.visible) return
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val height = with(LocalDensity.current) { (constraints.maxWidth * 340f / 360f).toDp() }
+        Box(Modifier.fillMaxWidth().height(height).pointerInput(Unit) {
+            detectTapGestures { state.tap(it.x * 360f / size.width, it.y * 360f / size.width) }
+        })
     }
 }
