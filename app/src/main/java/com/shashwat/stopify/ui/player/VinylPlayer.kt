@@ -132,6 +132,8 @@ internal fun VinylLandscapePlayer(
         val cx = u * 0.275f
         val cy = top + u * 0.382f
         val label = u * 0.55f
+        // Ruang yang ditinggalkan piringan dipakai untuk teks.
+        val shift = u * 0.43f - cx
 
         if (plusActive) AppleBackdrop(coverUrl)
 
@@ -197,8 +199,8 @@ internal fun VinylLandscapePlayer(
         VinylLyrics(
             lines, lyricsLoading, synced, syncOn, positionMs, onSeek, onStamp, u.value,
             Modifier
-                .offset(x = maxWidth * 0.51f, y = maxHeight * 0.14f)
-                .width(maxWidth * 0.45f)
+                .offset(x = maxWidth * 0.51f - shift, y = maxHeight * 0.14f)
+                .width(maxWidth * 0.45f + shift)
                 .height(maxHeight * 0.64f),
             apple = plusActive
         )
@@ -206,8 +208,8 @@ internal fun VinylLandscapePlayer(
         // Baris atas: "− 0 +" untuk lirik yang sudah synced, petunjuk saat mode sync menyala.
         Row(
             Modifier
-                .offset(x = maxWidth * 0.51f, y = 18.dp)
-                .width((maxWidth * 0.49f - if (onYouTube != null) 260.dp else 200.dp).coerceAtLeast(0.dp))
+                .offset(x = maxWidth * 0.51f - shift, y = 18.dp)
+                .width((maxWidth * 0.49f + shift - if (onYouTube != null) 260.dp else 200.dp).coerceAtLeast(0.dp))
                 .height(36.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -258,7 +260,10 @@ internal fun VinylLandscapePlayer(
 
         val button = u * 0.15f
         val row = maxHeight * 0.865f - button / 2
-        fun place(center: Float) = Modifier.offset(x = maxWidth * center - button / 2, y = row).size(button)
+        // Hati bergeser penuh bersama teks, tombol Next tetap di tempat, sisanya di antaranya.
+        fun place(center: Float) = Modifier
+            .offset(x = maxWidth * center - shift * ((0.911f - center) / (0.911f - 0.53f)) - button / 2, y = row)
+            .size(button)
 
         Glyph(if (isFavorite) "Remove from favourites" else "Add to favourites", place(0.53f), onToggleFavorite) {
             drawHeart(isFavorite)
