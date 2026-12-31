@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -140,6 +141,7 @@ fun SimpFullPlayer(
     audioSessionId: () -> Int = { 0 },
     onPlayYouTube: (SpotifyTrack, String) -> Unit = { _, _ -> },
     onPlayOriginal: (SpotifyTrack) -> Unit = {},
+    onToggleSource: (SpotifyTrack, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -157,7 +159,14 @@ fun SimpFullPlayer(
     val lyricsContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(track.id, client) {
         isLyricsLoading = true
-        colorLyrics = try { com.shashwat.stopify.data.LyricsFinder.find(lyricsContext, client, track) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        // Judul YouTube diurai dulu; kalau belum ketemu yang sinkron, dicoba kemungkinan berikutnya.
+        var best: SpotifyColorLyrics? = null
+        for (name in com.shashwat.stopify.data.SongName.candidates(track)) {
+            val result = try { com.shashwat.stopify.data.LyricsFinder.find(lyricsContext, client, name) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (result != null && (best == null || result.syncType != "UNSYNCED")) best = result
+            if (best != null && best.syncType != "UNSYNCED") break
+        }
+        colorLyrics = best
         isLyricsLoading = false
     }
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
@@ -386,9 +395,13 @@ fun SimpFullPlayer(
     }
     LaunchedEffect(track.id, client, round) {
         autoDone = false
-        val found = try {
-            com.shashwat.stopify.data.WordLyrics.find(lyricsContext, client, track)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        var found: SpotifyColorLyrics? = null
+        for (name in com.shashwat.stopify.data.SongName.candidates(track)) {
+            found = try {
+                com.shashwat.stopify.data.WordLyrics.find(lyricsContext, client, name)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (found != null) break
+        }
         if (found != null) plusLyrics = found
         autoDone = true
     }
@@ -430,11 +443,14 @@ fun SimpFullPlayer(
     // Dipakai di tampilan tegak maupun landscape.
     @Composable
     fun LyricsSheets() {
-        if (showLyricFind) LyricFindDialog(track.name, track.artist) { showLyricFind = false }
+        if (showLyricFind) {
+            val name = com.shashwat.stopify.data.SongName.candidates(track).first()
+            LyricFindDialog(name.name, name.artist) { showLyricFind = false }
+        }
 
         if (showSources) {
             LyricsSourceDialog(
-                track = track,
+                track = com.shashwat.stopify.data.SongName.candidates(track).first(),
                 client = client,
                 color = colorLyrics,
                 current = shown,
@@ -703,7 +719,7 @@ fun SimpFullPlayer(
                             Box(Modifier.padding(end = 6.dp).size(8.dp).background(accent, CircleShape))
                         }
                     }
-                    if (source != null) SourceBadge(source, if (ytDefault != null) ({ showYouTube = true }) else null)
+                    if (source != null) SourceBadge(source, { onToggleSource(track, source) }) { showYouTube = true }
                     else if (ytDefault != null) YouTubeBadge { showYouTube = true }
                 }
                 Spacer(Modifier.height(5.dp))
@@ -826,10 +842,12 @@ fun SimpFullPlayer(
     }
 }
 
-/** Label kecil sumber audio: hijau untuk Spotify, merah untuk YouTube. */
+/** Label kecil sumber audio. Ketuk = pindah Spotify/YouTube, tahan = pilih link YouTube. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun SourceBadge(label: String, onClick: (() -> Unit)?) {
-    Box((if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 4.dp, vertical = 2.dp)) {
+private fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+    // Area ketuk dibuat lebih besar daripada labelnya.
+    Box(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Text(
             label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(4.dp))

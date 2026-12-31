@@ -516,6 +516,7 @@ fun SimpMusicApp(
 
     /** Resolves (or finds offline) the audio and hands it to the player. Returns false if it could not start. */
     suspend fun startStream(track: SpotifyTrack, forceFreshToken: Boolean): Boolean {
+        player.setFallback(track.id, false)
         if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
             statusLog = "Playing '${track.name}'"
             player.playTrack(track, track.uri, "", null)
@@ -732,7 +733,7 @@ fun SimpMusicApp(
         }
     }
 
-    fun playFromYouTube(track: SpotifyTrack, resumeAt: Long, videoId: String? = null) {
+    fun playFromYouTube(track: SpotifyTrack, resumeAt: Long, videoId: String? = null, fallback: Boolean = false) {
         playJobHolder[0]?.cancel()
         loading[0] = false
         playJobHolder[0] = coroutineScope.launch {
@@ -754,6 +755,7 @@ fun SimpMusicApp(
                 return@launch
             }
             statusLog = "Memutar '${track.name}' dari YouTube"
+            player.setFallback(track.id, fallback)
             player.playTrack(track, found.url, "", null)
             if (resumeAt > 0) player.seekTo(resumeAt)
             // Baru dijadikan default kalau suaranya benar-benar bisa dimuat.
@@ -764,6 +766,48 @@ fun SimpMusicApp(
                 com.shashwat.stopify.data.YtDefault.save(appContext, track.id, found.video)
                 com.shashwat.stopify.data.VideoPick.setLast(appContext, track, found.video.id)
             }
+        }
+    }
+
+    /** Label sumber diketuk: lagu yang sama dicari di Spotify. */
+    fun playFromSpotify(track: SpotifyTrack, resumeAt: Long) {
+        playJobHolder[0]?.cancel()
+        loading[0] = false
+        playAttempt++
+        playJobHolder[0] = coroutineScope.launch {
+            player.pause()
+            player.notifyLoading(track)
+            statusLog = "Mencari '${track.name}' di Spotify..."
+            val url = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                val uri = if (track.uri.startsWith("spotify:")) track.uri else {
+                    fun keyOf(t: SpotifyTrack) = com.shashwat.stopify.data.SongKey.tidy(t)
+                        .let { com.shashwat.stopify.data.ListenBrainz.key(it.name, it.artist) }
+                    var match: String? = null
+                    // Judul YouTube diurai dulu, tiap kemungkinan dicoba.
+                    for (name in com.shashwat.stopify.data.SongName.candidates(com.shashwat.stopify.data.SongDb.dress(appContext, track))) {
+                        val wanted = com.shashwat.stopify.data.SongKey.tidy(name)
+                        match = client.searchTracks("${wanted.name} ${wanted.artist}").getOrNull()?.firstOrNull {
+                            it.uri.startsWith("spotify:") && keyOf(it) == keyOf(wanted) &&
+                                (wanted.durationMs <= 0 || kotlin.math.abs(it.durationMs - wanted.durationMs) <= 7_000)
+                        }?.uri
+                        if (match != null) break
+                    }
+                    match
+                }
+                uri?.let { client.resolveTrackAudioStream(it).getOrNull() }
+            }
+            if (player.playbackState.value.currentTrack?.id != track.id) return@launch
+            if (url == null) {
+                player.notifyFailed(track, "Tidak ketemu di Spotify. Tap play untuk coba lagi.")
+                return@launch
+            }
+            // Default YouTube dilepas supaya lain kali tetap Spotify; link lamanya masih diingat VideoPick.
+            com.shashwat.stopify.data.YtDefault.clear(appContext, track.id)
+            val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
+            player.setFallback(track.id, false)
+            statusLog = "Playing '${track.name}'"
+            player.playTrack(track, url, token, client.customClientToken)
+            if (resumeAt > 0) player.seekTo(resumeAt)
         }
     }
 
@@ -790,7 +834,7 @@ fun SimpMusicApp(
                     com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) != null
                 ) return@collectLatest
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
-                playFromYouTube(track, resumeAt)
+                playFromYouTube(track, resumeAt, fallback = true)
             }
     }
 
@@ -2010,6 +2054,11 @@ fun SimpMusicApp(
                         player.updateProgress()
                         val at = player.playbackState.value.currentPositionMs
                         playFromYouTube(t, at.takeIf { it < t.durationMs - 5_000L } ?: 0L, videoId)
+                    },
+                    onToggleSource = { t, label ->
+                        player.updateProgress()
+                        val at = player.playbackState.value.currentPositionMs.takeIf { it < t.durationMs - 5_000L } ?: 0L
+                        if (label.startsWith("YouTube")) playFromSpotify(t, at) else playFromYouTube(t, at)
                     },
                     onPlayOriginal = { t -> playTrackInternal(t, addToHistory = false, addToPrevious = false, userChosen = false) },
                     playbackQueue = playbackQueue,

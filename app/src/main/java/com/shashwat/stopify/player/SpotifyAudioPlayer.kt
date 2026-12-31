@@ -143,12 +143,16 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     // id lagu -> alamat audio yang benar-benar dipakai, untuk label sumber di pemutar.
     private val audioUsed = java.util.concurrent.ConcurrentHashMap<String, Uri>()
 
+    // Lagu yang pindah ke YouTube karena loading kelamaan.
+    private val stallFallback = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun setFallback(trackId: String, on: Boolean) { if (on) stallFallback.add(trackId) else stallFallback.remove(trackId) }
+
     /** "YouTube1" = streaming YouTube, "YouTube2" = hasil Download YT, "Spotitfy" = Spotify; null = file sendiri. */
     fun sourceLabel(track: SpotifyTrack): String? {
         val uri = audioUsed[track.id] ?: return null
         val spotifyFile = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(track.id)
         return when {
-            uri.host?.endsWith("googlevideo.com") == true -> "YouTube1"
+            uri.host?.endsWith("googlevideo.com") == true -> if (track.id in stallFallback) "YouTube2" else "YouTube1"
             uri == com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) -> "YouTube2"
             spotifyFile != null && uri == Uri.fromFile(spotifyFile) -> "Spotitfy"
             com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) -> null
