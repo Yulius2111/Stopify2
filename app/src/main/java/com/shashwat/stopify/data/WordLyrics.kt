@@ -123,7 +123,7 @@ object WordLyrics {
     }
 
     /** LRCLIB: LRC per baris kalau ada, kalau tidak teks biasa. */
-    private fun lrclib(track: SpotifyTrack): SpotifyColorLyrics? {
+    internal fun lrclib(track: SpotifyTrack): SpotifyColorLyrics? {
         val body = get(
             Uri.parse("https://lrclib.net/api/search").buildUpon()
                 .appendQueryParameter("track_name", LyricsFinder.clean(track.name))

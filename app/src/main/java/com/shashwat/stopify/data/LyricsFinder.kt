@@ -112,10 +112,20 @@ object LyricsFinder {
             val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
                 client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }
             } else null
-            // 1. Spotify sinkron, 2. KuGou per kalimat (cadangan), 3. tersimpan / teks Spotify, 4. teks YouTube Music.
-            val found = if (spotify != null && spotify.syncType != "UNSYNCED") spotify
-            else runCatching { KuGou.find(SongKey.tidy(track))?.let { KuGou.perLine(it) } }.getOrNull()
-                ?: cached ?: spotify ?: fromYtm(track)
+            // 1. Spotify sinkron, 2. KuGou per kalimat, 3. LRCLIB sinkron, 4. teks tersimpan / Spotify / LRCLIB,
+            // 5. teks YouTube Music paling akhir.
+            val youtube = "YouTube Music"
+            val found = spotify?.takeIf { it.syncType != "UNSYNCED" }
+                ?: runCatching { KuGou.find(SongKey.tidy(track))?.let { KuGou.perLine(it) } }.getOrNull()
+                ?: run {
+                    val lrclib = runCatching { WordLyrics.lrclib(SongKey.tidy(track)) }.getOrNull()
+                    lrclib?.takeIf { it.syncType != "UNSYNCED" }
+                        ?: cached?.takeIf { it.providerDisplayName != youtube }
+                        ?: spotify
+                        ?: lrclib
+                        ?: cached
+                        ?: fromYtm(track)
+                }
             found?.also {
                 runCatching { write(saved, it) }
                 if (it.syncType != "UNSYNCED") runCatching { SongKey.target(shared, track)?.let { f -> write(f, it) } }
@@ -152,7 +162,6 @@ object LyricsFinder {
         val json = JSONObject(file.readText())
         val rows = json.getJSONArray("lines")
         val lines = (0 until rows.length()).map { rows.getJSONObject(it).let { r -> SpotifyLyricLine(r.getLong("t"), r.getString("w")) } }
-        if (json.getString("by") == "LRCLIB") return null
         SpotifyColorLyrics(json.getString("type"), lines, json.getInt("bg"), -1, -1, json.getString("by"))
     }.getOrNull()
 }
