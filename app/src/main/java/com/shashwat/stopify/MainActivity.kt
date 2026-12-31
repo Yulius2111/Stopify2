@@ -784,6 +784,7 @@ fun SimpMusicApp(
                         .let { com.shashwat.stopify.data.ListenBrainz.key(it.name, it.artist) }
                     var match: String? = null
                     // Judul YouTube diurai dulu, tiap kemungkinan dicoba.
+                    com.shashwat.stopify.data.SongName.prepare(track)
                     for (name in com.shashwat.stopify.data.SongName.candidates(com.shashwat.stopify.data.SongDb.dress(appContext, track))) {
                         val wanted = com.shashwat.stopify.data.SongKey.tidy(name)
                         match = client.searchTracks("${wanted.name} ${wanted.artist}").getOrNull()?.firstOrNull {
@@ -835,6 +836,25 @@ fun SimpMusicApp(
                 ) return@collectLatest
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
                 playFromYouTube(track, resumeAt, fallback = true)
+            }
+    }
+
+    // Gagal memuat saat layar menyala: muat ulang sendiri sekali, baru pesannya dibiarkan.
+    LaunchedEffect(Unit) {
+        var retried: String? = null
+        player.playbackState
+            .map { Triple(it.currentTrack?.id, it.error, it.isPlaying) }
+            .distinctUntilChanged()
+            .collectLatest { (id, error, playing) ->
+                // Sudah berhasil bunyi: kegagalan berikutnya boleh dicoba lagi.
+                if (playing && error == null) retried = null
+                if (id == null || error == null || retried == id) return@collectLatest
+                delay(1_500L)
+                if (loading[0] || screenOff()) return@collectLatest
+                val track = player.playbackState.value.currentTrack ?: return@collectLatest
+                retried = id
+                val at = player.playbackState.value.currentPositionMs
+                playTrackInternal(track, addToHistory = false, addToPrevious = false, userChosen = false, resumeAt = at)
             }
     }
 

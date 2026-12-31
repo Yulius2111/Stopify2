@@ -161,6 +161,7 @@ fun SimpFullPlayer(
         isLyricsLoading = true
         // Judul YouTube diurai dulu; kalau belum ketemu yang sinkron, dicoba kemungkinan berikutnya.
         var best: SpotifyColorLyrics? = null
+        com.shashwat.stopify.data.SongName.prepare(track)
         for (name in com.shashwat.stopify.data.SongName.candidates(track)) {
             val result = try { com.shashwat.stopify.data.LyricsFinder.find(lyricsContext, client, name) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             if (result != null && (best == null || result.syncType != "UNSYNCED")) best = result
@@ -396,6 +397,7 @@ fun SimpFullPlayer(
     LaunchedEffect(track.id, client, round) {
         autoDone = false
         var found: SpotifyColorLyrics? = null
+        com.shashwat.stopify.data.SongName.prepare(track)
         for (name in com.shashwat.stopify.data.SongName.candidates(track)) {
             found = try {
                 com.shashwat.stopify.data.WordLyrics.find(lyricsContext, client, name)
