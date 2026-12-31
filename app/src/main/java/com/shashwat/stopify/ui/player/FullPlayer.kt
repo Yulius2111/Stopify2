@@ -122,6 +122,8 @@ fun SimpFullPlayer(
     playbackQueue: List<SpotifyTrack> = emptyList(),
     onClearQueue: () -> Unit = {},
     onPlayTrackFromQueue: (Int) -> Unit = {},
+    recentTracks: List<SpotifyTrack> = emptyList(),
+    onPlayRecent: (SpotifyTrack) -> Unit = {},
     onMoveQueueItem: (from: Int, to: Int) -> Unit = { _, _ -> },
     onRemoveFromQueue: (Int) -> Unit = {},
     onAddToPlaylist: (SpotifyTrack) -> Unit = {},
@@ -553,14 +555,44 @@ fun SimpFullPlayer(
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
 
+    val shelf = remember { ShelfState(scope) }
+    shelf.build = {
+        val old = recentTracks.filter { it.uri != track.uri }.distinctBy { it.uri }.take(10).reversed()
+        val list = old.map { ShelfItem(it, -1) } + ShelfItem(track, -1) +
+            playbackQueue.take(20).mapIndexed { i, t -> ShelfItem(t, i) }
+        list to old.size
+    }
+    LaunchedEffect(sheetShown) { if (sheetShown && shelf.visible) shelf.close() }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { } }
+            // geser kanan-kiri di mana saja = telusuri cover (bar progres tetap untuk seek)
+            .pointerInput(Unit) {
+                val tracker = VelocityTracker()
+                var total = 0f
+                var active = false
+                detectHorizontalDragGestures(
+                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) shelf.begin() },
+                    onDragEnd = { if (active) shelf.fling(-tracker.calculateVelocity().x / (size.width * 0.43f)) },
+                    onDragCancel = { if (active) shelf.fling(0f) },
+                    onHorizontalDrag = { change, dx ->
+                        if (active) {
+                            change.consume()
+                            total += dx
+                            tracker.addPosition(change.uptimeMillis, Offset(total, 0f))
+                            shelf.dragBy(-dx / (size.width * 0.43f))
+                        }
+                    }
+                )
+            }
     ) {
         if (plusActive) AppleBackdrop(track.coverUrl)
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText.copy(kbps = kbps)) { sheet.value }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - (shelf.open.value * 4f).coerceIn(0f, 1f) }) {
+            RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText.copy(kbps = kbps)) { sheet.value }
+        }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -622,21 +654,13 @@ fun SimpFullPlayer(
         }
 
         val stageHeight = maxHeight * 0.38f
-        var dragX by remember { mutableFloatStateOf(0f) }
         var dragDown by remember { mutableFloatStateOf(0f) }
 
-        // Swipe the record sideways for previous / next, or down to close.
+        // Swipe the record down to close.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(stageHeight)
-                .pointerInput(track.id) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragX = 0f },
-                        onDragEnd = { if (dragX < -120f) onNext() else if (dragX > 120f) onPrevious() },
-                        onHorizontalDrag = { _, dx -> dragX += dx }
-                    )
-                }
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragStart = { dragDown = 0f },
@@ -646,9 +670,13 @@ fun SimpFullPlayer(
                 }
         )
 
-        ArmSeek(fraction, { isScrubbing = true; scrubProgress = it }) {
+        if (!shelf.visible) ArmSeek(fraction, { isScrubbing = true; scrubProgress = it }) {
             onSeekTo((scrubProgress * durationMs).toLong())
             isScrubbing = false
+        }
+
+        CoverShelf(shelf, accent) { item ->
+            if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track)
         }
 
         Column(

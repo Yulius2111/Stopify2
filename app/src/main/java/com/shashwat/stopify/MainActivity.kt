@@ -2083,6 +2083,8 @@ fun SimpMusicApp(
                     onPlayOriginal = { t -> playTrackInternal(t, addToHistory = false, addToPrevious = false, userChosen = false) },
                     playbackQueue = playbackQueue,
                     onClearQueue = { playbackQueue.clear() },
+                    recentTracks = playbackHistory,
+                    onPlayRecent = { playTrackInternal(it, userChosen = false) },
                     onPlayTrackFromQueue = { index ->
                         if (index in playbackQueue.indices) {
                             val target = playbackQueue.removeAt(index)

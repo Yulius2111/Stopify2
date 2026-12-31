@@ -10,6 +10,13 @@
 
 ## Catatan update (kumulatif)
 
+### 217
+- Tanpa perubahan fitur. ZIP hanya berisi file update (gabungan 216), plus README dan build.yml. Kembali ke CD: ketuk cover lagu sekarang atau tombol Back.
+
+### 216
+- Rak cover di pemutar utama: geser kanan-kiri di mana saja, CD masuk ke kotak. Kiri 10 lagu recent, kanan antrean. Ketuk cover = langsung putar. Bar progres tetap untuk seek.
+- Geser tidak lagi mengganti lagu; pakai tombol maju/mundur.
+
 ### 195
 - YT Music lebih ringan: pembersih pemutar web tidak lagi memindai seluruh halaman.
 
