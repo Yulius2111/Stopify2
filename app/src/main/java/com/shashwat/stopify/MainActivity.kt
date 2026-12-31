@@ -1194,6 +1194,10 @@ fun SimpMusicApp(
     // Web YT Music dipanaskan setelah aplikasi tampil, supaya tabnya langsung siap.
     val warmContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1_500L)
+        runCatching { com.shashwat.stopify.ui.player.warmCoverShelf(warmContext) }
+    }
+    LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(4_000L)
         runCatching { com.shashwat.stopify.ui.screens.YtMusicLink.warm(warmContext) }
     }

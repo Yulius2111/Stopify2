@@ -28,6 +28,7 @@ import com.shashwat.stopify.ui.theme.PaneShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -565,7 +566,30 @@ fun SimpFullPlayer(
         list to old.size
     }
     val shelfKey = track.uri + playbackQueue.take(20).joinToString { it.uri }
-    LaunchedEffect(shelfKey, shelf.visible) { if (!shelf.visible) { kotlinx.coroutines.delay(300); shelf.prepare() } }
+    LaunchedEffect(shelfKey, shelf.visible) { if (!shelf.visible) { kotlinx.coroutines.delay(120); shelf.prepare() } }
+    val shelfProgress by rememberUpdatedState(fraction)
+    val shelfStyle = run {
+        fun hex(c: Color) = "'#%06x'".format(c.toArgb() and 0xFFFFFF)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(look.accent.toArgb(), hsv)
+        if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
+        hsv[2] = 0.86f
+        val q = org.json.JSONObject::quote
+        "{vinyl:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.22f))}," +
+            "rim:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.46f))}," +
+            "riak:${hex(androidx.compose.ui.graphics.lerp(look.accent, Color.White, 0.25f))}," +
+            "judul:${hex(Color(android.graphics.Color.HSVToColor(hsv)))}," +
+            "nama:${q(track.name)},artis:${q(discText.artist)}," +
+            "status:'${if (discText.offline) "offline" else "online"}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
+    }
+    // selagi diam cukup jarang; selagi rak terbuka ikut irama lagu
+    LaunchedEffect(shelfStyle) { shelf.style(shelfStyle) }
+    LaunchedEffect(shelf.visible, track.id) {
+        do {
+            shelf.sync(shelfProgress)
+            kotlinx.coroutines.delay(if (shelf.visible) 100L else 1000L)
+        } while (true)
+    }
     LaunchedEffect(sheetShown) { if (sheetShown && shelf.visible) shelf.close() }
 
     BoxWithConstraints(
@@ -579,7 +603,7 @@ fun SimpFullPlayer(
                 var total = 0f
                 var active = false
                 detectHorizontalDragGestures(
-                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) shelf.begin() },
+                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) { shelf.sync(shelfProgress); shelf.begin() } },
                     onDragEnd = { if (active) shelf.release(tracker.calculateVelocity().x * 360f / size.width) },
                     onDragCancel = { if (active) shelf.release(0f) },
                     onHorizontalDrag = { change, dx ->

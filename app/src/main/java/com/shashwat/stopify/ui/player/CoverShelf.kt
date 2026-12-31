@@ -23,6 +23,8 @@ import com.shashwat.stopify.data.SpotifyTrack
 import org.json.JSONArray
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
 import java.net.URL
 
 /** queueIndex < 0 = riwayat atau lagu sekarang. */
@@ -76,6 +78,14 @@ internal class ShelfState {
         } else js("tekan()")
     }
 
+    private var style = ""
+    fun style(json: String) { if (json != style) { style = json; js("gaya($json)") } }
+    fun sync(progress: Float) {
+        val level = com.shashwat.stopify.player.AudioLevels.current()
+        val idle = if (playing) 0.25f else 0f
+        js("sinkron(${DiscClock.spin},${DiscClock.time},$progress,${level?.get(0) ?: idle},${level?.get(1) ?: idle},${level?.get(2) ?: idle})")
+    }
+
     fun dragTo(px: Float) = js("geser($px)")
     fun tap(x: Float, y: Float) = js("ketuk($x,$y)")
     fun close() {
@@ -107,40 +117,53 @@ private fun serve(context: Context, state: ShelfState, url: Uri): WebResourceRes
         "/three.min.js" -> response("application/javascript", context.assets.open("shelf/three.min.js").use { it.readBytes() })
         "/outfit.ttf" -> response("font/ttf", context.resources.openRawResource(R.font.outfit).use { it.readBytes() })
         "/cover" -> {
-            val cover = url.getQueryParameter("u")!!
-            val stream = if (cover.startsWith("http")) URL(cover).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
-            else context.contentResolver.openInputStream(Uri.parse(cover))!!
-            response("image/jpeg", shrink(stream.use { it.readBytes() }))
+            response("image/jpeg", cachedCover(context, url.getQueryParameter("u")!!))
         }
         else -> null
     }
 }.getOrElse { response("text/plain", ByteArray(0)) }
+
+/** Cover kecil disimpan di cache aplikasi (maks 300), jadi tidak diunduh lagi. */
+private fun cachedCover(context: Context, cover: String): ByteArray {
+    val dir = File(context.cacheDir, "shelf").apply { mkdirs() }
+    val name = MessageDigest.getInstance("MD5").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+    val file = File(dir, name)
+    if (file.length() > 0) return file.readBytes()
+    val stream = if (cover.startsWith("http")) URL(cover).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
+    else context.contentResolver.openInputStream(Uri.parse(cover))!!
+    val small = shrink(stream.use { it.readBytes() })
+    runCatching {
+        val part = File.createTempFile(name, ".part", dir)
+        part.writeBytes(small)
+        part.renameTo(file)
+        val all = dir.listFiles().orEmpty()
+        if (all.size > 300) all.sortedBy { it.lastModified() }.take(all.size - 300).forEach { it.delete() }
+    }
+    return small
+}
 
 /** Cover diperkecil dulu supaya cepat digambar. */
 private fun shrink(bytes: ByteArray): ByteArray {
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
     var sample = 1
-    while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= 300) sample *= 2
+    while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= 400) sample *= 2
     if (sample == 1) return bytes
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return bytes
     return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
 }
 
+/** Sudut dan waktu piringan asli, supaya piringan 3D mulai dari posisi yang sama. */
+internal object DiscClock {
+    @Volatile var spin = 0f
+    @Volatile var time = 0f
+}
+
 /** Satu rak untuk seluruh aplikasi, tetap hidup walau pemutar ditutup. */
 internal val coverShelf = ShelfState()
 
-/** Lapisan gambar saja; sentuhan ditangani Compose supaya bisa digeser dari mana saja. */
-@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-@Composable
-internal fun CoverShelfView(state: ShelfState) {
-    DisposableEffect(state) { onDispose { state.park() } }
-    if (state.visible) BackHandler { state.close() }
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { activity ->
-            val context = activity.applicationContext
-            state.web?.also { (it.parent as? ViewGroup)?.removeView(it) } ?: object : WebView(context) {
+private fun createShelfWeb(context: Context, state: ShelfState): WebView =
+    object : WebView(context) {
                 override fun dispatchTouchEvent(event: MotionEvent?) = false
             }.apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -155,6 +178,23 @@ internal fun CoverShelfView(state: ShelfState) {
                 state.web = this
                 loadUrl("https://shelf.local/index.html")
             }
+
+/** Dipanggil saat aplikasi dibuka: halaman dan mesin 3D siap sebelum pemutar dibuka. */
+internal fun warmCoverShelf(context: Context) {
+    if (coverShelf.web == null) createShelfWeb(context.applicationContext, coverShelf)
+}
+
+/** Lapisan gambar saja; sentuhan ditangani Compose supaya bisa digeser dari mana saja. */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+internal fun CoverShelfView(state: ShelfState) {
+    DisposableEffect(state) { onDispose { state.park() } }
+    if (state.visible) BackHandler { state.close() }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { activity ->
+            val context = activity.applicationContext
+            state.web?.also { (it.parent as? ViewGroup)?.removeView(it) } ?: createShelfWeb(context, state)
         },
         update = { it.alpha = if (state.drawn) 1f else 0f }
     )

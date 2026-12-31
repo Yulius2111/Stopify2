@@ -10,6 +10,13 @@
 
 ## Catatan update (kumulatif)
 
+### 225
+- Rak CD disiapkan saat aplikasi dibuka, dan cover kecil disimpan di HP supaya pembukaan pertama lebih cepat.
+
+### 224
+- Piringan 3D disamakan dengan piringan asli (ukuran, posisi, riak, tulisan, tangkai, sudut putar).
+- Tutup kotak lebih pelan. Urutan muat: 3 cover, lalu 10, lalu sisanya.
+
 ### 223
 - 3D rak CD dibatasi sekitar 25 fps.
 
