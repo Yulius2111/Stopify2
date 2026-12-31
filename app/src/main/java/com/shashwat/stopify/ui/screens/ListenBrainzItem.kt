@@ -24,10 +24,11 @@ fun ListenBrainzItem(client: SpotifyWebClient) {
     var token by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var sure by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Sinkron Liked dan Most played antar HP. Data di ListenBrainz bersifat publik.",
+            "Liked dan Most played disimpan di dua playlist privat ListenBrainz. Riwayat lagu yang didengar tidak dikirim.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (connected) {
@@ -37,6 +38,10 @@ fun ListenBrainzItem(client: SpotifyWebClient) {
                 Button(onClick = { scope.launch { ListenBrainz.sync(context, client, force = true) } }) { Text("Sinkronkan") }
                 OutlinedButton(onClick = { ListenBrainz.disconnect(context); connected = false }) { Text("Keluar") }
             }
+            TextButton(onClick = {
+                if (sure) ListenBrainz.clearHistory(context)
+                sure = !sure
+            }) { Text(if (sure) "Ketuk lagi untuk menghapus" else "Hapus riwayat di ListenBrainz") }
         } else {
             OutlinedTextField(
                 value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(),

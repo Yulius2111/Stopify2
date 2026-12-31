@@ -1,6 +1,7 @@
 package com.shashwat.stopify.data
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -17,17 +19,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
- * Sinkron Liked dan Most played antar HP lewat akun ListenBrainz (cukup User Token).
- * Tiap lagu disimpan sebagai "catatan" (status liked + poin Most played + link lagunya) berupa listen
- * bertanda stopify_record, supaya semua HP membaca data yang sama persis.
+ * Sinkron Liked dan Most played antar HP lewat dua playlist privat di ListenBrainz (cukup User Token).
+ * Data lengkap semua lagu disimpan terkompres di deskripsi playlist; lagu yang dikenal MusicBrainz
+ * juga ditampilkan sebagai isi playlist. Aplikasi tidak mengirim riwayat "listens" sama sekali.
  */
 object ListenBrainz {
     private const val TAG = "ListenBrainz"
@@ -35,9 +40,15 @@ object ListenBrainz {
     private const val APP = "Stopify"
     private const val TOKEN = "lb_token"
     private const val USER = "lb_user"
-    private const val PENDING = "lb_pending" // kiriman yang belum berhasil
     private const val LIKES = "lb_likes" // key lagu -> {l: liked, at: kapan berubah (ms)}
-    private const val RECORD = "stopify_record"
+    private const val RECORD = "stopify_record" // penanda catatan sinkron versi lama
+    private const val MBIDS = "lb_mbid" // key lagu -> MBID ("" = tidak dikenal MusicBrainz)
+    private const val READY = "lb_playlist_ok" // playlist sudah terbukti tersimpan
+    private const val LIKED_TITLE = "Stopify · Liked"
+    private const val MOST_TITLE = "Stopify · Most played"
+    private const val MARK = "STOPIFY1:"
+    private const val JSPF = "https://musicbrainz.org/doc/jspf#playlist"
+    private const val RECORDING = "https://musicbrainz.org/recording/"
 
     /** Naik tiap selesai sinkron, supaya layar membaca ulang. */
     var revision by mutableIntStateOf(0)
@@ -47,8 +58,10 @@ object ListenBrainz {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val queueLock = Any()
     private var lastSync = 0L
+    private var lastClient: SpotifyWebClient? = null
+    private var pushJob: Job? = null
+    private var cleaning = false
 
     private fun prefs(context: Context) = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE)
     private fun token(context: Context) = prefs(context).getString(TOKEN, null)
@@ -75,7 +88,7 @@ object ListenBrainz {
             val name = answer.getString("user_name")
             val edit = prefs(context).edit()
             // Ganti akun: catatan sinkron akun lama tidak boleh dipakai.
-            if (user(context) != name) edit.remove(PENDING).remove(LIKES)
+            if (user(context) != name) edit.remove(LIKES).remove(READY)
             edit.putString(TOKEN, value).putString(USER, name).apply()
             lastSync = 0L
             name
@@ -87,49 +100,31 @@ object ListenBrainz {
         status = ""
     }
 
-    // ---- Antrean kiriman ----
-
-    private fun pending(context: Context) =
-        runCatching { JSONArray(prefs(context).getString(PENDING, "[]").orEmpty()) }.getOrDefault(JSONArray())
-
-    private fun enqueue(context: Context, item: JSONObject) = synchronized(queueLock) {
-        save(context, PENDING, pending(context).put(item))
-    }
-
-    private fun dequeue(context: Context, id: String) = synchronized(queueLock) {
-        val old = pending(context)
-        val rest = JSONArray()
-        for (i in 0 until old.length()) old.getJSONObject(i).let { if (it.optString("id") != id) rest.put(it) }
-        save(context, PENDING, rest)
-    }
-
-    private fun item(type: String, track: SpotifyTrack) = JSONObject()
-        .put("id", java.util.UUID.randomUUID().toString())
-        .put("type", type)
-        .put("at", System.currentTimeMillis() / 1000)
-        .put("name", track.name).put("artist", track.artist).put("album", track.album)
-        .put("uri", track.uri).put("trackId", track.id)
-        .put("cover", track.coverUrl.orEmpty()).put("duration", track.durationMs)
-
-    /** Love ditekan di HP ini. */
+    /** Love ditekan di HP ini: dicatat, lalu playlist diperbarui. */
     fun onFavorite(context: Context, track: SpotifyTrack, liked: Boolean) {
         val app = context.applicationContext
         if (token(app) == null) return
         val named = SongDb.dress(app, track)
         val k = key(named.name, named.artist)
-        val now = System.currentTimeMillis()
-        save(app, LIKES, json(app, LIKES).put(k, JSONObject().put("l", liked).put("at", now)))
-        enqueue(app, item("record", named).put(RECORD, JSONObject().put("l", liked).put("at", now)))
-        scope.launch { mutex.withLock { runCatching { flush(app) }.onFailure { Log.w(TAG, "kirim love gagal", it) } } }
+        save(app, LIKES, json(app, LIKES).put(k, JSONObject().put("l", liked).put("at", System.currentTimeMillis())))
+        pushLater(app, 5_000L)
     }
 
-    /** Lagu dapat 1 poin Most played: dikirim sebagai 1 listen. */
-    fun onListen(context: Context, track: SpotifyTrack) {
+    /** Poin Most played bertambah: playlist diperbarui, tanpa mengirim riwayat "listens". */
+    fun onListen(context: Context) {
         val app = context.applicationContext
-        if (token(app) == null) return
-        scope.launch {
-            enqueue(app, item("listen", SongDb.dress(app, track)))
-            mutex.withLock { runCatching { flush(app) }.onFailure { Log.w(TAG, "kirim listen gagal", it) } }
+        if (token(app) != null) pushLater(app, 30_000L)
+    }
+
+    /** Beberapa perubahan beruntun cukup satu kali sinkron. */
+    @Synchronized
+    private fun pushLater(app: Context, wait: Long) {
+        val client = lastClient ?: return // app belum dibuka: tersinkron saat dibuka
+        pushJob?.cancel()
+        pushJob = scope.launch {
+            delay(wait)
+            // Di scope terpisah supaya perubahan berikutnya tidak memutus sinkron yang sedang menulis.
+            scope.launch { sync(app, client, force = true) }
         }
     }
 
@@ -159,46 +154,6 @@ object ListenBrainz {
         if (code !in 200..299) throw java.io.IOException("ListenBrainz $code")
         if (left == 0) delay(wait * 1000)
         return JSONObject(text.ifEmpty { "{}" })
-    }
-
-    private fun metadata(item: JSONObject): JSONObject {
-        val info = JSONObject()
-            .put("media_player", APP).put("submission_client", APP)
-            .put("stopify_uri", item.optString("uri")).put("stopify_id", item.optString("trackId"))
-        item.optJSONObject(RECORD)?.let { info.put(RECORD, it) }
-        item.optString("cover").takeIf { it.startsWith("http") }?.let { info.put("cover", it) }
-        item.optLong("duration").takeIf { it > 0 }?.let { info.put("duration_ms", it) }
-        val meta = JSONObject()
-            .put("artist_name", item.optString("artist").ifBlank { "Unknown" })
-            .put("track_name", item.optString("name").ifBlank { "Unknown" })
-            .put("additional_info", info)
-        item.optString("album").takeIf { it.isNotBlank() }?.let { meta.put("release_name", it) }
-        return meta
-    }
-
-    private suspend fun submit(token: String, type: String, items: List<JSONObject>) {
-        val payload = JSONArray()
-        items.forEach { payload.put(JSONObject().put("listened_at", it.getLong("at")).put("track_metadata", metadata(it))) }
-        call("/1/submit-listens", token, JSONObject().put("listen_type", type).put("payload", payload))
-    }
-
-    private suspend fun flush(context: Context) {
-        val token = token(context) ?: return
-        val queue = pending(context)
-        for (i in 0 until queue.length()) {
-            val op = queue.getJSONObject(i)
-            try {
-                // "love"/"unlove" sisa versi lama tinggal dibuang.
-                when (op.optString("type")) {
-                    "listen" -> submit(token, "single", listOf(op))
-                    "record" -> submit(token, "import", listOf(op))
-                }
-            } catch (e: java.io.IOException) {
-                // Ditolak permanen (data tidak valid): dibuang supaya antrean tidak macet.
-                if (e.message != "ListenBrainz 400") throw e
-            }
-            dequeue(context, op.optString("id"))
-        }
     }
 
     // ---- Sinkron dua arah ----
@@ -265,6 +220,177 @@ object ListenBrainz {
         return out
     }
 
+    // ---- Playlist ----
+
+    private class Cloud(val id: String?, val data: String, val tracks: List<String>)
+
+    private fun pack(text: String): String {
+        val bytes = ByteArrayOutputStream()
+        GZIPOutputStream(bytes).use { it.write(text.toByteArray()) }
+        return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun unpack(annotation: String): String? {
+        val code = Regex("$MARK([A-Za-z0-9+/=]+)").find(annotation)?.groupValues?.get(1) ?: return null
+        return GZIPInputStream(Base64.decode(code, Base64.NO_WRAP).inputStream()).bufferedReader().readText()
+    }
+
+    private suspend fun playlistIds(path: String, token: String): Map<String, List<String>> {
+        val out = mutableMapOf<String, MutableList<String>>()
+        var offset = 0
+        while (offset < 1000) {
+            val answer = call("/1/user/$path/playlists?count=100&offset=$offset", token)
+            val list = answer.getJSONArray("playlists")
+            for (i in 0 until list.length()) {
+                val playlist = list.getJSONObject(i).getJSONObject("playlist")
+                val id = playlist.getString("identifier").trimEnd('/').substringAfterLast('/')
+                out.getOrPut(playlist.optString("title")) { mutableListOf() } += id
+            }
+            offset += list.length()
+            if (list.length() == 0 || offset >= answer.optInt("playlist_count")) break
+        }
+        return out
+    }
+
+    private suspend fun readPlaylist(id: String, token: String): Cloud {
+        val playlist = call("/1/playlist/$id?fetch_metadata=false", token).getJSONObject("playlist")
+        val list = playlist.optJSONArray("track") ?: JSONArray()
+        val tracks = (0 until list.length()).map { i ->
+            val value = list.getJSONObject(i).opt("identifier")
+            val url = if (value is JSONArray) value.optString(0) else value?.toString().orEmpty()
+            url.trimEnd('/').substringAfterLast('/')
+        }
+        val note = playlist.optString("annotation")
+        val data = unpack(note)
+        // Ada data tapi tidak terbaca: berhenti, jangan sampai ditimpa.
+        if (data == null && note.contains(MARK)) throw java.io.IOException("data playlist rusak")
+        return Cloud(id, data ?: "{}", tracks)
+    }
+
+    /** Gabungkan isi satu playlist ke [out]: love terbaru menang, poin terbesar dipakai. */
+    private fun absorb(out: MutableMap<String, Played>, data: String) {
+        val all = JSONObject(data)
+        all.keys().forEach { k ->
+            val e = all.getJSONObject(k)
+            val info = JSONObject().put("stopify_uri", e.optString("u")).put("stopify_id", e.optString("i"))
+                .put("cover", e.optString("c")).put("duration_ms", e.optLong("d"))
+            val p = out.getOrPut(k) { Played(e.optString("n"), e.optString("a"), e.optString("b"), info) }
+            if (e.has("l") && (p.liked == null || e.optLong("t") >= p.likedAt)) {
+                p.liked = e.optBoolean("l")
+                p.likedAt = e.optLong("t")
+            }
+            p.recPoints = maxOf(p.recPoints, e.optInt("p"))
+            p.recLast = maxOf(p.recLast, e.optLong("s"))
+        }
+    }
+
+    private fun entry(track: SpotifyTrack?, p: Played?): JSONObject? {
+        val name = p?.name ?: track?.name ?: return null
+        // Link Spotify yang sudah ada di cloud tidak diganti alamat file HP ini.
+        val old = p?.info?.takeIf { it.optString("stopify_uri").startsWith("spotify:") }
+        return JSONObject()
+            .put("n", name).put("a", p?.artist ?: track?.artist.orEmpty()).put("b", p?.album ?: track?.album.orEmpty())
+            .put("u", old?.optString("stopify_uri") ?: track?.uri ?: p?.info?.optString("stopify_uri").orEmpty())
+            .put("i", old?.optString("stopify_id") ?: track?.id ?: p?.info?.optString("stopify_id").orEmpty())
+            .put("c", track?.coverUrl?.takeIf { it.startsWith("http") } ?: p?.info?.optString("cover").orEmpty())
+            .put("d", track?.durationMs?.takeIf { it > 0 } ?: p?.info?.optLong("duration_ms") ?: 0L)
+    }
+
+    /** MBID untuk tampilan playlist; dicari sedikit-sedikit dan diingat. */
+    private suspend fun mbids(context: Context, token: String, songs: List<Pair<String, JSONObject>>): List<String> {
+        val cache = json(context, MBIDS)
+        var lookups = 0
+        for ((k, e) in songs) {
+            if (cache.has(k) || lookups >= 40) continue
+            lookups++
+            val query = "artist_name=" + URLEncoder.encode(e.optString("a").substringBefore(','), "UTF-8") +
+                "&recording_name=" + URLEncoder.encode(e.optString("n"), "UTF-8")
+            try {
+                cache.put(k, call("/1/metadata/lookup/?$query", token).optString("recording_mbid"))
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "cari MBID gagal", e)
+            }
+        }
+        save(context, MBIDS, cache)
+        return songs.map { cache.optString(it.first) }.filter { it.length == 36 }.distinct()
+    }
+
+    private suspend fun writePlaylist(
+        context: Context, token: String, title: String, cloud: Cloud,
+        data: JSONObject, order: List<Pair<String, JSONObject>>
+    ) {
+        val text = data.toString()
+        val wanted = mbids(context, token, order)
+        if (cloud.id != null && cloud.data == text && cloud.tracks == wanted) return
+
+        fun head() = JSONObject().put("title", title)
+            .put("extension", JSONObject().put(JSPF, JSONObject().put("public", false)))
+
+        val id = cloud.id ?: call(
+            "/1/playlist/create", token, JSONObject().put("playlist", head().put("track", JSONArray()))
+        ).getString("playlist_mbid")
+
+        if (cloud.id == null || cloud.data != text) {
+            val note = "Data sinkron Stopify (${order.size} lagu). Jangan diedit.\n$MARK${pack(text)}"
+            call("/1/playlist/edit/$id", token, JSONObject().put("playlist", head().put("annotation", note)))
+            // Dibaca ulang: pastikan datanya benar-benar tersimpan.
+            if (readPlaylist(id, token).data != text) throw java.io.IOException("deskripsi playlist tidak tersimpan")
+        }
+        if (cloud.tracks != wanted) {
+            if (cloud.tracks.isNotEmpty()) {
+                call("/1/playlist/$id/item/delete", token, JSONObject().put("index", 0).put("count", cloud.tracks.size))
+            }
+            wanted.chunked(100).forEach { part ->
+                val list = JSONArray()
+                part.forEach { list.put(JSONObject().put("identifier", RECORDING + it)) }
+                call("/1/playlist/$id/item/add", token, JSONObject().put("playlist", JSONObject().put("track", list)))
+            }
+        }
+    }
+
+    /** Hapus semua riwayat kiriman Stopify. Kiriman aplikasi lain tidak disentuh. */
+    fun clearHistory(context: Context) {
+        val app = context.applicationContext
+        val token = token(app) ?: return
+        val name = user(app) ?: return
+        if (!prefs(app).getBoolean(READY, false)) {
+            status = "Tekan Sinkronkan dulu sampai berhasil"
+            return
+        }
+        if (cleaning) return
+        cleaning = true
+        scope.launch {
+            var removed = 0
+            try {
+                val path = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+                var maxTs = 0L
+                while (true) {
+                    val older = if (maxTs > 0) "&max_ts=$maxTs" else ""
+                    val list = call("/1/user/$path/listens?count=1000$older", token)
+                        .getJSONObject("payload").getJSONArray("listens")
+                    if (list.length() == 0) break
+                    for (i in 0 until list.length()) {
+                        val listen = list.getJSONObject(i)
+                        maxTs = listen.getLong("listened_at")
+                        val info = listen.getJSONObject("track_metadata").optJSONObject("additional_info") ?: continue
+                        if (info.optString("media_player") != APP) continue
+                        val msid = listen.optString("recording_msid").ifEmpty { info.optString("recording_msid") }
+                        if (msid.isEmpty()) continue
+                        call("/1/delete-listen", token, JSONObject().put("listened_at", maxTs).put("recording_msid", msid))
+                        removed++
+                        status = "Membersihkan... $removed"
+                    }
+                }
+                status = "$removed riwayat dihapus. Angka di web berubah setelah diproses server."
+            } catch (e: Exception) {
+                Log.w(TAG, "bersihkan gagal", e)
+                status = "Berhenti di $removed: ${e.message}. Bisa diulang."
+            } finally {
+                cleaning = false
+            }
+        }
+    }
+
     /** Cari lagu dari cloud di HP ini: file lokal dulu, lalu link Spotify yang tercatat, lalu pencarian. */
     private suspend fun resolve(
         context: Context, client: SpotifyWebClient, local: Map<String, SpotifyTrack>,
@@ -287,14 +413,29 @@ object ListenBrainz {
         val token = token(app) ?: return@withContext
         val name = user(app) ?: return@withContext
         if (!force && System.currentTimeMillis() - lastSync < 15_000L) return@withContext
+        lastClient = client
+        if (cleaning) return@withContext
         mutex.withLock<Unit> {
             status = "Menyinkronkan..."
             try {
-                flush(app)
                 val path = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
                 // Semua diambil dulu; kalau ada yang gagal, data di HP tidak disentuh.
-                val cloud = played(path, token)
-                val oldLoves = loved(path, token)
+                val ids = playlistIds(path, token)
+                suspend fun load(title: String): Pair<Cloud, List<Cloud>> {
+                    // Dua HP bisa membuat playlist kembar: semua dibaca, ditulis ke satu.
+                    val all = ids[title].orEmpty().sorted().map { readPlaylist(it, token) }
+                    return (all.firstOrNull() ?: Cloud(null, "{}", emptyList())) to all
+                }
+                val (likedCloud, likedAll) = load(LIKED_TITLE)
+                val (mostCloud, mostAll) = load(MOST_TITLE)
+                val cloud = mutableMapOf<String, Played>()
+                (likedAll + mostAll).forEach { absorb(cloud, it.data) }
+                // Pertama kali: ambil data dari cara lama.
+                var oldLoves = emptyList<Loved>()
+                if (likedAll.isEmpty() || mostAll.isEmpty()) {
+                    played(path, token).forEach { (k, p) -> if (k !in cloud) cloud[k] = p }
+                    oldLoves = loved(path, token)
+                }
                 val store = prefs(app)
                 fun keyOf(t: SpotifyTrack) = SongDb.dress(app, t).let { key(it.name, it.artist) }
 
@@ -312,11 +453,12 @@ object ListenBrainz {
                         .groupBy { keyOf(it) }
                 }
 
-                val upload = mutableListOf<JSONObject>()
+                val likedData = JSONObject()
+                val mostData = JSONObject()
                 var missed = 0
                 val now = System.currentTimeMillis()
 
-                for (k in liked.keys + old.keys + cloud.keys + mostKeys.keys) {
+                for (k in (liked.keys + old.keys + cloud.keys + mostKeys.keys).sorted()) {
                     val p = cloud[k]
                     var track: SpotifyTrack? = liked[k] ?: mostKeys[k]?.first() ?: local[k]
                     suspend fun find(): SpotifyTrack? {
@@ -368,26 +510,27 @@ object ListenBrainz {
                     }
                     if (!applied) missed++
 
-                    // ---- Kirim kalau cloud belum sama. ----
-                    val likeChanged = wanted != null && (p?.liked != wanted)
-                    val pointsChanged = points > 0 && (points > (p?.recPoints ?: 0) || last > (p?.recLast ?: 0L))
-                    val t = track
-                    if (t != null && (likeChanged || pointsChanged)) {
-                        val record = JSONObject().put("points", points).put("last", last)
-                        if (wanted != null) record.put("l", wanted).put("at", wantedAt)
-                        upload += item("record", SongDb.dress(app, t)).put(RECORD, record)
-                    }
+                    // ---- Data untuk playlist. ----
+                    if (wanted != null) entry(track, p)?.let { likedData.put(k, it.put("l", wanted).put("t", wantedAt)) }
+                    if (points > 0) entry(track, p)?.let { mostData.put(k, it.put("p", points).put("s", last)) }
                 }
                 save(app, LIKES, states)
 
-                // Waktu dibuat berbeda-beda supaya tidak ada yang terlewat saat dibaca per halaman.
-                val stamp = now / 1000
-                upload.forEachIndexed { i, record -> record.put("at", stamp - i) }
-                upload.chunked(100).forEach { submit(token, "import", it); delay(300) }
+                fun songs(data: JSONObject) = data.keys().asSequence().map { it to data.getJSONObject(it) }.toList()
+                val likedOrder = songs(likedData).filter { it.second.optBoolean("l") }
+                    .sortedByDescending { it.second.optLong("t") }
+                val mostOrder = songs(mostData).sortedWith(
+                    compareByDescending<Pair<String, JSONObject>> { it.second.optInt("p") }
+                        .thenByDescending { it.second.optLong("s") }
+                ).take(100)
+                writePlaylist(app, token, LIKED_TITLE, likedCloud, likedData, likedOrder)
+                writePlaylist(app, token, MOST_TITLE, mostCloud, mostData, mostOrder)
+                store.edit().putBoolean(READY, true).apply()
 
                 lastSync = System.currentTimeMillis()
                 val time = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-                status = "Tersinkron $time" + if (missed > 0) " ($missed lagu tidak ketemu di HP ini)" else ""
+                status = "Tersinkron $time: ${likedOrder.size} liked, ${mostOrder.size} most played" +
+                    if (missed > 0) " ($missed tidak ketemu di HP ini)" else ""
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

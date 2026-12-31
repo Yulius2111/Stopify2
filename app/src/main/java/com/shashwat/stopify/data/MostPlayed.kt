@@ -61,7 +61,7 @@ object MostPlayed {
         )
         prefs(context).edit().putString(KEY, all.toString()).apply()
         revision++
-        ListenBrainz.onListen(context, track)
+        ListenBrainz.onListen(context)
     }
 
     fun all(context: Context): JSONObject = read(context)
