@@ -10,6 +10,12 @@
 
 ## Catatan update (kumulatif)
 
+### 195
+- YT Music lebih ringan: pembersih pemutar web tidak lagi memindai seluruh halaman.
+
+### 194
+- Tombol "No lyrics · tap to search" membuka LyricFind, sama seperti tombol lirik di bawah.
+
 ### 193
 - YT Music: pemutar bawaan web tidak lagi memuat lagu dan disembunyikan; web hanya untuk menjelajah.
 

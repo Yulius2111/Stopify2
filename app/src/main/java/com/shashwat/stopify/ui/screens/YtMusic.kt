@@ -337,29 +337,25 @@ object YtMusicLink {
                 '#player-bar-background,#player-page,tp-yt-paper-tooltip,yt-bubble-hint-renderer,' +
                 'ytmusic-mealbar-promo-renderer{display:none !important}';
             // Pemutar bawaan web disembunyikan begitu muncul: halaman hanya untuk menjelajah.
+            // Ringan: hanya memeriksa anak langsung layout dan wadah pop-up, bukan seluruh halaman.
             function clean() {
                 var layout = document.querySelector('ytmusic-app-layout');
-                if (layout) ['player-page-open', 'player-visible', 'show-fullscreen-controls'].forEach(function(a) {
-                    if (layout.hasAttribute(a)) layout.removeAttribute(a);
-                });
-                var all = document.body.getElementsByTagName('*');
-                for (var i = 0; i < all.length; i++) {
-                    var e = all[i];
-                    if (/player-bar|miniplayer/i.test(e.tagName)) e.style.setProperty('display', 'none', 'important');
-                    else if (!e.firstElementChild && /^(start playback|mulai pemutaran)$/i.test(e.textContent.trim())) {
-                        for (var box = e; box && box !== document.body; box = box.parentElement) {
-                            if (/fixed|absolute/.test(getComputedStyle(box).position)) {
-                                box.style.setProperty('display', 'none', 'important');
-                                break;
-                            }
-                        }
-                    }
+                if (layout) {
+                    ['player-page-open', 'player-visible', 'show-fullscreen-controls'].forEach(function(a) {
+                        if (layout.hasAttribute(a)) layout.removeAttribute(a);
+                    });
+                    Array.prototype.forEach.call(layout.children, function(e) {
+                        if (/player|miniplayer/i.test(e.tagName) && e.style.display !== 'none')
+                            e.style.setProperty('display', 'none', 'important');
+                    });
                 }
+                var popup = document.querySelector('ytmusic-popup-container');
+                if (popup) Array.prototype.forEach.call(popup.children, function(e) {
+                    if (/^(start playback|mulai pemutaran)$/i.test(e.textContent.trim()))
+                        e.style.setProperty('display', 'none', 'important');
+                });
             }
-            var waiting = 0;
-            new MutationObserver(function() {
-                if (!waiting) waiting = setTimeout(function() { waiting = 0; if (document.body) clean(); }, 250);
-            }).observe(document, { childList: true, subtree: true });
+            setInterval(clean, 700);
             function add() { var p = document.head || document.documentElement; if (p) p.appendChild(style); }
             add();
             document.addEventListener('DOMContentLoaded', add);

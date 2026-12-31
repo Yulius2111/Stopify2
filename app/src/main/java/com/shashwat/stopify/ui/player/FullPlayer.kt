@@ -483,7 +483,7 @@ fun SimpFullPlayer(
                 onOwn = { choose("own") },
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
-                onFindLyrics = { if (!isLyricsLoading) showLyricsSearch = true },
+                onFindLyrics = { if (!isLyricsLoading) searchWeb() },
                 onYouTube = if (ytDefault != null) ({ showYouTube = true }) else null,
                 modifier = Modifier
             )
@@ -610,7 +610,7 @@ fun SimpFullPlayer(
             StageLyrics(
                 shown?.lines.orEmpty(), shown?.syncType == "LINE_SYNCED", isLyricsLoading,
                 positionMs + lyricsOffset, accent, { if (it != Long.MAX_VALUE) onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                { showLyricsSearch = true },
+                { searchWeb() },
                 Modifier.weight(1f).fillMaxWidth(),
                 apple = plusActive
             )
