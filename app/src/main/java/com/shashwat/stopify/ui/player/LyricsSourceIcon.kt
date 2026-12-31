@@ -23,14 +23,3 @@ internal fun LyricsSourceIcon(enabled: Boolean, modifier: Modifier) {
         alpha = alpha
     )
 }
-
-/** Lirik hanya teks: cari halamannya di LyricFind lewat browser (musik tetap jalan). */
-internal fun openLyricFind(context: android.content.Context, title: String, artist: String) {
-    val query = "site:lyrics.lyricfind.com $title ${artist.substringBefore(',')}"
-    val url = android.net.Uri.parse("https://www.google.com/search").buildUpon()
-        .appendQueryParameter("q", query).build()
-    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url)
-        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }
-        .onFailure { android.widget.Toast.makeText(context, "Tidak ada browser", android.widget.Toast.LENGTH_SHORT).show() }
-}

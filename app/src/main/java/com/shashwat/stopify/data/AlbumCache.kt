@@ -1,6 +1,5 @@
 package com.shashwat.stopify.data
 
-import com.shashwat.stopify.data.model.SpotifyAlbumDetails
 
 /** Album yang sudah pernah dibuka disimpan di RAM, plus judul/cover dari web untuk tampilan seketika. */
 object AlbumCache {

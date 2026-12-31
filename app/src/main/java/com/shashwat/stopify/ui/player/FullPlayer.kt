@@ -391,12 +391,15 @@ fun SimpFullPlayer(
     val textOnly = !canPick && !isLyricsLoading && shown?.let { s ->
         s.lines.isNotEmpty() && (s.syncType == "UNSYNCED" || s.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE })
     } == true
-    val searchWeb = { openLyricFind(lyricsContext, track.name, track.artist) }
+    var showLyricFind by remember(track.id) { mutableStateOf(false) }
+    val searchWeb = { showLyricFind = true }
     fun openSources() { if (canPick) showSources = true }
 
     // Dipakai di tampilan tegak maupun landscape.
     @Composable
     fun LyricsSheets() {
+        if (showLyricFind) LyricFindDialog(track.name, track.artist) { showLyricFind = false }
+
         if (showSources) {
             LyricsSourceDialog(
                 track = track,
