@@ -10,6 +10,16 @@
 
 ## Catatan update (kumulatif)
 
+### 189
+- Lagu dari YouTube Music tidak lagi dikirim ke riwayat/status putar Spotify.
+- Catatan README dilengkapi. ZIP berisi file update 187-189 (versi 174-186 belum tercatat di README).
+
+### 188
+- Tab YT Music di kiri Discovery: ketuk lagu atau putar playlist, diputar oleh pemutar aplikasi; playlist bisa disimpan ke Home.
+
+### 187
+- Lirik karaoke di mode video.
+
 ### 173
 - Lyrics+ aktif sejak awal; kalau dimatikan, pilihan itu tetap diingat.
 

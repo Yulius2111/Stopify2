@@ -672,7 +672,7 @@ fun SimpMusicApp(
             if (resumeAt > 0L) player.seekTo(resumeAt)
             if (lock.isHeld) lock.release()
 
-            if (addToHistory && !com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
+            if (addToHistory && !com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) && !track.uri.startsWith("youtube:")) {
                 launch {
                     client.reportPlaybackToApi(track, 0L, prefs)
                     client.connectService.updateConnectClusterState(
@@ -683,7 +683,7 @@ fun SimpMusicApp(
                     )
                 }
             }
-            playbackQueue.firstOrNull()?.takeUnless { com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) }?.let { nextQ -> launch { client.preResolveTrack(nextQ.uri) } }
+            playbackQueue.firstOrNull()?.takeUnless { com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) || it.uri.startsWith("youtube:") }?.let { nextQ -> launch { client.preResolveTrack(nextQ.uri) } }
 
         }
     }
@@ -956,7 +956,7 @@ fun SimpMusicApp(
                     playTrackInternal(completedTrack, addToHistory = false, addToPrevious = false, userChosen = false)
                     return@launch
                 }
-                if (!com.shashwat.stopify.data.LocalMusic.isLocal(completedTrack.uri)) launch {
+                if (!com.shashwat.stopify.data.LocalMusic.isLocal(completedTrack.uri) && !completedTrack.uri.startsWith("youtube:")) launch {
                     client.reportPlaybackToApi(completedTrack, completedTrack.durationMs, prefs, isFinished = true)
                 }
                 if (playbackQueue.isEmpty() && !freeMix && fromGroup(completedTrack).isEmpty() && isAutoQueueEnabled &&
@@ -1013,8 +1013,8 @@ fun SimpMusicApp(
             if (previousTracks.size > 50) previousTracks.removeAt(0)
             recordLocalPlay(started)
             coroutineScope.launch {
-                if (!com.shashwat.stopify.data.LocalMusic.isLocal(finished.uri)) client.reportPlaybackToApi(finished, finished.durationMs, prefs, isFinished = true)
-                if (!com.shashwat.stopify.data.LocalMusic.isLocal(started.uri)) client.reportPlaybackToApi(started, 0L, prefs)
+                if (!com.shashwat.stopify.data.LocalMusic.isLocal(finished.uri) && !finished.uri.startsWith("youtube:")) client.reportPlaybackToApi(finished, finished.durationMs, prefs, isFinished = true)
+                if (!com.shashwat.stopify.data.LocalMusic.isLocal(started.uri) && !started.uri.startsWith("youtube:")) client.reportPlaybackToApi(started, 0L, prefs)
             }
         }
         // Callbacks stay registered when the activity goes away: playback must keep advancing with the screen off.
