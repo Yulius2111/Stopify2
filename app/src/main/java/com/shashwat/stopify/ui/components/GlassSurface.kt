@@ -54,34 +54,15 @@ val LocalGlassStyle = compositionLocalOf { GlassStyle.BLUR }
  */
 @Composable
 fun Modifier.glassSurface(shape: Shape, elevation: Dp = 10.dp): Modifier {
-    val style = LocalGlassStyle.current
-    val backdrop = LocalBackdrop.current
-    val dark = LocalIsDark.current
     val scheme = MaterialTheme.colorScheme
-    val shadowed = this.shadow(
-        elevation, shape,
-        ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)
-    )
-    if (style == GlassStyle.OFF || backdrop == null) {
-        return shadowed
-            .clip(shape)
-            .background(scheme.surfaceContainerHigh)
-            .background(glassFill(0.8f))
-            .border(0.8.dp, glassEdge(), shape)
-    }
-    val liquid = style == GlassStyle.LIQUID
-    return shadowed
-        .drawInteractiveGlass(
-            backdrop = backdrop,
-            layer = null,
-            luminance = { 0.5f },
-            shape = shape,
-            interaction = null,
-            liquid = liquid,
-            blurDp = if (liquid) 10f else 26f,
-            scrimColor = if (dark) Color.Black else Color.White,
-            darkenScrim = if (dark) (if (liquid) 0.34f else 0.46f) else (if (liquid) 0.14f else 0.26f)
+    return this
+        .shadow(
+            elevation, shape,
+            ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)
         )
+        .clip(shape)
+        .background(scheme.surfaceContainerHigh.copy(alpha = 0.82f))
+        .background(glassFill(0.8f))
         .border(0.8.dp, glassEdge(), shape)
 }
 

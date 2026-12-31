@@ -660,7 +660,10 @@ fun SpotifyLoginWebView(
 
                     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                         super.doUpdateVisitedHistory(view, url, isReload)
-                        view?.let { DiscoveryHost.visited(it, url) }
+                        view?.let {
+                            DiscoveryHost.visited(it, url)
+                            if (!isReload) SpotifyLink.albumVisited(it, url)
+                        }
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -701,7 +704,7 @@ fun SpotifyLoginWebView(
                             }
                         }
 
-                        return super.shouldInterceptRequest(view, request)
+                        return DiscoveryHost.tracker(request) ?: super.shouldInterceptRequest(view, request)
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {

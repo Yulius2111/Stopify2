@@ -28,6 +28,8 @@
     </queries>
 
     <application
+        android:largeHeap="true"
+        android:hardwareAccelerated="true"
         android:name=".StopifyApp"
         android:allowBackup="true"
         android:requestLegacyExternalStorage="true"

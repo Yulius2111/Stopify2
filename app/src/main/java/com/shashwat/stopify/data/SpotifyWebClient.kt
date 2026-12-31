@@ -3957,6 +3957,7 @@ class SpotifyWebClient {
     } catch (e: Exception) { null }
 
     suspend fun fetchAlbumDetails(albumUri: String): Result<SpotifyAlbumDetails> = withContext(Dispatchers.IO) {
+        AlbumCache.get(albumUri)?.let { return@withContext Result.success(it) }
         val token = getAccessToken().getOrElse { FALLBACK_BEARER_TOKEN }
         val clientToken = customClientToken ?: CLIENT_TOKEN
 
@@ -4068,7 +4069,7 @@ class SpotifyWebClient {
                         releaseYear = year,
                         trackCount = trackList.size,
                         tracks = trackList
-                    )
+                    ).also { AlbumCache.put(it) }
                 )
             } else {
                 Result.failure(Exception("HTTP $responseCode: $responseBody"))

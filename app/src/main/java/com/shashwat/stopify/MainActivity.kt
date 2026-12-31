@@ -1083,9 +1083,17 @@ fun SimpMusicApp(
         playTrackInternal(first)
     }
 
+    // Web YT Music dipanaskan setelah aplikasi tampil, supaya tabnya langsung siap.
+    val warmContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(4_000L)
+        runCatching { com.shashwat.stopify.ui.screens.YtMusicLink.warm(warmContext) }
+    }
+
     // Play dan love dari web player Spotify diteruskan ke pemutar aplikasi.
     SideEffect {
         com.shashwat.stopify.ui.screens.SpotifyLink.client = client
+        com.shashwat.stopify.ui.screens.SpotifyLink.openAlbum = { viewingAlbumUri = it }
         com.shashwat.stopify.ui.screens.SpotifyLink.isLiked = { isLiked(it) }
         com.shashwat.stopify.ui.screens.SpotifyLink.onPlayContext = { list, index, shuffle ->
             isShuffle = false

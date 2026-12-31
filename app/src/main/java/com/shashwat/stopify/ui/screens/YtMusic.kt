@@ -51,6 +51,11 @@ object YtMusicLink {
         web?.loadUrl(address) ?: run { pending = address }
     }
 
+    /** Hanya membuat web kalau belum ada, jadi tab yang sedang tampil tidak ikut dilepas. */
+    fun warm(context: Context) {
+        if (kept == null && com.shashwat.stopify.data.WifiGate.allowed) host(context)
+    }
+
     fun canBack() = url.substringAfter("music.youtube.com").trim('/').isNotEmpty() && web?.canGoBack() == true
     fun back() { web?.goBack() }
 
@@ -105,6 +110,8 @@ object YtMusicLink {
             override fun doUpdateVisitedHistory(v: WebView?, address: String?, reload: Boolean) {
                 address?.let { url = it }
             }
+            override fun shouldInterceptRequest(v: WebView?, request: WebResourceRequest?) =
+                DiscoveryHost.tracker(request)
             override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?) =
                 request?.url?.scheme !in listOf("https", "http")
         }
@@ -259,7 +266,7 @@ object YtMusicLink {
                 var result = plain.apply(this, arguments);
                 if (/youtubei\/v1\/(browse|search)\?/.test(url)) {
                     result.then(function(r) { return r.clone().json(); })
-                        .then(function(j) { remember(j, 0); }).catch(function() {});
+                        .then(function(j) { setTimeout(function() { remember(j, 0); }, 0); }).catch(function() {});
                 }
                 return result;
             };
@@ -335,7 +342,9 @@ object YtMusicLink {
             var style = document.createElement('style');
             style.textContent = 'ytmusic-player-bar,ytmusic-player-page,#movie_player,video,[slot="player-bar"],' +
                 '#player-bar-background,#player-page,tp-yt-paper-tooltip,yt-bubble-hint-renderer,' +
-                'ytmusic-mealbar-promo-renderer{display:none !important}';
+                'ytmusic-mealbar-promo-renderer{display:none !important}' +
+                'a,button,ytmusic-two-row-item-renderer,ytmusic-responsive-list-item-renderer{touch-action:manipulation}' +
+                'ytmusic-two-row-item-renderer:active,ytmusic-responsive-list-item-renderer:active{opacity:.6}';
             // Pemutar bawaan web disembunyikan begitu muncul: halaman hanya untuk menjelajah.
             // Ringan: hanya memeriksa anak langsung layout dan wadah pop-up, bukan seluruh halaman.
             function clean() {

@@ -63,7 +63,9 @@ typealias PlatformBackdrop = LayerBackdrop
 
 val LocalBackdrop = compositionLocalOf<PlatformBackdrop?> { null }
 
-fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier = this.nativeBackdrop(backdrop)
+// Efek kaca dimatikan (diganti transparan biasa): tidak ada lagi pengambilan gambar latar.
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier = this
 
 @Composable
 fun rememberBackdrop(color: Color = Color.Black): PlatformBackdrop =
@@ -84,23 +86,10 @@ fun Modifier.liquidGlass(
     highlight: Highlight = Highlight.Default,
     darkenScrim: Float = 0.45f
 ): Modifier {
-    if (backdrop == null) {
-        return this
+    return this
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f))
             .border(0.75.dp, Color.White.copy(alpha = 0.15f), shape)
-    }
-
-    val interaction = rememberGlassInteraction()
-    return this.drawInteractiveGlass(
-        backdrop = backdrop,
-        layer = null,
-        luminance = { 0.5f },
-        shape = shape,
-        interaction = if (interactive) interaction else null,
-        highlight = highlight,
-        darkenScrim = darkenScrim
-    )
 }
 
 /**
@@ -117,25 +106,10 @@ fun Modifier.liquidGlass(
     minScrim: Float = 0.15f,
     maxScrim: Float = 0.5f,
 ): Modifier {
-    if (backdrop == null) {
-        return this
+    return this
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f))
             .border(0.75.dp, Color.White.copy(alpha = 0.15f), shape)
-    }
-
-    val interaction = rememberGlassInteraction()
-    return this.drawInteractiveGlass(
-        backdrop = backdrop,
-        layer = layer,
-        luminance = { luminance.value },
-        shape = shape,
-        interaction = if (interactive) interaction else null,
-        pressedScale = 1.04f,
-        blurScale = blurScale,
-        minScrim = minScrim,
-        maxScrim = maxScrim,
-    )
 }
 
 /**

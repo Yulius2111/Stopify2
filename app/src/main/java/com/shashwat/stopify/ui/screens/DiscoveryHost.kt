@@ -46,6 +46,8 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
     private val timeout = Runnable { uncover() }
 
     init {
+        // Pakai lebih banyak RAM: proses web tidak gampang dimatikan.
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
@@ -143,6 +145,20 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
     }
 
     companion object {
+        private val adHosts = listOf("doubleclick.net", "google-analytics.com", "googletagmanager.com",
+            "googlesyndication.com", "googleadservices.com", "scorecardresearch.com", "hotjar.com", "sentry.io")
+
+        /** Iklan dan pelacak dijawab kosong supaya tidak ikut memakan jaringan. */
+        fun tracker(request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
+            val uri = request?.url ?: return null
+            val host = uri.host.orEmpty()
+            val path = uri.path.orEmpty()
+            val stats = host == "music.youtube.com" && (path.startsWith("/youtubei/v1/log_event") ||
+                path.startsWith("/api/stats/") || path.startsWith("/ptracking"))
+            if (!stats && adHosts.none { host == it || host.endsWith(".$it") }) return null
+            return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+        }
+
         /** true selama web Discovery ada di halaman dalam (bukan halaman utamanya). */
         var deep by mutableStateOf(false)
             private set

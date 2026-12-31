@@ -61,14 +61,14 @@ fun SimpAlbumScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var albumDetail by remember { mutableStateOf<SpotifyAlbumDetails?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var albumDetail by remember(albumUri) { mutableStateOf(com.shashwat.stopify.data.AlbumCache.get(albumUri)) }
+    var isLoading by remember(albumUri) { mutableStateOf(albumDetail == null) }
     var selectedOptionTrack by remember { mutableStateOf<SpotifyTrack?>(null) }
     var isLiked by remember { mutableStateOf(false) }
     var coverTint by remember(albumUri) { mutableStateOf<Color?>(null) }
 
     LaunchedEffect(albumUri) {
-        isLoading = true
+        isLoading = albumDetail == null
         val res = client.fetchAlbumDetails(albumUri)
         if (res.isSuccess) {
             albumDetail = res.getOrThrow()
@@ -126,6 +126,17 @@ fun SimpAlbumScreen(
                         .clip(ArtworkShape)
                         .align(Alignment.CenterHorizontally)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    coil.compose.AsyncImage(
+                        model = com.shashwat.stopify.data.AlbumCache.preview[albumUri]?.second,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                androidx.compose.material3.Text(
+                    com.shashwat.stopify.data.AlbumCache.preview[albumUri]?.first.orEmpty(),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 repeat(5) {
                     M3ExpressiveShimmerTrack()

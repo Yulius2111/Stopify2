@@ -29,6 +29,20 @@ object SpotifyLink {
     var onPlayContext: (List<SpotifyTrack>, Int, Boolean) -> Unit = { _, _, _ -> }
     /** Menutup halaman web setelah lagu pindah ke pemutar aplikasi. */
     var close: () -> Unit = {}
+    var openAlbum: (String) -> Unit = {}
+    private var albumAt = 0L
+
+    /** Cadangan bila kartu album bukan tautan biasa: buka layar aplikasi, web mundur lagi. */
+    fun albumVisited(web: WebView, url: String?) {
+        if (web.parent !is DiscoveryHost || !web.canGoBack()) return
+        val path = android.net.Uri.parse(url ?: return).path.orEmpty()
+        val id = Regex("/album/([A-Za-z0-9]+)/?$").find(path)?.groupValues?.get(1) ?: return
+        val now = System.currentTimeMillis()
+        if (now - albumAt < 1_500L) return
+        albumAt = now
+        openAlbum("spotify:album:$id")
+        web.goBack()
+    }
 
     private val scope = MainScope()
     private val main = Handler(Looper.getMainLooper())
@@ -53,6 +67,14 @@ object SpotifyLink {
             @JavascriptInterface
             fun play(context: String, track: String, index: Int, page: String) {
                 main.post { handlePlay(web, context, track, index, page) }
+            }
+
+            @JavascriptInterface
+            fun album(uri: String, name: String, cover: String) {
+                main.post {
+                    com.shashwat.stopify.data.AlbumCache.preview[uri] = name to cover
+                    openAlbum(uri)
+                }
             }
 
             @JavascriptInterface
@@ -229,6 +251,13 @@ object SpotifyLink {
                 var link = el.closest('a[href]');
                 var uri = link ? linked(link.getAttribute('href')) : '';
                 var context = pageUri(), track = '';
+                if (!isPlay && link && uri.indexOf(':album:') >= 0) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    var art = link.querySelector('img') || (link.parentElement && link.parentElement.querySelector('img'));
+                    StopifyLink.album(uri, (link.innerText || '').split('\n')[0].trim(), art ? art.src : '');
+                    return;
+                }
                 if (uri.indexOf(':track:') >= 0) track = uri;
                 else if (isPlay) {
                     // Tombol play di kartu: pakai tautan milik kartunya.
@@ -301,7 +330,10 @@ object SpotifyLink {
                     }
                 }
             }
-            new MutationObserver(autoContinue).observe(document, { childList: true, subtree: true });
+            var scanning = 0;
+            new MutationObserver(function() {
+                if (!scanning) scanning = setTimeout(function() { scanning = 0; autoContinue(); }, 200);
+            }).observe(document, { childList: true, subtree: true });
 
             // Geser di judul atau area kosong memindahkan tab; daftar yang bisa digeser tetap milik web.
             document.addEventListener('touchstart', function(event) {
@@ -323,7 +355,9 @@ object SpotifyLink {
                 '[data-testid="download-button"]', '[data-testid="masthead-footer"]',
                 '#onetrust-consent-sdk'
             ].join(',') + '{display:none !important}' +
-                '.mainContent{--bottomMargin:0px !important}';
+                '.mainContent{--bottomMargin:0px !important}' +
+                'a,button,[role="button"]{touch-action:manipulation}' +
+                'a:active,button:active,[role="button"]:active{opacity:.6}';
             // Halaman sampai ke atas layar; isi awalnya diturunkan agar tidak tertutup tab.
             var topGap = StopifyLink.top();
             if (topGap) style.textContent += '.mainContent{padding-top:' + topGap + 'px !important}';
@@ -562,7 +596,7 @@ object SpotifyLink {
                 }
                 var result = oldFetch.apply(this, arguments);
                 if (String((input && input.url) || input).indexOf('pathfinder') >= 0) {
-                    result.then(function(r) { r.clone().text().then(collect); }).catch(function() {});
+                    result.then(function(r) { r.clone().text().then(function(t) { setTimeout(function() { collect(t); }, 0); }); }).catch(function() {});
                 }
                 return result;
             };

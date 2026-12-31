@@ -299,6 +299,12 @@ fun SimpLibraryScreen(
         }
     }
     // Pindah tab sendiri: back kembali seperti biasa.
+    // Kaca buram dimatikan di tab web: kalau tidak, web digambar dua kali per frame.
+    androidx.compose.runtime.DisposableEffect(pager.currentPage) {
+        MapOnScreen.web = pager.currentPage == LibraryFilter.PLAYLISTS.ordinal ||
+            pager.currentPage == LibraryFilter.YTMUSIC.ordinal
+        onDispose { MapOnScreen.web = false }
+    }
     LaunchedEffect(pager.settledPage) {
         if (pager.settledPage != LibraryFilter.PLAYLISTS.ordinal) DiscoveryHost.fromHome = false
     }

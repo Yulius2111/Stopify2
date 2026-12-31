@@ -354,7 +354,10 @@ private fun removeOldLists(context: Context) {
  * peta digambar dua kali per frame dan berkedip.
  */
 internal object MapOnScreen {
-    var active by mutableStateOf(false)
+    var map by mutableStateOf(false)
+    /** Tab web (Discovery atau YT Music) sedang tampil. */
+    var web by mutableStateOf(false)
+    val active get() = map || web
 }
 
 @Composable
@@ -362,8 +365,8 @@ fun ArtistMap(modifier: Modifier = Modifier, onPlay: (List<SpotifyTrack>, Int) -
     val app = LocalContext.current.applicationContext
     SideEffect { Peta.onPlay = onPlay }
     DisposableEffect(Unit) {
-        MapOnScreen.active = true
-        onDispose { MapOnScreen.active = false }
+        MapOnScreen.map = true
+        onDispose { MapOnScreen.map = false }
     }
     AndroidView(
         factory = { Peta.view(app).also { (it.parent as? ViewGroup)?.removeView(it) } },
