@@ -49,10 +49,10 @@ internal fun LyricsSourceDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Choice("Otomatis", false, onAuto)
                 val own = color?.takeIf { it.syncType == "LINE_SYNCED" }
-                if (own != null) Choice(own.providerDisplayName, current === own, onColor)
                 found?.filter { it.providerDisplayName != own?.providerDisplayName }?.forEach { option ->
                     Choice(option.providerDisplayName, current?.lines == option.lines) { onPick(option) }
                 }
+                if (own != null) Choice(own.providerDisplayName, current === own, onColor)
                 if (found == null) Text("Mencari sumber lain\u2026", Modifier.padding(vertical = 14.dp))
             }
         },

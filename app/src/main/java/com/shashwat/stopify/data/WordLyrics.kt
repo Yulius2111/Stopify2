@@ -32,10 +32,11 @@ object WordLyrics {
         withContext(Dispatchers.IO) {
             val folder = File(context.filesDir, "wordlyrics").apply { mkdirs() }
             val name = track.id.replace('/', '_')
-            val file = File(folder, "$name.json")
-            val none = File(folder, "$name.none")
+            val file = File(folder, "$name.v2.json")
+            val none = File(folder, "$name.v2.none")
             val saved = read(file)
-            if (saved == null && !none.exists()) return@withContext search(context, client, track, file, none, false)
+            if (saved == null && !none.exists()) return@withContext runCatching { search(context, client, track, file, none, false) }.getOrNull()
+                ?: read(File(folder, "$name.json"))
             val checked = maxOf(file.lastModified(), none.lastModified())
             val stale = System.currentTimeMillis() - checked >= RECHECK_MS
             if (stale && (saved == null || level(saved, track) < 2) && checking.add(track.id)) {
@@ -55,15 +56,15 @@ object WordLyrics {
         context: Context, client: SpotifyWebClient?, track: SpotifyTrack, file: File, none: File, fresh: Boolean
     ): SpotifyColorLyrics? = coroutineScope {
         val plus = LyricsPlus.find(context, track, track.durationMs, fresh)
-        if (plus != null && level(plus, track) == 2) {
+        if (plus != null && level(plus, track) > 0) {
             write(file, plus)
             return@coroutineScope plus
         }
         val unison = async { runCatching { unison(client, track) }.getOrNull() }
         val lrclib = async { runCatching { lrclib(track) } }
         val answer = lrclib.await()
-        // Kalau kualitasnya sama, urutan daftar menentukan: Unison, Lyrics+, LRCLIB.
-        val best = listOfNotNull(unison.await(), plus, answer.getOrNull())
+        // Lyrics+ tidak punya: kalau kualitasnya sama, Unison lalu LRCLIB.
+        val best = listOfNotNull(unison.await(), answer.getOrNull())
             .filter { level(it, track) > 0 }.maxByOrNull { level(it, track) }
         if (best != null) {
             write(file, best)
@@ -86,7 +87,7 @@ object WordLyrics {
                         .minByOrNull { abs(it.seconds - track.durationMs / 1000) }?.lyrics
                 }.getOrNull()
             }
-            listOfNotNull(unison.await(), plus.await(), lrclib.await()).filter { level(it, track) > 0 }
+            listOfNotNull(plus.await(), unison.await(), lrclib.await()).filter { level(it, track) > 0 }
         }
 
     private fun pickFile(context: Context, trackId: String) =

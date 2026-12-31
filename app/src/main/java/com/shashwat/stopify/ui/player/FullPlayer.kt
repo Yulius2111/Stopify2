@@ -364,13 +364,11 @@ fun SimpFullPlayer(
         choices.edit().putString(track.id, value).apply()
     }
     val hasWord = plusLyrics?.let { com.shashwat.stopify.data.LyricsParsers.level(it.lines, track.durationMs) == 2 } == true
-    // Tanpa timing per kata, lirik sinkron dari Spotify atau buatan sendiri lebih diutamakan.
-    val preferred = colorLyrics?.let { it.syncType == "LINE_SYNCED" && it.providerDisplayName != "LRCLIB" } == true
     val shown = when {
         choice == "own" -> colorLyrics
         hasWord -> plusLyrics
         choice == "pick" && picked != null -> picked
-        choice == "color" || preferred -> colorLyrics
+        choice == "color" -> colorLyrics
         else -> plusLyrics ?: colorLyrics
     }
     val plusActive = shown != null && shown !== colorLyrics
@@ -383,9 +381,7 @@ fun SimpFullPlayer(
                 nextLink = nextLink,
                 onNearEnd = { nearEndOf = track.id },
                 isFavorite = isFav,
-                onToggleFavorite = { onToggleFavorite(track) },
-                lyrics = shown,
-                lyricsOffsetMs = lyricsOffset
+                onToggleFavorite = { onToggleFavorite(track) }
             ) { closeVideo() }
         }
     }

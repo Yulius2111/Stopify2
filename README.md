@@ -10,6 +10,14 @@
 
 ## Catatan update (kumulatif)
 
+### 191
+- YT Music: ketukan juga dikenali dari judul di data halaman, dan permintaan antrean memakai tanda tangan akun.
+
+### 190
+- Lirik di mode video dihapus, layar video kembali normal.
+- YT Music: ketukan dibaca langsung dari halaman dan antrean diminta sendiri, lalu diputar pemutar aplikasi.
+- Lirik otomatis: Lyrics+ pertama, lalu Unison/LRCLIB, Musixmatch terakhir.
+
 ### 189
 - Lagu dari YouTube Music tidak lagi dikirim ke riwayat/status putar Spotify.
 - Catatan README dilengkapi. ZIP berisi file update 187-189 (versi 174-186 belum tercatat di README).

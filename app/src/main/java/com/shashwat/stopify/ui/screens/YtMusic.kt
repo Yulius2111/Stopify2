@@ -94,6 +94,7 @@ object YtMusicLink {
         val host = DiscoveryHost(context, view)
         view.addJavascriptInterface(object {
             @JavascriptInterface fun play(json: String, start: Int) { main.post { handle(context, json, start) } }
+            @JavascriptInterface fun say(text: String) { main.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
             @JavascriptInterface fun swipe(free: Boolean) { main.post { host.free = free } }
         }, "StopifyYt")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -142,8 +143,6 @@ object YtMusicLink {
             };
             document.addEventListener('play', function(e) { e.target.muted = true; e.target.pause(); }, true);
 
-            var touched = 0;
-            document.addEventListener('click', function() { touched = Date.now(); }, true);
             document.addEventListener('touchstart', function(event) {
                 var free = true;
                 for (var e = event.target; e && e.nodeType === 1; e = e.parentElement) {
@@ -163,7 +162,7 @@ object YtMusicLink {
                     var thumbs = (v.thumbnail && v.thumbnail.thumbnails) || [];
                     var time = text(v.lengthText).split(':').reduce(function(a, x) { return a * 60 + (+x || 0); }, 0);
                     out.push({
-                        id: v.videoId, name: text(v.title), selected: !!v.selected,
+                        id: v.videoId, name: text(v.title),
                         artist: text(v.longBylineText || v.shortBylineText).split(' • ')[0],
                         cover: thumbs.length ? thumbs[thumbs.length - 1].url : '', duration: time * 1000
                     });
@@ -172,42 +171,156 @@ object YtMusicLink {
                 // "counterpart" = versi video dari lagu yang sama, tidak dihitung dua kali.
                 for (var k in node) if (k !== 'counterpart') gather(node[k], out, depth + 1);
             }
-            var last = '';
-            function read(json) {
-                // Hanya daftar yang diminta lewat ketukan, bukan yang dimuat web sendiri.
-                if (Date.now() - touched > 8000) return;
-                var out = [];
-                gather(json, out, 0);
-                if (!out.length) return;
-                var now = json.currentVideoEndpoint && json.currentVideoEndpoint.watchEndpoint;
-                var start = 0;
-                for (var i = 0; i < out.length; i++) {
-                    if (out[i].selected || (now && out[i].id === now.videoId)) { start = i; break; }
+
+            // Antrean diminta sendiri, tidak menunggu pemutar web.
+            var last = '', lastAt = 0;
+            function load(w, title) {
+                var key = (w.videoId || '') + '|' + (w.playlistId || '');
+                var id = w.videoId || w.playlistId;
+                if (id === last && Date.now() - lastAt < 4000) return;
+                last = id; lastAt = Date.now();
+                StopifyYt.say('Memuat lagu…');
+                function single(why) {
+                    if (!w.videoId) return StopifyYt.say('YT Music gagal: ' + why);
+                    StopifyYt.play(JSON.stringify([{ id: w.videoId, name: title || document.title }]), 0);
                 }
-                var key = out[start].id + out.length;
-                if (key === last && Date.now() - touched > 1500) return;
-                last = key;
-                touched = 0;
-                StopifyYt.play(JSON.stringify(out), start);
-                // Halaman pemutar web ditutup, kembali ke daftar.
-                setTimeout(function() { if (location.pathname === '/watch') history.back(); }, 600);
+                var body = { context: window.ytcfg && window.ytcfg.get('INNERTUBE_CONTEXT'), isAudioOnly: true };
+                if (w.videoId) body.videoId = w.videoId;
+                body.playlistId = w.playlistId || ('RDAMVM' + w.videoId);
+                if (w.params) body.params = w.params;
+                signed().then(function(headers) {
+                    return window.fetch('/youtubei/v1/next?prettyPrint=false', {
+                        method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body)
+                    });
+                }).then(function(r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.json();
+                }).then(function(json) {
+                    var out = [];
+                    gather(json, out, 0);
+                    if (!out.length) return single('daftar kosong ' + key);
+                    var start = 0;
+                    for (var i = 0; i < out.length; i++) if (out[i].id === w.videoId) { start = i; break; }
+                    StopifyYt.play(JSON.stringify(out), start);
+                }).catch(function(e) { single(String(e)); });
             }
-            var oldFetch = window.fetch;
+
+            function watch(node, depth) {
+                if (!node || typeof node !== 'object' || depth > 8) return null;
+                if (node.watchEndpoint && node.watchEndpoint.videoId) return node.watchEndpoint;
+                if (node.watchPlaylistEndpoint) return node.watchPlaylistEndpoint;
+                for (var k in node) {
+                    if (k === 'menu') continue;
+                    var found = watch(node[k], depth + 1);
+                    if (found) return found;
+                }
+                return null;
+            }
+            // Cadangan tanpa data elemen: judul -> alamat lagu, dari data yang diterima halaman.
+            var index = {};
+            function remember(node, depth) {
+                if (!node || typeof node !== 'object' || depth > 30) return;
+                var r = node.musicResponsiveListItemRenderer || node.musicTwoRowItemRenderer;
+                if (r) {
+                    var col = r.flexColumns && r.flexColumns[0].musicResponsiveListItemFlexColumnRenderer;
+                    var name = text(col ? col.text : r.title);
+                    var w = watch(r.flexColumns ? r : r.navigationEndpoint, 0);
+                    var sub = r.flexColumns && r.flexColumns[1] ?
+                        text(r.flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text) : text(r.subtitle);
+                    // Judul kembar disimpan semua, dibedakan lewat baris keterangannya.
+                    if (name && w) (Object.prototype.hasOwnProperty.call(index, name) ? index[name] : (index[name] = []))
+                        .push({ w: w, sub: sub });
+                    return;
+                }
+                for (var k in node) remember(node[k], depth + 1);
+            }
+            var seeded = false;
+            function seed() {
+                if (seeded) return;
+                var first = window.ytcfg && window.ytcfg.get('YTMUSIC_INITIAL_DATA');
+                if (!first) return;
+                seeded = true;
+                first.forEach(function(x) { try { remember(JSON.parse(x.data), 0); } catch (e) {} });
+            }
+            var plain = window.fetch;
             window.fetch = function(input) {
                 var url = String((input && input.url) || input);
-                var result = oldFetch.apply(this, arguments);
-                if (url.indexOf('/youtubei/v1/next') >= 0) {
-                    result.then(function(r) { return r.clone().json(); }).then(read).catch(function() {});
+                var result = plain.apply(this, arguments);
+                if (/youtubei\/v1\/(browse|search)\?/.test(url)) {
+                    result.then(function(r) { return r.clone().json(); })
+                        .then(function(j) { remember(j, 0); }).catch(function() {});
                 }
                 return result;
             };
-            var open = XMLHttpRequest.prototype.open;
-            XMLHttpRequest.prototype.open = function(method, url) {
-                if (String(url).indexOf('/youtubei/v1/next') >= 0) this.addEventListener('load', function() {
-                    try { read(this.responseType === 'json' ? this.response : JSON.parse(this.responseText)); } catch (e) {}
+            function byText(el) {
+                seed();
+                for (var i = 0; el && el !== document.body && i < 6; i++, el = el.parentElement) {
+                    var found = (el.innerText || '').split('\n').map(function(x) { return x.trim(); })
+                        .filter(function(x) { return Object.prototype.hasOwnProperty.call(index, x); });
+                    if (found.length) {
+                        if (found.length > 1) return null;
+                        var all = index[found[0]];
+                        var same = all.filter(function(x) { return x.sub && el.innerText.indexOf(x.sub) >= 0; });
+                        return { name: found[0], w: (same[0] || all[0]).w };
+                    }
+                }
+                return null;
+            }
+
+            // Permintaan atas nama akun yang login perlu tanda tangan dari cookie.
+            function signed() {
+                var m = document.cookie.match(/(?:^|; )(?:SAPISID|__Secure-3PAPISID)=([^;]+)/);
+                var headers = { 'content-type': 'application/json' };
+                if (!m || !window.crypto || !window.crypto.subtle) return Promise.resolve(headers);
+                var time = Math.floor(Date.now() / 1000);
+                var raw = new TextEncoder().encode(time + ' ' + m[1] + ' ' + location.origin);
+                return window.crypto.subtle.digest('SHA-1', raw).then(function(hash) {
+                    var hex = Array.prototype.map.call(new Uint8Array(hash), function(b) {
+                        return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+                    headers.authorization = 'SAPISIDHASH ' + time + '_' + hex;
+                    headers['x-goog-authuser'] = String(window.ytcfg.get('SESSION_INDEX') || 0);
+                    return headers;
                 });
-                return open.apply(this, arguments);
-            };
+            }
+
+            // Ketukan lagu atau tombol play: dibaca dari data elemennya.
+            window.addEventListener('click', function(event) {
+                var el = event.target;
+                if (!el || !el.closest || el.closest('ytmusic-menu-renderer,ytmusic-menu-popup-renderer')) return;
+                var play = !!el.closest('ytmusic-play-button-renderer,ytmusic-item-thumbnail-overlay-renderer');
+                // Tautan artis atau album tetap dibuka web.
+                var link = el.closest('a[href]');
+                if (!play && link && !/watch/.test(link.getAttribute('href'))) return;
+                for (var e = el, i = 0; e && e !== document.body && i < 10; i++, e = e.parentElement) {
+                    var d = e.data;
+                    if (!d) continue;
+                    var row = e.tagName === 'YTMUSIC-RESPONSIVE-LIST-ITEM-RENDERER';
+                    var card = e.tagName === 'YTMUSIC-TWO-ROW-ITEM-RENDERER';
+                    var w = watch(row ? d : (card && !play ? d.navigationEndpoint :
+                        [d.playNavigationEndpoint, d.navigationEndpoint, d.command, d.content, card ? d.thumbnailOverlay : null]), 0);
+                    if (w) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        var title = d.flexColumns && d.flexColumns[0].musicResponsiveListItemFlexColumnRenderer;
+                        load(w, text(title ? title.text : d.title));
+                        return;
+                    }
+                    if (row || card) break;
+                }
+                var hit = byText(el);
+                if (hit) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    load(hit.w, hit.name);
+                }
+            }, true);
+            // Cadangan: kalau web tetap membuka halaman pemutarnya, ambil ID dari alamatnya.
+            setInterval(function() {
+                if (location.pathname !== '/watch') return;
+                var q = new URLSearchParams(location.search);
+                if (q.get('v') || q.get('list')) load({ videoId: q.get('v'), playlistId: q.get('list') }, '');
+                if (history.length > 1) history.back(); else location.replace('/');
+            }, 400);
             var style = document.createElement('style');
             style.textContent = 'ytmusic-player-bar,ytmusic-mealbar-promo-renderer{display:none !important}';
             function add() { var p = document.head || document.documentElement; if (p) p.appendChild(style); }
