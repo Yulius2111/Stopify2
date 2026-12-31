@@ -76,6 +76,7 @@ object YtDownload {
      */
     suspend fun linkFor(context: Context, track: SpotifyTrack): String? =
         VideoPick.saved(context, track) ?: YtDefault.get(context, track.id)?.id
+            ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(track)?.id
             ?: VideoPick.proven(context, track)
             ?: com.shashwat.stopify.ui.player.AiLinks.find(track)
 

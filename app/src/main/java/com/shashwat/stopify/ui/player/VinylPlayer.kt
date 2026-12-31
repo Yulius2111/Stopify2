@@ -87,7 +87,8 @@ internal fun VinylLandscapePlayer(
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
     plusActive: Boolean = false,
-    onOwn: () -> Unit = {}
+    onOwn: () -> Unit = {},
+    onWeb: (() -> Unit)? = null
 ) {
     HideSystemBars()
 
@@ -243,11 +244,11 @@ internal fun VinylLandscapePlayer(
             ) { Text(if (syncOn) "Sync: ON" else "Sync: OFF", color = if (syncOn) SyncOnColor else Color.White, fontSize = 13.sp) }
         }
         androidx.compose.material3.IconButton(
-            onPlus,
+            onWeb ?: onPlus,
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 76.dp).size(48.dp),
-            enabled = canPick
+            enabled = canPick || onWeb != null
         ) {
-            LyricsSourceIcon(canPick, Modifier.size(28.dp))
+            LyricsSourceIcon(canPick || onWeb != null, Modifier.size(28.dp))
         }
         androidx.compose.material3.IconButton(
             onVideo,

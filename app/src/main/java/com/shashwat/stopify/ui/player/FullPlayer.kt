@@ -216,6 +216,7 @@ fun SimpFullPlayer(
     val links = remember { mutableStateMapOf<String, String>() } // id lagu ke id video; "" = tidak ketemu
     val videoScope = rememberCoroutineScope()
     fun linkOf(t: SpotifyTrack): String? = com.shashwat.stopify.data.VideoPick.saved(lyricsContext, t)
+        ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(t)?.id
         ?: links[t.id]
         ?: com.shashwat.stopify.data.VideoPick.proven(lyricsContext, t)
     val upNext = playbackQueue.firstOrNull()
@@ -242,18 +243,6 @@ fun SimpFullPlayer(
         aiPeek = false
         nearEndOf = null
         links.clear()
-    }
-    if (videoMode) {
-        Box(Modifier.zIndex(10f)) {
-            YtVideoLayer(
-                track, upNext, discText, onNext, onPrevious,
-                preferred = link,
-                nextLink = nextLink,
-                onNearEnd = { nearEndOf = track.id },
-                isFavorite = isFav,
-                onToggleFavorite = { onToggleFavorite(track) }
-            ) { closeVideo() }
-        }
     }
     fun openVideo() {
         if (videoMode) return
@@ -386,7 +375,26 @@ fun SimpFullPlayer(
     }
     val plusActive = shown != null && shown !== colorLyrics
     val lyricsOffset = offsetFor(shown)
+    if (videoMode) {
+        Box(Modifier.zIndex(10f)) {
+            YtVideoLayer(
+                track, upNext, discText, onNext, onPrevious,
+                preferred = link,
+                nextLink = nextLink,
+                onNearEnd = { nearEndOf = track.id },
+                isFavorite = isFav,
+                onToggleFavorite = { onToggleFavorite(track) },
+                lyrics = shown,
+                lyricsOffsetMs = lyricsOffset
+            ) { closeVideo() }
+        }
+    }
     val canPick = autoDone && !isLyricsLoading && (choice == "own" || (!hasWord && shown?.syncType == "LINE_SYNCED"))
+    // Lirik hanya teks: tombolnya tidak mati, dipakai mencari di LyricFind.
+    val textOnly = !canPick && !isLyricsLoading && shown?.let { s ->
+        s.lines.isNotEmpty() && (s.syncType == "UNSYNCED" || s.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE })
+    } == true
+    val searchWeb = { openLyricFind(lyricsContext, track.name, track.artist) }
     fun openSources() { if (canPick) showSources = true }
 
     // Dipakai di tampilan tegak maupun landscape.
@@ -472,6 +480,7 @@ fun SimpFullPlayer(
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
                 onVideo = { if (aiSearching) aiPeek = true else openVideo() },
                 canPick = canPick,
+                onWeb = if (textOnly) searchWeb else null,
                 plusActive = plusActive,
                 onPlus = { openSources() },
                 onOwn = { choose("own") },
@@ -703,8 +712,8 @@ fun SimpFullPlayer(
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { openInSync = false; showLyrics = true } }
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = canPick, role = androidx.compose.ui.semantics.Role.Button) { openSources() }, contentAlignment = Alignment.Center) {
-                        LyricsSourceIcon(canPick, Modifier.size(28.dp))
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = canPick || textOnly, role = androidx.compose.ui.semantics.Role.Button) { if (textOnly) searchWeb() else openSources() }, contentAlignment = Alignment.Center) {
+                        LyricsSourceIcon(canPick || textOnly, Modifier.size(28.dp))
                     }
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (aiSearching) aiPeek = true else openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }

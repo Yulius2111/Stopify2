@@ -153,6 +153,8 @@ internal fun YtVideoLayer(
     onNearEnd: () -> Unit, // sudah 60%: cari video lagu berikutnya
     isFavorite: Boolean, // love yang sama dengan pemutar utama
     onToggleFavorite: () -> Unit,
+    lyrics: com.shashwat.stopify.data.SpotifyColorLyrics? = null,
+    lyricsOffsetMs: Long = 0L,
     onClose: () -> Unit
 ) {
     val nextReady = !nextLink.isNullOrEmpty()
@@ -221,6 +223,7 @@ internal fun YtVideoLayer(
         mutableFloatStateOf((if (saved >= 0f) saved else if (own >= 0f) own else system).coerceIn(0.01f, 1f))
     }
     var dimming by remember { mutableStateOf(false) }
+    var lyricsOn by remember { mutableStateOf(boostPrefs.getBoolean("video_lyrics", true)) }
     fun applyBrightness(value: Float) {
         activity?.window?.let { it.attributes = it.attributes.apply { screenBrightness = value } }
     }
@@ -594,6 +597,34 @@ internal fun YtVideoLayer(
                 }
             )
         })
+        // Lirik karaoke di bawah; naik saat baris waktu muncul.
+        val running = lyrics?.takeIf { it.canRun() }
+        if (lyricsOn && running != null && clips == null && !playlists) {
+            val at = if (handed) (tick.time * 1000).toLong() else audio.currentPositionMs
+            key(track.id) {
+                VideoKaraokeLine(
+                    running, at + lyricsOffsetMs,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (showControls) 88.dp else 24.dp)
+                )
+            }
+        }
+        // Tombol lirik on/off, paling atas.
+        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), fadeIn(), fadeOut()) {
+            Box(
+                Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(enabled = running != null) {
+                        lyricsOn = !lyricsOn
+                        boostPrefs.edit().putBoolean("video_lyrics", lyricsOn).apply()
+                    }
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    if (running == null) "Lirik berjalan tidak ada" else if (lyricsOn) "Lirik: On" else "Lirik: Off",
+                    color = if (running != null && lyricsOn) Color(0xFFFFD60A) else Color.White.copy(alpha = 0.7f),
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold
+                )
+            }
+        }
         AnimatedVisibility(dimming, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), fadeIn(), fadeOut()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("☀", color = Color.White)
@@ -686,7 +717,7 @@ internal fun YtVideoLayer(
             }
         }
         // Boost suara video, tengah atas.
-        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopCenter).padding(top = 20.dp), fadeIn(), fadeOut()) {
+        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopCenter).padding(top = 60.dp), fadeIn(), fadeOut()) {
             Row(
                 Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                 verticalAlignment = Alignment.CenterVertically
@@ -700,7 +731,7 @@ internal fun YtVideoLayer(
                 }
             }
         }
-        notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 80.dp), color = Color.White) }
+        notice?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 120.dp), color = Color.White) }
         // Ketuk di luar panel menutupnya.
         if (playlists) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { playlists = false } })
         AnimatedVisibility(

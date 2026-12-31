@@ -99,7 +99,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
         if (existing != null && existing.state != DownloadState.FAILED) return
         val activeClient = clientOverride ?: client
         // Dicoba ulang dari daftar unduhan: tetap pakai sumber yang sama.
-        val fromYouTube = youtube || existing?.youtube == true
+        val fromYouTube = youtube || existing?.youtube == true || track.uri.startsWith("youtube:")
         if (activeClient == null) {
             _downloadStatusMessage.value = "Download failed: Spotify client not ready"
             return

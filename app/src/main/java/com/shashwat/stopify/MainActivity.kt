@@ -546,7 +546,7 @@ fun SimpMusicApp(
             return false
         }
         // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.
-        com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.let { saved ->
+        (com.shashwat.stopify.data.YtDefault.get(appContext, track.id) ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(track))?.let { saved ->
             val found = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
                 com.shashwat.stopify.data.YtAudio.find(track, client, saved.id)
             }
@@ -556,6 +556,7 @@ fun SimpMusicApp(
                 return true
             }
         }
+        if (track.uri.startsWith("youtube:")) return false // tidak ada di Spotify
         statusLog = "Resolving stream for '${track.name}'..."
         if (forceFreshToken) SpotifyTokenManager.awaitTokenRefresh(appContext, client)
         // First failure usually means an expired session token: renew it silently and retry once.
@@ -697,6 +698,7 @@ fun SimpMusicApp(
             val found = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                 // Default lama dicoba dulu; kalau sudah mati, cari lagi.
                 val saved = com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.id
+                    ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(track)?.id
                     ?: com.shashwat.stopify.data.VideoPick.lastUsed(appContext, track)
                 if (videoId != null) com.shashwat.stopify.data.YtAudio.find(track, client, videoId)
                 else saved?.let { com.shashwat.stopify.data.YtAudio.find(track, client, it) }
@@ -995,7 +997,7 @@ fun SimpMusicApp(
                 val url = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
                 else if (local != null) android.net.Uri.fromFile(local).toString()
                 else com.shashwat.stopify.data.YtFiles.uriFor(appContext, n.id)?.toString()
-                    ?: com.shashwat.stopify.data.YtDefault.get(appContext, n.id)
+                    ?: (com.shashwat.stopify.data.YtDefault.get(appContext, n.id) ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(n))
                     ?.let { com.shashwat.stopify.data.YtAudio.find(n, client, it.id)?.url }
                     ?: client.resolveTrackAudioStream(n.uri).getOrNull()
                 if (url != null && player.playbackState.value.currentTrack?.id == cur.id) {
@@ -1088,6 +1090,10 @@ fun SimpMusicApp(
         com.shashwat.stopify.ui.screens.SpotifyLink.onPlayContext = { list, index, shuffle ->
             isShuffle = false
             playContext(list, index, shuffle)
+        }
+        com.shashwat.stopify.ui.screens.YtMusicLink.onPlay = { list, index ->
+            isShuffle = false
+            playContext(list, index, false)
         }
         com.shashwat.stopify.ui.screens.SpotifyLink.onPlay = { list, index ->
             isShuffle = false

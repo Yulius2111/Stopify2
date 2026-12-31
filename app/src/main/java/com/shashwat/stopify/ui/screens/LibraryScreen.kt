@@ -105,6 +105,7 @@ private fun GlassTab(
 }
 
 enum class LibraryFilter(val label: String) {
+    YTMUSIC("YT Music"),
     PLAYLISTS("Discovery"),
     ALL("All"),
     DEVICE("Local"),
@@ -283,7 +284,10 @@ fun SimpLibraryScreen(
 
     // Playlist Discovery dibuka lewat link-nya di web; back pulang ke Home.
     fun openPlaylist(playlist: SpotifyPlaylistSummary) {
-        if (playlist.ownerName == PlaylistStore.DISCOVERY && !com.shashwat.stopify.data.Offline.active) {
+        if (playlist.ownerName == com.shashwat.stopify.ui.screens.YtMusicLink.OWNER) {
+            YtMusicLink.open(playlist.id)
+            coroutineScope.launch { pager.scrollToPage(LibraryFilter.YTMUSIC.ordinal) }
+        } else if (playlist.ownerName == PlaylistStore.DISCOVERY && !com.shashwat.stopify.data.Offline.active) {
             DiscoveryHost.openFromHome(playlist.id)
             coroutineScope.launch { pager.scrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
         } else onPlayCollection(playlist.uri, playlist.name)
@@ -413,7 +417,7 @@ fun SimpLibraryScreen(
         // Tiap tab satu halaman: ikut jari, mengecil sedikit saat digeser.
         HorizontalPager(
             state = pager,
-            userScrollEnabled = !isSearchExpanded && pager.settledPage != LibraryFilter.PLAYLISTS.ordinal,
+            userScrollEnabled = !isSearchExpanded && pager.settledPage > LibraryFilter.PLAYLISTS.ordinal,
             // Dari Home, Discovery disiapkan lebih dulu supaya tidak berkedip saat dibuka.
             beyondViewportPageCount = if (pager.settledPage == LibraryFilter.ALL.ordinal) 1 else 0,
             modifier = Modifier.fillMaxSize()) { page ->
@@ -485,6 +489,17 @@ fun SimpLibraryScreen(
                     onlineResults({ top(selectedFilter) }, searchQuery) { searchQuery = it }
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
+                } else if (selectedFilter == LibraryFilter.YTMUSIC) {
+                    val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
+                    YtMusicTab(
+                        backEnabled && !isSearchExpanded && pager.settledPage == LibraryFilter.YTMUSIC.ordinal,
+                        onSwipe = { pager.dispatchRawDelta(it) },
+                        onSwipeEnd = { velocity ->
+                            val moved = pager.currentPage + pager.currentPageOffsetFraction
+                            val next = if (velocity < -edge || (moved > 0.35f && velocity <= edge)) 1 else 0
+                            coroutineScope.launch { pager.animateScrollToPage(next) }
+                        }
+                    )
                 } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
                     SpotifyDiscovery(client, pager, backEnabled && !isSearchExpanded)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
@@ -1595,7 +1610,8 @@ private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.f
                 val here = LibraryFilter.PLAYLISTS.ordinal
                 val moved = pager.currentPage + pager.currentPageOffsetFraction - here
                 val next = velocity < -fling || (moved > 0.35f && velocity <= fling)
-                scope.launch { pager.animateScrollToPage(if (next) here + 1 else here) }
+                val previous = velocity > fling || (moved < -0.35f && velocity >= -fling)
+                scope.launch { pager.animateScrollToPage(if (next) here + 1 else if (previous) here - 1 else here) }
             }
         )
     }
