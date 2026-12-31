@@ -130,10 +130,13 @@ fun FullScreenLyricsViewer(
 
     val listState = rememberLazyListState()
     val canSync = lyrics != null && lyrics.lines.isNotEmpty()
+    val wordSynced = remember(lyrics) { lyrics != null && com.shashwat.stopify.data.LyricsParsers.level(lyrics.lines, 0L) == 2 }
     // Menyala sendiri selama masih ada baris yang belum punya waktu.
     var syncMode by remember(track.id, canSync) {
         mutableStateOf(canSync && (startSync || lyrics!!.let { l -> l.syncType == "UNSYNCED" || l.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE } }))
     }
+
+    LaunchedEffect(wordSynced, syncMode) { if (wordSynced) syncMode = false }
 
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0) {
@@ -184,7 +187,7 @@ fun FullScreenLyricsViewer(
                     }
                 }
 
-                if (canSync) {
+                if (canSync && !wordSynced) {
                     Text(
                         if (syncMode) "Sync: ON" else "Sync: OFF",
                         color = titleColor, fontSize = 13.sp,

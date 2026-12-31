@@ -43,6 +43,7 @@ import kotlin.math.sqrt
 private const val STIFFNESS = 75f           // pegas sedikit melewati target lalu kembali (rasio redam 0,8)
 private const val STAGGER = 0.055f          // jeda antar baris (detik), membentuk gelombang
 private val HEADROOM = 180.dp               // ruang di atas layar agar baris lama tidak hilang mendadak
+private val BLEED = 24.dp                   // ruang samping supaya blur tidak terpotong
 
 /** Posisi lagu yang diperbarui tiap frame dan tidak mundur karena laporan pemutar yang telat. */
 @Composable
@@ -137,6 +138,13 @@ internal fun AppleLyricsList(
 
     BoxWithConstraints(
         modifier
+            // Area gambar dilebarkan ke kiri-kanan; posisi teksnya tetap.
+            .layout { measurable, constraints ->
+                val side = BLEED.roundToPx()
+                val wide = constraints.maxWidth + side * 2
+                val placed = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+                layout(constraints.maxWidth, placed.height) { placed.place(-side, 0) }
+            }
             .clipToBounds()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -150,7 +158,7 @@ internal fun AppleLyricsList(
         val height = maxHeight
         LazyColumn(
             state = state,
-            contentPadding = PaddingValues(top = HEADROOM + height * anchor, bottom = height),
+            contentPadding = PaddingValues(start = BLEED, end = BLEED, top = HEADROOM + height * anchor, bottom = height),
             modifier = Modifier.layout { measurable, constraints ->
                 val extra = HEADROOM.roundToPx()
                 val full = constraints.maxHeight + extra

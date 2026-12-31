@@ -161,14 +161,20 @@ fun SimpFullPlayer(
         isLyricsLoading = false
     }
     val offsets = remember { lyricsContext.getSharedPreferences("lyrics_offset", 0) }
-    var lyricsOffset by remember(track.id) { mutableLongStateOf(offsets.getLong(track.id, 0L)) }
+    // Geseran default +0,5 untuk lirik sinkron. Awalan "o2:" membuat simpanan lama tidak dipakai.
+    val offsetKey = "o2:${track.id}"
+    var customOffset by remember(track.id) {
+        mutableStateOf(if (offsets.contains(offsetKey)) offsets.getLong(offsetKey, 0L) else null)
+    }
+    fun offsetFor(lyrics: SpotifyColorLyrics?): Long = customOffset
+        ?: if (lyrics?.syncType == "LINE_SYNCED" && lyrics.providerDisplayName != "Buatan sendiri") 500L else 0L
     var showLyricsSearch by remember { mutableStateOf(false) }
     var showYouTube by remember(track.id) { mutableStateOf(false) }
     val ytVersion = com.shashwat.stopify.data.YtDefault.version
     val ytDefault = remember(track.id, ytVersion) { com.shashwat.stopify.data.YtDefault.get(lyricsContext, track.id) }
     fun setOffset(value: Long) {
-        lyricsOffset = value
-        offsets.edit().putLong(track.id, value).apply()
+        customOffset = value
+        offsets.edit().putLong(offsetKey, value).apply()
         if (value != 0L) com.shashwat.stopify.data.LyricsFinder.markAdjusted(lyricsContext, track)
     }
     val collapseNow by rememberUpdatedState(onCollapse)
@@ -277,6 +283,7 @@ fun SimpFullPlayer(
     var choice by remember(track.id) { mutableStateOf(choices.getString(track.id, "").orEmpty()) }
     fun stampLine(index: Int) {
         colorLyrics?.let { old ->
+            val lyricsOffset = offsetFor(old)
             val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
             player.updateProgress()
             // 200 ms: kira-kira jeda reaksi jari.
@@ -302,7 +309,9 @@ fun SimpFullPlayer(
             }
             val made = old.copy(syncType = "LINE_SYNCED", lines = lines, providerDisplayName = "Buatan sendiri")
             colorLyrics = made
-            setOffset(0L)
+            customOffset = null
+            offsets.edit().remove(offsetKey).apply()
+            com.shashwat.stopify.data.LyricsFinder.markAdjusted(lyricsContext, track)
             choice = "own"
             choices.edit().putString(track.id, "own").apply()
             com.shashwat.stopify.data.LyricsFinder.save(lyricsContext, track.id, made)
@@ -376,6 +385,7 @@ fun SimpFullPlayer(
         else -> plusLyrics ?: colorLyrics
     }
     val plusActive = shown != null && shown !== colorLyrics
+    val lyricsOffset = offsetFor(shown)
     val canPick = autoDone && !isLyricsLoading && (choice == "own" || (!hasWord && shown?.syncType == "LINE_SYNCED"))
     fun openSources() { if (canPick) showSources = true }
 

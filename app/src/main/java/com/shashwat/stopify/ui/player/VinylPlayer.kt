@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -92,7 +93,9 @@ internal fun VinylLandscapePlayer(
 
     // Mode sync langsung di layar ini; mati lagi saat ganti lagu.
     var syncMode by remember(trackId) { mutableStateOf(false) }
-    val syncOn = syncMode && canSync
+    // Sudah per kata: sync manual tidak diperlukan, tombolnya disembunyikan.
+    val wordSynced = remember(lines) { com.shashwat.stopify.data.LyricsParsers.level(lines, 0L) == 2 }
+    val syncOn = syncMode && canSync && !wordSynced
     androidx.activity.compose.BackHandler(enabled = syncOn) { syncMode = false }
 
     val next by rememberUpdatedState(onNext)
@@ -125,7 +128,8 @@ internal fun VinylLandscapePlayer(
         // Every size follows one unit so the proportions hold on any landscape screen.
         val u = min(maxHeight, maxWidth * 0.45f)
         val top = (maxHeight - u) / 2
-        val cx = u * 0.43f
+        // Piringan digeser ke kiri sampai lingkaran cover menyentuh tepi layar.
+        val cx = u * 0.275f
         val cy = top + u * 0.382f
         val label = u * 0.55f
 
@@ -162,7 +166,10 @@ internal fun VinylLandscapePlayer(
             }
         }
 
-        Canvas(Modifier.fillMaxSize()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+        Canvas(Modifier.fillMaxSize()) {
+            // Lengan ikut bergeser sejauh piringan.
+            translate(left = (cx - u * 0.43f).toPx()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+        }
 
         // Swipe the record sideways for previous / next, or down to close.
         Box(
@@ -223,14 +230,16 @@ internal fun VinylLandscapePlayer(
         }
 
         // Sync manual (cap waktu per baris), terpisah dari tombol Lyrics+.
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 128.dp).height(48.dp)
-                .clickable {
-                    if (!canSync) onFindLyrics()
-                    else { if (plusActive) onOwn(); syncMode = !syncMode }
-                },
-            contentAlignment = Alignment.Center
-        ) { Text(if (syncOn) "Sync: ON" else "Sync: OFF", color = if (syncOn) SyncOnColor else Color.White, fontSize = 13.sp) }
+        if (!wordSynced) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 128.dp).height(48.dp)
+                    .clickable {
+                        if (!canSync) onFindLyrics()
+                        else { if (plusActive) onOwn(); syncMode = !syncMode }
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text(if (syncOn) "Sync: ON" else "Sync: OFF", color = if (syncOn) SyncOnColor else Color.White, fontSize = 13.sp) }
+        }
         androidx.compose.material3.IconButton(
             onPlus,
             Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 76.dp).size(48.dp),
@@ -449,6 +458,18 @@ private fun HideSystemBars() {
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
+        // Isi juga area kamera, supaya tidak ada pita hitam di samping.
+        val oldCutout = if (android.os.Build.VERSION.SDK_INT >= 28) window?.attributes?.layoutInDisplayCutoutMode else null
+        if (android.os.Build.VERSION.SDK_INT >= 28) window?.let {
+            it.attributes = it.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        onDispose {
+            bars?.show(WindowInsetsCompat.Type.systemBars())
+            if (android.os.Build.VERSION.SDK_INT >= 28 && oldCutout != null) window?.let {
+                it.attributes = it.attributes.apply { layoutInDisplayCutoutMode = oldCutout }
+            }
+        }
     }
 }

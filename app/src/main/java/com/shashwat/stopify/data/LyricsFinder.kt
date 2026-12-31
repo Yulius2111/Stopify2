@@ -78,7 +78,7 @@ object LyricsFinder {
     fun manualTracks(context: Context): List<SpotifyTrack> = entries(context)
         .filter {
             val id = it.optString("id")
-            context.getSharedPreferences("lyrics_offset", 0).getLong(id, 0L) != 0L ||
+            context.getSharedPreferences("lyrics_offset", 0).getLong("o2:$id", 0L) != 0L ||
                 read(fileFor(context, id))?.providerDisplayName == "Buatan sendiri"
         }
         .map {
