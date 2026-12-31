@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 
-internal data class DiscText(val title: String, val artist: String, val offline: Boolean)
+internal data class DiscText(val title: String, val artist: String, val offline: Boolean, val kbps: Int? = null)
 
 /** "JUDUL • Artis • online/offline" melengkung di busur kiri-bawah piringan, ikut berputar. */
 internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: DiscText, accent: Color, alpha: Float = 1f) {
@@ -31,10 +31,11 @@ internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: Disc
     val base = r * 0.84f
     val longest = base * Math.toRadians(250.0).toFloat()
     val status = if (text.offline) "offline" else "online"
+    val rate = text.kbps?.let { " • ${it}kbps" }.orEmpty()
     var title = text.title.uppercase()
     var artist = text.artist
     fun head() = "$title • $artist • "
-    fun width() = paint.measureText(head() + status)
+    fun width() = paint.measureText(head() + status + rate)
     // Terlalu panjang: huruf dikecilkan dulu, baru nama dipotong.
     if (width() > longest) paint.textSize *= (longest / width()).coerceAtLeast(0.75f)
     while (width() > longest && title.length > 4) title = title.dropLast(2).trimEnd() + "…"
@@ -56,5 +57,7 @@ internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: Disc
         val start = paint.measureText(head())
         paint.color = if (text.offline) muted else green
         canvas.nativeCanvas.drawTextOnPath(status, path, start, 0f, paint)
+        paint.color = muted
+        canvas.nativeCanvas.drawTextOnPath(rate, path, start + paint.measureText(status), 0f, paint)
     }
 }

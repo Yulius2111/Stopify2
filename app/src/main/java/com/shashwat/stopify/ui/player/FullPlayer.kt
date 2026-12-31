@@ -208,6 +208,17 @@ fun SimpFullPlayer(
         )
     }
 
+    // Bitrate untuk tulisan di piringan; dicek lagi sampai pemutar mengetahuinya.
+    val kbps by produceState<Int?>(null, track.id, playbackState.isBuffering) {
+        value = null
+        val player = com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext)
+        repeat(10) {
+            value = player.bitrateKbps(track.id)
+            if (value != null) return@produceState
+            kotlinx.coroutines.delay(1_000L)
+        }
+    }
+
     // Tombol video: langsung ke layar video landscape (cover berputar) selagi link dicari.
     // Link dicari satu lagu saja; lagu berikutnya baru dicari setelah video ditonton 60%.
     val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -388,8 +399,8 @@ fun SimpFullPlayer(
     val hasWord = plusLyrics?.let { com.shashwat.stopify.data.LyricsParsers.level(it.lines, track.durationMs) == 2 } == true
     val shown = when {
         choice == "own" -> colorLyrics
-        hasWord -> plusLyrics
         choice == "pick" && picked != null -> picked
+        hasWord -> plusLyrics
         choice == "color" -> colorLyrics
         else -> plusLyrics ?: colorLyrics
     }
@@ -407,14 +418,14 @@ fun SimpFullPlayer(
             ) { closeVideo() }
         }
     }
-    val canPick = autoDone && !isLyricsLoading && (choice == "own" || (!hasWord && shown?.syncType == "LINE_SYNCED"))
-    // Lirik hanya teks: tombolnya tidak mati, dipakai mencari di LyricFind.
-    val textOnly = !canPick && !isLyricsLoading && shown?.let { s ->
-        s.lines.isNotEmpty() && (s.syncType == "UNSYNCED" || s.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE })
-    } == true
     var showLyricFind by remember(track.id) { mutableStateOf(false) }
     val searchWeb = { showLyricFind = true }
-    fun openSources() { if (canPick) showSources = true }
+    fun openSources() { showSources = true }
+    // Sinkron manual: teks yang sedang dipilih ikut dipakai, bukan kembali ke sumber lama.
+    fun takeOwn() {
+        if (choice == "pick") shown?.let { colorLyrics = it }
+        choose("own")
+    }
 
     // Dipakai di tampilan tegak maupun landscape.
     @Composable
@@ -428,7 +439,6 @@ fun SimpFullPlayer(
                 color = colorLyrics,
                 current = shown,
                 onAuto = { choose(""); showSources = false },
-                onColor = { choose("color"); showSources = false },
                 onPick = {
                     picked = it
                     com.shashwat.stopify.data.WordLyrics.savePick(lyricsContext, track.id, it)
@@ -468,7 +478,7 @@ fun SimpFullPlayer(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                onStamp = { if (plusActive) choose("own") else stampLine(it) }
+                onStamp = { if (plusActive) takeOwn() else stampLine(it) }
             )
         }
     }
@@ -478,7 +488,7 @@ fun SimpFullPlayer(
         Box(modifier) {
             VinylLandscapePlayer(
                 coverUrl = track.coverUrl,
-                discText = discText,
+                discText = discText.copy(kbps = kbps),
                 look = look,
                 lines = shown?.lines.orEmpty(),
                 lyricsLoading = isLyricsLoading,
@@ -494,17 +504,17 @@ fun SimpFullPlayer(
                 onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                onStamp = { if (plusActive) choose("own") else stampLine(it) },
+                onStamp = { if (plusActive) takeOwn() else stampLine(it) },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
                 // Tunggu geser keluar selesai dulu, supaya layar video tidak dipakai ulang setengah jalan.
                 onVideo = { if (aiSearching) aiPeek = true else openVideo() },
-                canPick = canPick,
-                onWeb = if (textOnly) searchWeb else null,
+                canPick = true,
+                onWeb = null,
                 plusActive = plusActive,
                 onPlus = { openSources() },
-                onOwn = { choose("own") },
+                onOwn = { takeOwn() },
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) searchWeb() },
@@ -532,7 +542,7 @@ fun SimpFullPlayer(
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
         if (plusActive) AppleBackdrop(track.coverUrl)
-        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText) { sheet.value }
+        RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText.copy(kbps = kbps)) { sheet.value }
 
         val density = LocalDensity.current
         val headerPx = WindowInsets.statusBars.getTop(density) + with(density) { MiniHeader.toPx() }
@@ -677,7 +687,10 @@ fun SimpFullPlayer(
             // ---- Transport ----
             // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol. Di sebelahnya label YouTube.
             val found = shown?.takeIf { it.lines.isNotEmpty() }
-            if (found != null || ytDefault != null) {
+            val source = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
+                com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)
+            }
+            if (found != null || ytDefault != null || source != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (found != null) {
                         Text(
@@ -690,7 +703,8 @@ fun SimpFullPlayer(
                             Box(Modifier.padding(end = 6.dp).size(8.dp).background(accent, CircleShape))
                         }
                     }
-                    if (ytDefault != null) YouTubeBadge { showYouTube = true }
+                    if (source != null) SourceBadge(source, if (ytDefault != null) ({ showYouTube = true }) else null)
+                    else if (ytDefault != null) YouTubeBadge { showYouTube = true }
                 }
                 Spacer(Modifier.height(5.dp))
             } else Spacer(Modifier.height(12.dp))
@@ -733,8 +747,8 @@ fun SimpFullPlayer(
                     Box(Modifier.align(Alignment.Center)) { LyricsChip("MORE  ↗", accent) { openInSync = false; showLyrics = true } }
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = canPick || textOnly, role = androidx.compose.ui.semantics.Role.Button) { if (textOnly) searchWeb() else openSources() }, contentAlignment = Alignment.Center) {
-                        LyricsSourceIcon(canPick || textOnly, Modifier.size(28.dp))
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { openSources() }, contentAlignment = Alignment.Center) {
+                        LyricsSourceIcon(true, Modifier.size(28.dp))
                     }
                     ImmBare(PlayerIcons.Video, "Video", 30.dp, 44.dp, { if (aiSearching) aiPeek = true else openVideo() }, tint = Color.White.copy(alpha = blinkAlpha(aiSearching)))
                 }
@@ -809,6 +823,19 @@ fun SimpFullPlayer(
         YouTubeSheet()
 
         LyricsSheets()
+    }
+}
+
+/** Label kecil sumber audio: hijau untuk Spotify, merah untuk YouTube. */
+@Composable
+private fun SourceBadge(label: String, onClick: (() -> Unit)?) {
+    Box((if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 4.dp, vertical = 2.dp)) {
+        Text(
+            label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                .background(if (label.startsWith("YouTube")) Color(0xFFD32F2F) else Color(0xFF1B8F3E))
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+        )
     }
 }
 

@@ -73,15 +73,72 @@ object WordLyrics {
         best
     }
 
-    /** Pilihan per baris untuk daftar manual; yang tidak punya lirik tidak ikut. */
-    suspend fun lineOptions(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): List<SpotifyColorLyrics> =
-        coroutineScope {
-            val tidy = SongKey.tidy(track)
-            val unison = async(Dispatchers.IO) { runCatching { unison(client, tidy) }.getOrNull() }
-            val plus = async { runCatching { LyricsPlus.find(context, tidy, track.durationMs) }.getOrNull() }
-            val kugou = async { runCatching { KuGou.find(tidy)?.let { KuGou.perLine(it) } }.getOrNull() }
-            listOfNotNull(plus.await(), unison.await(), kugou.await()).filter { level(it, track) > 0 }
+    /** Semua sumber untuk daftar manual. Ditanya bersamaan; tiap hasil langsung dikirim ke [onFound]. */
+    suspend fun allOptions(
+        context: Context, client: SpotifyWebClient?, track: SpotifyTrack, fresh: Boolean, onFound: (SpotifyColorLyrics) -> Unit
+    ) = coroutineScope<Unit> {
+        val tidy = SongKey.tidy(track)
+        fun ask(source: suspend () -> SpotifyColorLyrics?) = launch {
+            val found = try {
+                withTimeoutOrNull(20_000) { source() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (found != null && found.lines.any { it.words.isNotBlank() }) onFound(found)
         }
+        ask { LyricsPlus.find(context, tidy, track.durationMs, fresh) }
+        ask { withContext(Dispatchers.IO) { unison(client, tidy) } }
+        ask { KuGou.find(tidy) }
+        ask { withContext(Dispatchers.IO) { lrclib(tidy) } }
+        // Lewat Spotify; penyedianya biasanya Musixmatch.
+        ask {
+            if (client == null || LocalMusic.isLocal(track.uri)) null
+            else client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.let {
+                it.copy(providerDisplayName = "Spotify (${it.providerDisplayName})")
+            }
+        }
+        ask {
+            withContext(Dispatchers.IO) {
+                YtmLyrics.find(LyricsFinder.clean(tidy.name), tidy.artist, track.durationMs / 1000)
+                    ?.let { YtmLyrics.text(it.videoId) }?.let { YtmLyrics.lyrics(it) }
+            }
+        }
+    }
+
+    private fun scanFolder(context: Context, trackId: String) =
+        File(context.filesDir, "wordlyrics/scan/" + trackId.replace('/', '_'))
+
+    /** Hasil scan terakhir; null = lagu ini belum pernah selesai di-scan. */
+    fun readScan(context: Context, trackId: String): List<SpotifyColorLyrics>? {
+        val folder = scanFolder(context, trackId)
+        if (!File(folder, "done").exists()) return null
+        return folder.listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull { read(it, picked = true) }
+    }
+
+    fun saveScan(context: Context, trackId: String, found: List<SpotifyColorLyrics>) {
+        runCatching {
+            val folder = scanFolder(context, trackId).apply { deleteRecursively(); mkdirs() }
+            found.forEachIndexed { i, lyrics -> write(File(folder, "$i.json"), lyrics) }
+            // Kalau kosong (mis. tidak ada internet), lain kali di-scan lagi.
+            if (found.isNotEmpty()) File(folder, "done").createNewFile()
+        }
+    }
+
+    /** LRCLIB: LRC per baris kalau ada, kalau tidak teks biasa. */
+    private fun lrclib(track: SpotifyTrack): SpotifyColorLyrics? {
+        val body = get(
+            Uri.parse("https://lrclib.net/api/search").buildUpon()
+                .appendQueryParameter("track_name", LyricsFinder.clean(track.name))
+                .appendQueryParameter("artist_name", track.artist.substringBefore(',').trim())
+        ) ?: return null
+        val array = JSONArray(body)
+        val seconds = track.durationMs / 1000
+        val hits = (0 until array.length()).map { array.getJSONObject(it) }
+            .filter { seconds <= 0 || abs(it.optLong("duration") - seconds) <= 5 }
+        fun field(row: JSONObject, key: String) = if (row.isNull(key)) "" else row.optString(key)
+        val synced = hits.firstNotNullOfOrNull { field(it, "syncedLyrics").ifBlank { null } }
+        if (synced != null) return lyrics("LRCLIB", LyricsParsers.lrc(synced))
+        val plain = hits.firstNotNullOfOrNull { field(it, "plainLyrics").ifBlank { null } } ?: return null
+        return SpotifyColorLyrics("UNSYNCED", plain.lines().map { SpotifyLyricLine(0L, it.trim()) }, 0, 0, 0, "LRCLIB")
+    }
 
     private fun share(folder: File, track: SpotifyTrack, lyrics: SpotifyColorLyrics) {
         SongKey.target(folder, track)?.let { if (!it.exists()) write(it, lyrics) }
@@ -93,7 +150,7 @@ object WordLyrics {
     /** Sumber yang dipilih sendiri, disimpan supaya bisa dipakai offline. */
     fun savePick(context: Context, trackId: String, lyrics: SpotifyColorLyrics) = write(pickFile(context, trackId), lyrics)
 
-    fun readPick(context: Context, trackId: String): SpotifyColorLyrics? = read(pickFile(context, trackId))
+    fun readPick(context: Context, trackId: String): SpotifyColorLyrics? = read(pickFile(context, trackId), picked = true)
 
     private fun level(lyrics: SpotifyColorLyrics, track: SpotifyTrack) =
         LyricsParsers.level(lyrics.lines, track.durationMs)
@@ -150,14 +207,14 @@ object WordLyrics {
                         .put("p", parts).put("o", line.secondVoice).put("c", line.credit ?: "")
                 )
             }
-            file.writeText(JSONObject().put("by", value.providerDisplayName).put("lines", lines).toString())
+            file.writeText(JSONObject().put("by", value.providerDisplayName).put("type", value.syncType).put("lines", lines).toString())
         }
     }
 
-    private fun read(file: File): SpotifyColorLyrics? = runCatching {
+    private fun read(file: File, picked: Boolean = false): SpotifyColorLyrics? = runCatching {
         val json = JSONObject(file.readText())
         val rows = json.getJSONArray("lines")
-        if (json.getString("by") == "LRCLIB") return null
+        if (!picked && json.getString("by") == "LRCLIB") return null
         val lines = (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             val saved = row.getJSONArray("p")
@@ -170,6 +227,6 @@ object WordLyrics {
                 row.getString("c").ifEmpty { null }
             )
         }
-        lyrics(json.getString("by"), lines)
+        lyrics(json.getString("by"), lines).copy(syncType = json.optString("type", "LINE_SYNCED"))
     }.getOrNull()
 }

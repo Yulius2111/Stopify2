@@ -140,10 +140,47 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         }
     }
 
+    // id lagu -> alamat audio yang benar-benar dipakai, untuk label sumber di pemutar.
+    private val audioUsed = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+
+    /** "YouTube1" = streaming YouTube, "YouTube2" = hasil Download YT, "Spotitfy" = Spotify; null = file sendiri. */
+    fun sourceLabel(track: SpotifyTrack): String? {
+        val uri = audioUsed[track.id] ?: return null
+        val spotifyFile = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(track.id)
+        return when {
+            uri.host?.endsWith("googlevideo.com") == true -> "YouTube1"
+            uri == com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) -> "YouTube2"
+            spotifyFile != null && uri == Uri.fromFile(spotifyFile) -> "Spotitfy"
+            com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) -> null
+            uri.scheme == "http" || uri.scheme == "https" -> "Spotitfy"
+            else -> null
+        }
+    }
+
+    /** Bitrate lagu yang sedang diputar; null = belum diketahui. Panggil dari main thread. */
+    fun bitrateKbps(trackId: String): Int? = runCatching {
+        val player = exoPlayer ?: return null
+        if (player.currentMediaItem?.mediaId != trackId) return null
+        val uri = audioUsed[trackId] ?: return null
+        // Link YouTube membawa ukuran (clen, byte) dan durasi (dur, detik).
+        val size = if (uri.isHierarchical) uri.getQueryParameter("clen")?.toLongOrNull() else null
+        val seconds = if (uri.isHierarchical) uri.getQueryParameter("dur")?.toDoubleOrNull() else null
+        if (size != null && seconds != null && seconds > 0) return (size * 8 / seconds / 1000).toInt()
+        val format = player.audioFormat
+        val declared = format?.let { if (it.averageBitrate > 0) it.averageBitrate else it.peakBitrate } ?: 0
+        if (declared > 0) return declared / 1000
+        // File di HP: ukuran dibagi durasi.
+        if (uri.scheme != "file" && uri.scheme != "content") return null
+        val bytes = appContext.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: return null
+        val ms = player.duration
+        if (bytes > 0 && ms > 0) (bytes * 8 / ms).toInt() else null
+    }.getOrNull()
+
     private fun buildMediaItem(track: SpotifyTrack, audioUrl: String, accessToken: String, clientToken: String?): MediaItem {
         val localAudio = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(track.id)
         val effectiveAudioUri = if (localAudio != null && localAudio.exists()) Uri.fromFile(localAudio) else Uri.parse(audioUrl)
 
+        audioUsed[track.id] = effectiveAudioUri
         val drmHeaders = mapOf(
             "authorization" to "Bearer $accessToken",
             "client-token" to (clientToken?.ifEmpty { null } ?: SpotifyWebClient.CLIENT_TOKEN),
