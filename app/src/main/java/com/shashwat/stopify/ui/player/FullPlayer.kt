@@ -555,7 +555,7 @@ fun SimpFullPlayer(
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
 
-    val shelf = remember { ShelfState() }
+    val shelf = coverShelf
     shelf.playing = playbackState.isPlaying
     shelf.onPlay = { item -> if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track) }
     shelf.build = {
@@ -564,6 +564,8 @@ fun SimpFullPlayer(
             playbackQueue.take(20).mapIndexed { i, t -> ShelfItem(t, i) }
         list to old.size
     }
+    val shelfKey = track.uri + playbackQueue.take(20).joinToString { it.uri }
+    LaunchedEffect(shelfKey, shelf.visible) { if (!shelf.visible) { kotlinx.coroutines.delay(300); shelf.prepare() } }
     LaunchedEffect(sheetShown) { if (sheetShown && shelf.visible) shelf.close() }
 
     BoxWithConstraints(

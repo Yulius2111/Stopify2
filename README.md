@@ -10,6 +10,15 @@
 
 ## Catatan update (kumulatif)
 
+### 223
+- 3D rak CD dibatasi sekitar 25 fps.
+
+### 222
+- Optimasi untuk Tecno Spark 30C: cover tersimpan (maks 30) tidak dimuat ulang walau diacak, hanya yang terlihat digambar, diam = tidak menggambar, maks 60 fps, resolusi 3D 1,5x.
+
+### 221
+- Rak CD lebih ringan: 3 cover siaga di memori, sekitar 10 dimuat sambil jalan, yang jauh dilepas; tiap gambar hanya menggambar ulang kotaknya sendiri; cover diperkecil.
+
 ### 220
 - Perbaikan hasil simulasi: rak CD bisa langsung menutup sendiri sebelum geseran diterima.
 

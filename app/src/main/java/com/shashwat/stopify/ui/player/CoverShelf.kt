@@ -2,6 +2,8 @@ package com.shashwat.stopify.ui.player
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +22,7 @@ import com.shashwat.stopify.R
 import com.shashwat.stopify.data.SpotifyTrack
 import org.json.JSONArray
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.net.URL
 
 /** queueIndex < 0 = riwayat atau lagu sekarang. */
@@ -35,7 +38,7 @@ internal class ShelfState {
     var playing = false
     var web: WebView? = null
     private var loaded = false
-    private var generation = 0
+    private var sent = ""
     private val pending = mutableListOf<String>()
 
     private fun js(code: String) {
@@ -48,38 +51,46 @@ internal class ShelfState {
         pending.clear()
     }
 
+    /** Dipanggil saat pemutar diam: 3 cover disiapkan duluan. */
+    fun prepare() {
+        if (visible) return
+        val (list, now) = build()
+        if (list.isEmpty()) return
+        items = list
+        val data = JSONArray()
+        list.forEach {
+            data.put(JSONArray().put(it.track.uri).put(it.track.name).put(it.track.artist)
+                .put("/cover?u=" + Uri.encode(it.track.coverUrl.orEmpty())))
+        }
+        val code = "siapkan($data,$now)"
+        if (code != sent) { sent = code; js(code) }
+    }
+
     fun begin() {
         if (!visible) {
-            val (list, now) = build()
-            if (list.isEmpty()) return
-            items = list
+            prepare()
+            if (items.isEmpty()) return
             visible = true
-            generation++
-            val data = JSONArray()
-            list.forEachIndexed { i, it ->
-                data.put(JSONArray().put(it.track.name).put(it.track.artist).put("/cover?i=$i&g=$generation"))
-            }
             web?.onResume()
-            js("isi($data,$now,$playing);tekan()") // satu panggilan, supaya rak tidak menutup di sela-selanya
+            js("buka($playing)")
         } else js("tekan()")
     }
 
     fun dragTo(px: Float) = js("geser($px)")
-    fun release(speed: Float) = js("lepas($speed)")
     fun tap(x: Float, y: Float) = js("ketuk($x,$y)")
     fun close() {
         if (!drawn) { visible = false; pending.clear() } // HTML belum tampil: kembali ke piringan asli
         js("tutup()")
     }
 
-    fun release() {
-        web?.destroy()
-        web = null
-        loaded = false
-        pending.clear()
+    /** Pemutar ditutup: WebView tetap disimpan di memori. */
+    fun park() {
         visible = false
         drawn = false
+        js("hidup=false")
     }
+
+    fun release(speed: Float) = js("lepas($speed)")
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -96,25 +107,40 @@ private fun serve(context: Context, state: ShelfState, url: Uri): WebResourceRes
         "/three.min.js" -> response("application/javascript", context.assets.open("shelf/three.min.js").use { it.readBytes() })
         "/outfit.ttf" -> response("font/ttf", context.resources.openRawResource(R.font.outfit).use { it.readBytes() })
         "/cover" -> {
-            val cover = state.items[url.getQueryParameter("i")!!.toInt()].track.coverUrl!!
+            val cover = url.getQueryParameter("u")!!
             val stream = if (cover.startsWith("http")) URL(cover).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
             else context.contentResolver.openInputStream(Uri.parse(cover))!!
-            response("image/jpeg", stream.use { it.readBytes() })
+            response("image/jpeg", shrink(stream.use { it.readBytes() }))
         }
         else -> null
     }
 }.getOrElse { response("text/plain", ByteArray(0)) }
 
+/** Cover diperkecil dulu supaya cepat digambar. */
+private fun shrink(bytes: ByteArray): ByteArray {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+    var sample = 1
+    while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= 300) sample *= 2
+    if (sample == 1) return bytes
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return bytes
+    return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+}
+
+/** Satu rak untuk seluruh aplikasi, tetap hidup walau pemutar ditutup. */
+internal val coverShelf = ShelfState()
+
 /** Lapisan gambar saja; sentuhan ditangani Compose supaya bisa digeser dari mana saja. */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 internal fun CoverShelfView(state: ShelfState) {
-    DisposableEffect(state) { onDispose { state.release() } }
+    DisposableEffect(state) { onDispose { state.park() } }
     if (state.visible) BackHandler { state.close() }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
-        factory = { context ->
-            object : WebView(context) {
+        factory = { activity ->
+            val context = activity.applicationContext
+            state.web?.also { (it.parent as? ViewGroup)?.removeView(it) } ?: object : WebView(context) {
                 override fun dispatchTouchEvent(event: MotionEvent?) = false
             }.apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
