@@ -251,7 +251,15 @@ fun SimpFullPlayer(
     }
     seeking?.let { wanted ->
         key(wanted.id) {
-            AiVideoSeek(
+            // Urutan: pasangan YouTube Music, video resmi, baru AI Mode. Pilihan tersimpan sudah dicek linkOf.
+            var useAi by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                val found = com.shashwat.stopify.data.YtmVideo.find(
+                    named(wanted), com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(wanted)?.id
+                )
+                if (found != null) links[wanted.id] = found else useAi = true
+            }
+            if (useAi) AiVideoSeek(
                 named(wanted), peek = aiPeek, onPeek = { aiPeek = it },
                 onDone = { id ->
                     if (id != null) {

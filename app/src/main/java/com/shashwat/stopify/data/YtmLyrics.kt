@@ -12,7 +12,7 @@ object YtmLyrics {
     private const val VERSION = "1.20261201.01.00"
     private const val SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
 
-    private fun post(path: String, body: JSONObject): JSONObject {
+    internal fun post(path: String, body: JSONObject): JSONObject {
         body.put("context", JSONObject().put("client", JSONObject()
             .put("clientName", "WEB_REMIX").put("clientVersion", VERSION).put("hl", "id").put("gl", "ID")))
         val c = URL("https://music.youtube.com/youtubei/v1/$path?prettyPrint=false").openConnection() as HttpURLConnection
@@ -33,7 +33,7 @@ object YtmLyrics {
     }
 
     /** Semua objek bernama [key], sedalam apa pun. */
-    private fun all(node: Any?, key: String, out: MutableList<JSONObject> = mutableListOf()): List<JSONObject> {
+    internal fun all(node: Any?, key: String, out: MutableList<JSONObject> = mutableListOf()): List<JSONObject> {
         if (node is JSONObject) node.keys().forEach {
             val child = node.opt(it)
             if (it == key && child is JSONObject) out.add(child)
@@ -42,7 +42,7 @@ object YtmLyrics {
         return out
     }
 
-    private fun runs(text: JSONObject?): String {
+    internal fun runs(text: JSONObject?): String {
         val array = text?.optJSONArray("runs") ?: return ""
         return (0 until array.length()).joinToString("") { array.getJSONObject(it).optString("text") }
     }
@@ -73,7 +73,7 @@ object YtmLyrics {
         "UNSYNCED", text.lines().map { SpotifyLyricLine(0L, it.trim()) }, 0xFF3D2A2A.toInt(), -1, -1, "YouTube Music"
     )
 
-    private fun simple(s: String) = s.lowercase()
+    internal fun simple(s: String) = s.lowercase()
         .replace(Regex("\\(.*?\\)|\\[.*?]"), "").filter { it.isLetterOrDigit() }
 
     /** Hanya diterima kalau judul, artis, dan durasi cocok, supaya tidak tertukar lagu. */
