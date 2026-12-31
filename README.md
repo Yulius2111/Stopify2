@@ -28,7 +28,7 @@
 ### 190
 - Lirik di mode video dihapus, layar video kembali normal.
 - YT Music: ketukan dibaca langsung dari halaman dan antrean diminta sendiri, lalu diputar pemutar aplikasi.
-- Lirik otomatis: Lyrics+ pertama, lalu Unison/LRCLIB, Musixmatch terakhir.
+- Lirik otomatis: Lyrics+ pertama, lalu Unison, lalu Spotify (Musixmatch), teks biasa dari YouTube Music. KuGou jadi cadangan terakhir untuk per kata dan per kalimat.
 
 ### 189
 - Lagu dari YouTube Music tidak lagi dikirim ke riwayat/status putar Spotify.

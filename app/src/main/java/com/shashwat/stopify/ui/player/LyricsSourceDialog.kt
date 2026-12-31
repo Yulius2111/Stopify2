@@ -49,10 +49,14 @@ internal fun LyricsSourceDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Choice("Otomatis", false, onAuto)
                 val own = color?.takeIf { it.syncType == "LINE_SYNCED" }
-                found?.filter { it.providerDisplayName != own?.providerDisplayName }?.forEach { option ->
+                found?.filter { it.providerDisplayName != own?.providerDisplayName && it.providerDisplayName != "KuGou" }?.forEach { option ->
                     Choice(option.providerDisplayName, current?.lines == option.lines) { onPick(option) }
                 }
                 if (own != null) Choice(own.providerDisplayName, current === own, onColor)
+                // Cadangan selalu paling bawah.
+                found?.firstOrNull { it.providerDisplayName == "KuGou" }?.let { option ->
+                    Choice("KuGou (cadangan)", current?.lines == option.lines) { onPick(option) }
+                }
                 if (found == null) Text("Mencari sumber lain\u2026", Modifier.padding(vertical = 14.dp))
             }
         },

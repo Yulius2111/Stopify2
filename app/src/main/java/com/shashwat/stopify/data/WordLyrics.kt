@@ -13,7 +13,7 @@ import kotlin.math.abs
 
 /**
  * Lirik mode Lyrics+ dengan kualitas sebagai prioritas: per kata/suku kata dulu
- * (Lyrics+, lalu Unison dan LRCLIB), baru per baris.
+ * (Lyrics+, lalu Unison, terakhir KuGou), baru per baris.
  */
 object WordLyrics {
     private const val AGENT = "Stopify2 (personal player)"
@@ -33,7 +33,7 @@ object WordLyrics {
             val folder = File(context.filesDir, "wordlyrics").apply { mkdirs() }
             val name = track.id.replace('/', '_')
             val file = File(folder, "$name.v2.json")
-            val none = File(folder, "$name.v2.none")
+            val none = File(folder, "$name.v3.none")
             val saved = read(file)
             if (saved == null && !none.exists()) return@withContext runCatching { search(context, client, track, file, none, false) }.getOrNull()
                 ?: read(File(folder, "$name.json"))
@@ -56,19 +56,19 @@ object WordLyrics {
         context: Context, client: SpotifyWebClient?, track: SpotifyTrack, file: File, none: File, fresh: Boolean
     ): SpotifyColorLyrics? = coroutineScope {
         val plus = LyricsPlus.find(context, track, track.durationMs, fresh)
-        if (plus != null && level(plus, track) > 0) {
+        if (plus != null && level(plus, track) == 2) {
             write(file, plus)
             return@coroutineScope plus
         }
-        val unison = async { runCatching { unison(client, track) }.getOrNull() }
-        val lrclib = async { runCatching { lrclib(track) } }
-        val answer = lrclib.await()
-        // Lyrics+ tidak punya: kalau kualitasnya sama, Unison lalu LRCLIB.
-        val best = listOfNotNull(unison.await(), answer.getOrNull())
+        val unison = runCatching { unison(client, track) }
+        // KuGou hanya ditanya kalau belum ada yang per kata.
+        val kugou = if (unison.getOrNull()?.let { level(it, track) } == 2) null else runCatching { KuGou.find(track) }
+        // Kalau levelnya sama, urutannya Lyrics+, Unison, KuGou.
+        val best = listOfNotNull(plus, unison.getOrNull(), kugou?.getOrNull())
             .filter { level(it, track) > 0 }.maxByOrNull { level(it, track) }
         if (best != null) {
             write(file, best)
-        } else if (answer.isSuccess) {
+        } else if (unison.isSuccess && kugou?.isSuccess != false) {
             // Server menjawab tapi tidak ada: catat tanggalnya. Gagal karena internet tidak dicatat.
             if (file.exists()) file.setLastModified(System.currentTimeMillis()) else none.writeText("")
         }
@@ -80,14 +80,8 @@ object WordLyrics {
         coroutineScope {
             val unison = async(Dispatchers.IO) { runCatching { unison(client, track) }.getOrNull() }
             val plus = async { runCatching { LyricsPlus.find(context, track, track.durationMs) }.getOrNull() }
-            val lrclib = async {
-                runCatching {
-                    LyricsFinder.search(LyricsFinder.suggestedQuery(track))
-                        .filter { it.synced && (track.durationMs <= 0 || abs(it.seconds - track.durationMs / 1000) <= 3) }
-                        .minByOrNull { abs(it.seconds - track.durationMs / 1000) }?.lyrics
-                }.getOrNull()
-            }
-            listOfNotNull(plus.await(), unison.await(), lrclib.await()).filter { level(it, track) > 0 }
+            val kugou = async { runCatching { KuGou.find(track)?.let { KuGou.perLine(it) } }.getOrNull() }
+            listOfNotNull(plus.await(), unison.await(), kugou.await()).filter { level(it, track) > 0 }
         }
 
     private fun pickFile(context: Context, trackId: String) =
@@ -140,20 +134,6 @@ object WordLyrics {
         return lyrics("Unison", lines.map { it.copy(credit = CREDIT) })
     }
 
-    private fun lrclib(track: SpotifyTrack): SpotifyColorLyrics? {
-        val url = Uri.parse("https://lrclib.net/api/search").buildUpon()
-            .appendQueryParameter("track_name", track.name).appendQueryParameter("artist_name", track.artist)
-        val results = JSONArray(get(url) ?: return null)
-        val seconds = track.durationMs / 1000.0
-        return (0 until results.length()).map { results.getJSONObject(it) }
-            .filter { !it.isNull("lyricsfile") && (seconds <= 0 || abs(it.optDouble("duration") - seconds) <= 3) }
-            .sortedBy { abs(it.optDouble("duration") - seconds) }
-            .mapNotNull { runCatching { LyricsParsers.lyricsfile(it.getString("lyricsfile")) }.getOrNull() }
-            .filter { LyricsParsers.level(it, track.durationMs) > 0 }
-            .maxByOrNull { LyricsParsers.level(it, track.durationMs) }
-            ?.let { lyrics("LRCLIB", it) }
-    }
-
     private fun write(file: File, value: SpotifyColorLyrics) {
         runCatching {
             val lines = JSONArray()
@@ -174,6 +154,7 @@ object WordLyrics {
     private fun read(file: File): SpotifyColorLyrics? = runCatching {
         val json = JSONObject(file.readText())
         val rows = json.getJSONArray("lines")
+        if (json.getString("by") == "LRCLIB") return null
         val lines = (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             val saved = row.getJSONArray("p")

@@ -6,7 +6,7 @@ import org.w3c.dom.Element
 import org.w3c.dom.Node
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Parser lirik (TTML, Lyricsfile, LRC) dan saringan kualitasnya. */
+/** Parser lirik (TTML, LRC) dan saringan kualitasnya. */
 internal object LyricsParsers {
     /** "1.2", "0:01.2", "1:02:03.4", "1.5s", "500ms" menjadi milidetik; -1 kalau tidak terbaca. */
     fun time(text: String): Long {
@@ -70,26 +70,6 @@ internal object LyricsParsers {
             if (solo && lead == null) lead = singer
             val end = time(p.getAttribute("end")).coerceAtLeast(start)
             SpotifyLyricLine(start, words, end, parts, solo && singer != lead)
-        }.sortedBy { it.startTimeMs }
-    }
-
-    /** Lyricsfile (YAML) milik LRCLIB. */
-    fun lyricsfile(body: String): List<SpotifyLyricLine> {
-        val root = Load(LoadSettings.builder().build()).loadFromString(body) as? Map<*, *> ?: return emptyList()
-        val rows = (root["lines"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-        fun ms(map: Map<*, *>?, key: String) = (map?.get(key) as? Number)?.toLong()
-        return rows.mapIndexedNotNull { i, row ->
-            val start = ms(row, "start_ms") ?: return@mapIndexedNotNull null
-            val end = ms(row, "end_ms") ?: ms(rows.getOrNull(i + 1), "start_ms") ?: (start + 4000)
-            val words = (row["words"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-            val parts = words.mapIndexedNotNull { j, word ->
-                val begin = ms(word, "start_ms") ?: return@mapIndexedNotNull null
-                val until = ms(word, "end_ms") ?: ms(words.getOrNull(j + 1), "start_ms") ?: end
-                LyricPart(begin, (until - begin).coerceAtLeast(0), word["text"]?.toString().orEmpty())
-            }
-            val text = if (parts.isEmpty()) row["text"]?.toString().orEmpty().trim()
-            else parts.joinToString("") { it.text }.trimEnd()
-            SpotifyLyricLine(start, text, end, parts)
         }.sortedBy { it.startTimeMs }
     }
 

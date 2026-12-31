@@ -12,29 +12,22 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
-/** Lyrics for any song: saved copy first, then Spotify, then the open LRCLIB database (lrclib.net). */
+/** Lyrics for any song: saved copy first, then Spotify, then YouTube Music (plain text). */
 object LyricsFinder {
-    /** One LRCLIB entry offered in the search sheet. */
-    data class Match(val title: String, val artist: String, val seconds: Int, val synced: Boolean, val lyrics: SpotifyColorLyrics)
+    /** One YouTube Music song offered in the search sheet. */
+    data class Match(val videoId: String, val title: String, val artist: String, val seconds: Int)
 
     fun suggestedQuery(track: SpotifyTrack): String =
         listOf(clean(track.name), track.artist.takeUnless { it == "Artis tidak dikenal" }.orEmpty())
             .filter { it.isNotBlank() }.joinToString(" ")
 
-    /** Free text search; throws when LRCLIB cannot be reached. */
+    /** Free text search; throws when YouTube Music cannot be reached. */
     suspend fun search(query: String): List<Match> = withContext(Dispatchers.IO) {
-        val url = Uri.parse("https://lrclib.net/api/search").buildUpon().appendQueryParameter("q", query).build().toString()
-        val request = Request.Builder().url(url).header("User-Agent", "Stopify2 (personal player)").build()
-        val body = http.newCall(request).execute().use {
-            if (!it.isSuccessful) throw java.io.IOException("HTTP ${it.code}")
-            it.body?.string().orEmpty()
-        }
-        val results = JSONArray(body)
-        (0 until results.length()).mapNotNull { i ->
-            val o = results.getJSONObject(i)
-            val found = pick(JSONArray().put(o), o.optDouble("duration", 0.0)) ?: return@mapNotNull null
-            Match(o.optString("trackName"), o.optString("artistName"), o.optInt("duration"), found.syncType == "LINE_SYNCED", found)
-        }
+        YtmLyrics.search(query).map { Match(it.videoId, it.title, it.artist, it.seconds) }
+    }
+
+    suspend fun load(match: Match): SpotifyColorLyrics? = withContext(Dispatchers.IO) {
+        YtmLyrics.text(match.videoId)?.let { YtmLyrics.lyrics(it) }
     }
 
     /** Remembers the chosen lyrics for this song. */
@@ -101,8 +94,6 @@ object LyricsFinder {
     private fun fileFor(context: Context, trackId: String) =
         File(File(context.filesDir, "lyrics").apply { mkdirs() }, trackId.replace('/', '_') + ".json")
 
-    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
-
     suspend fun find(context: Context, client: SpotifyWebClient?, track: SpotifyTrack): SpotifyColorLyrics? =
         withContext(Dispatchers.IO) {
             val saved = fileFor(context, track.id)
@@ -115,18 +106,17 @@ object LyricsFinder {
             val spotify = if (client != null && !LocalMusic.isLocal(track.uri)) {
                 client.fetchColorLyrics(track.id, track.coverUrl).getOrNull()?.takeIf { it.lines.isNotEmpty() }
             } else null
-            // 1. Spotify (Musixmatch) yang sinkron, 2. LRCLIB yang sinkron, 3. teks biasa.
-            val found = if (spotify != null && spotify.syncType != "UNSYNCED") spotify else {
-                val other = fromLrcLib(track)
-                if (other != null && other.syncType != "UNSYNCED") other else cached ?: spotify ?: other
-            }
+            // 1. Spotify sinkron, 2. KuGou per kalimat (cadangan), 3. tersimpan / teks Spotify, 4. teks YouTube Music.
+            val found = if (spotify != null && spotify.syncType != "UNSYNCED") spotify
+            else runCatching { KuGou.find(track)?.let { KuGou.perLine(it) } }.getOrNull()
+                ?: cached ?: spotify ?: fromYtm(track)
             found?.also { runCatching { write(saved, it) } }
         }
 
     private fun manual(file: File) = File(file.path + ".manual")
 
     /** File names such as "YTDown.com_YouTube_Katy-Perry-Roar_Media_abc" are not song titles. */
-    private fun clean(text: String): String = text
+    internal fun clean(text: String): String = text
         .replace(Regex("(?i)^YTDown(\\.com)?_YouTube_"), "")
         .replace(Regex("(?i)_Media_.*$|\\.(mp3|m4a|flac|wav|ogg)$"), "")
         .replace(Regex("(?i)[(\\[][^)\\]]*(official|video|audio|lyric|lirik)[^)\\]]*[)\\]]"), "")
@@ -134,49 +124,11 @@ object LyricsFinder {
         .let { if (' ' in it) it else it.replace('-', ' ') }
         .trim()
 
-    private fun fromLrcLib(track: SpotifyTrack): SpotifyColorLyrics? {
-        val title = clean(track.name)
+    private fun fromYtm(track: SpotifyTrack): SpotifyColorLyrics? = runCatching {
         val artist = track.artist.takeUnless { it == "Artis tidak dikenal" }.orEmpty()
-        // Local files often carry "Artist - Title" in the title and a folder or channel as artist.
-        val attempts = buildList {
-            if (artist.isNotBlank() && " - " !in title) add(listOf("track_name" to title, "artist_name" to artist))
-            add(listOf("q" to title.replace(" - ", " ")))
-        }
-        for (params in attempts) {
-            try {
-                val url = Uri.parse("https://lrclib.net/api/search").buildUpon()
-                    .apply { params.forEach { appendQueryParameter(it.first, it.second) } }.build().toString()
-                val request = Request.Builder().url(url).header("User-Agent", "Stopify2 (personal player)").build()
-                val body = http.newCall(request).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: continue
-                pick(JSONArray(body), track.durationMs / 1000.0)?.let { return it }
-            } catch (_: Exception) {
-            }
-        }
-        return null
-    }
-
-    private fun pick(results: JSONArray, seconds: Double): SpotifyColorLyrics? {
-        val all = (0 until results.length()).map { results.getJSONObject(it) }
-        fun gap(o: JSONObject) = if (seconds > 0) abs(o.optDouble("duration", 0.0) - seconds) else 0.0
-        fun text(o: JSONObject, key: String) = if (o.isNull(key)) "" else o.optString(key)
-
-        // Timed lyrics only when the length matches, otherwise the highlight would drift.
-        val timed = all.filter { text(it, "syncedLyrics").isNotBlank() && gap(it) <= 8 }.minByOrNull { gap(it) }
-        if (timed != null) {
-            val stamp = Regex("""\[(\d+):(\d+(?:\.\d+)?)\](.*)""")
-            val lines = text(timed, "syncedLyrics").lines().mapNotNull { row ->
-                stamp.find(row)?.destructured?.let { (m, s, words) ->
-                    SpotifyLyricLine(m.toLong() * 60_000 + (s.toDouble() * 1000).toLong(), words.trim())
-                }
-            }
-            if (lines.isNotEmpty()) return lyrics("LINE_SYNCED", lines)
-        }
-        val plain = all.filter { text(it, "plainLyrics").isNotBlank() }.minByOrNull { gap(it) } ?: return null
-        return lyrics("UNSYNCED", text(plain, "plainLyrics").lines().map { SpotifyLyricLine(0L, it.trim()) })
-    }
-
-    private fun lyrics(type: String, lines: List<SpotifyLyricLine>) =
-        SpotifyColorLyrics(type, lines, 0xFF3D2A2A.toInt(), -1, -1, "LRCLIB")
+        val hit = YtmLyrics.find(clean(track.name), artist, track.durationMs / 1000)
+        hit?.let { YtmLyrics.text(it.videoId) }?.let { YtmLyrics.lyrics(it) }
+    }.getOrNull()
 
     private fun write(file: File, value: SpotifyColorLyrics) {
         val lines = JSONArray()
@@ -191,6 +143,7 @@ object LyricsFinder {
         val json = JSONObject(file.readText())
         val rows = json.getJSONArray("lines")
         val lines = (0 until rows.length()).map { rows.getJSONObject(it).let { r -> SpotifyLyricLine(r.getLong("t"), r.getString("w")) } }
+        if (json.getString("by") == "LRCLIB") return null
         SpotifyColorLyrics(json.getString("type"), lines, json.getInt("bg"), -1, -1, json.getString("by"))
     }.getOrNull()
 }

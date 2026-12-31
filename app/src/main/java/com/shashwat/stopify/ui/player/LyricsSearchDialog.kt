@@ -18,7 +18,7 @@ import com.shashwat.stopify.data.SpotifyColorLyrics
 import com.shashwat.stopify.data.SpotifyTrack
 import kotlinx.coroutines.launch
 
-/** Search LRCLIB, pick the right version, and nudge the timing if it runs early or late. */
+/** Search YouTube Music, pick the right version, and nudge the timing if it runs early or late. */
 @Composable
 internal fun LyricsSearchDialog(
     track: SpotifyTrack,
@@ -45,7 +45,7 @@ internal fun LyricsSearchDialog(
                 throw e
             } catch (e: Exception) {
                 results = emptyList()
-                message = "Could not reach lrclib.net. Check your connection."
+                message = "Could not reach YouTube Music. Check your connection."
             }
             busy = false
         }
@@ -67,16 +67,26 @@ internal fun LyricsSearchDialog(
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     modifier = Modifier.fillMaxWidth()
                 )
-                TextButton(onClick = { search() }, enabled = !busy) { Text("Search lrclib.net") }
+                TextButton(onClick = { search() }, enabled = !busy) { Text("Search YouTube Music") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodyMedium)
                 LazyColumn(Modifier.heightIn(max = 260.dp)) {
                     items(results) { match ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(match.lyrics) }.padding(vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                            busy = true
+                            message = ""
+                            scope.launch {
+                                val found = try { LyricsFinder.load(match) }
+                                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { null }
+                                busy = false
+                                if (found != null) onPick(found) else message = "No lyrics for this version."
+                            }
+                        }.padding(vertical = 8.dp)) {
                             Text(match.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${match.artist} · %d:%02d · %s".format(
-                                    match.seconds / 60, match.seconds % 60, if (match.synced) "synced" else "text only"
+                                "${match.artist} · %d:%02d".format(
+                                    match.seconds / 60, match.seconds % 60
                                 ),
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
