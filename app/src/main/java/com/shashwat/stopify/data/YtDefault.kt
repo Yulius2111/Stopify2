@@ -30,6 +30,24 @@ object YtDefault {
         version++
     }
 
+    /** Asal video untuk label: true = ketemu pencarian otomatis (YouTube1), selain itu link / pilihan (YouTube2). */
+    fun setAuto(context: Context, videoId: String, auto: Boolean) {
+        prefs(context).edit().apply { if (auto) putBoolean("yt_auto_$videoId", true) else remove("yt_auto_$videoId") }.apply()
+    }
+
+    fun isAuto(context: Context, videoId: String): Boolean = prefs(context).getBoolean("yt_auto_$videoId", false)
+
+    /** Link sementara dari cadangan otomatis: dipakai hanya setelah Spotify gagal. Bukan default. */
+    fun temp(context: Context, trackId: String): String? = prefs(context).getString("yt_temp_$trackId", null)
+
+    fun saveTemp(context: Context, trackId: String, videoId: String) {
+        prefs(context).edit().putString("yt_temp_$trackId", videoId).apply()
+    }
+
+    fun clearTemp(context: Context, trackId: String) {
+        prefs(context).edit().remove("yt_temp_$trackId").apply()
+    }
+
     fun clear(context: Context, trackId: String) {
         prefs(context).edit().remove("yt_default_$trackId").apply()
         version++

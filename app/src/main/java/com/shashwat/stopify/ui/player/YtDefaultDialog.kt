@@ -54,16 +54,13 @@ internal fun YouTubeBadge(onClick: () -> Unit) {
 @Composable
 internal fun YtDefaultDialog(
     track: SpotifyTrack,
-    playlistName: String?,
     onPick: (String) -> Unit,
     onOriginal: () -> Unit,
-    onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val current = remember(track.id) { YtDefault.get(context, track.id) }
     var options by remember(track.id) { mutableStateOf<List<YtDefault.Saved>?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(track.id) {
         options = try {
             YtDefault.options(context, track)
@@ -72,17 +69,6 @@ internal fun YtDefaultDialog(
         } catch (e: Exception) {
             listOfNotNull(current) // tanpa internet: tampilkan yang sedang dipakai saja
         }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Hapus lagu?") },
-            text = { Text("'${track.name}' dihapus dari playlist '$playlistName'.") },
-            confirmButton = { TextButton(onClick = onDelete) { Text("Hapus", color = Red) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal") } }
-        )
-        return
     }
 
     AlertDialog(
@@ -117,17 +103,8 @@ internal fun YtDefaultDialog(
                     }
                 }
                 TextButton(onClick = onOriginal) { Text("Pakai suara asli lagi") }
-                if (playlistName == null) {
-                    Text("Lagu ini tidak diputar dari playlist, jadi tidak ada yang bisa dihapus.", fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { confirmDelete = true }, enabled = playlistName != null) {
-                Text("Hapus lagu", color = if (playlistName != null) Red else Color.Gray)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
+        confirmButton = {} // ditutup dengan ketuk di luar kotak
     )
 }

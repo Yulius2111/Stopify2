@@ -368,34 +368,14 @@ fun SimpFullPlayer(
     fun YouTubeSheet() {
         if (showYouTube) {
             val context = lyricsContext
-            val prefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
-            val source = remember(track.uri) { com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, track.uri) }
             YtDefaultDialog(
                 track = track,
-                playlistName = source?.second,
                 onPick = { showYouTube = false; onPlayYouTube(track, it) },
                 onOriginal = {
                     showYouTube = false
                     com.shashwat.stopify.data.YtDefault.clear(context, track.id)
+                    com.shashwat.stopify.data.YtDefault.clearTemp(context, track.id)
                     onPlayOriginal(track)
-                },
-                onDelete = {
-                    showYouTube = false
-                    val (playlistUri, _) = source ?: return@YtDefaultDialog
-                    if (com.shashwat.stopify.data.PlaylistRemoval.isLiked(playlistUri)) {
-                        if (isFav) onToggleFavorite(track)
-                    } else {
-                        // Disembunyikan di app dulu, supaya tetap hilang walau Spotify menolak.
-                        com.shashwat.stopify.data.PlaylistRemoval.hide(prefs, playlistUri, track.uri)
-                        client?.let { c ->
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                                val id = if (playlistUri.contains("local_")) playlistUri else playlistUri.substringAfterLast(":")
-                                c.removeTrackFromPlaylist(id, track.uri, prefs)
-                            }
-                        }
-                    }
-                    playbackQueue.indices.reversed().filter { playbackQueue[it].uri == track.uri }.forEach(onRemoveFromQueue)
-                    onNext()
                 },
                 onDismiss = { showYouTube = false }
             )
