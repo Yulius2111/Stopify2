@@ -36,7 +36,7 @@ internal const val SHUFFLE_MAX = "pref_shuffle_max"
 
 /** Jangkauan acak sesi ini: 1 dekat, 2 jauh, 3 semua lagu. */
 internal fun shuffleMode(context: Context) =
-    context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 1)
+    context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 2)
 
 /** Tombol shuffle di tab Artists: simpan pilihan, lalu langsung putar acakan baru. */
 internal fun shuffleMap(context: Context, mode: Int) {
@@ -94,7 +94,7 @@ private object Peta {
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    var mode = 1
+    var mode = 2
     /** Lagu-lagu hasil shuffle sesi ini. Memutar lagu di luar daftar ini memulai sesi baru. */
     private val session = mutableSetOf<String>()
 
@@ -193,7 +193,7 @@ private object Peta {
     fun view(context: Context): WebView = web ?: WebView(context).also { view ->
         web = view
         com.shashwat.stopify.data.WifiGate.guard(view)
-        mode = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 1)
+        mode = context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt("shuffle_mode", 2)
         // Tanpa ini WebView memakai tinggi "wrap content" dan kanvas peta jadi setinggi nol.
         view.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
