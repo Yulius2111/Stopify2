@@ -55,6 +55,12 @@ object SpotifyLink {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         web.addJavascriptInterface(object {
             /** Tinggi status bar + tab (px CSS); 0 di luar tab Discovery. */
+            /** Keterangan singkat saat kotak diketuk, untuk memastikan versi dan yang terbaca. */
+            @JavascriptInterface
+            fun note(text: String) {
+                main.post { Toast.makeText(web.context, "v326 " + text, Toast.LENGTH_LONG).show() }
+            }
+
             @JavascriptInterface
             fun top(): Int {
                 if (web.parent !is DiscoveryHost) return 0
@@ -302,7 +308,7 @@ object SpotifyLink {
             }, true);
 
             // Ketukan lagu atau tombol play: web tidak menerimanya, hanya ID yang dikirim ke aplikasi.
-            var directAt = 0;
+            var directAt = 0, cardAt = 0;
             function linked(href) {
                 var m = (href || '').match(/\/(track|artist|album|playlist)\/([A-Za-z0-9]+)/);
                 return m ? 'spotify:' + m[1] + ':' + m[2] : '';
@@ -342,6 +348,44 @@ object SpotifyLink {
                 }
                 return [];
             }
+            // Kartu = kotak bergambar besar (album, mix, radio). Baris lagu gambarnya kecil.
+            function bigCard(el) {
+                for (var i = 0; el && el !== document.body && i < 6; i++, el = el.parentElement) {
+                    var img = el.querySelector('img');
+                    if (img) return img.offsetWidth >= 100 && el.offsetWidth <= 260 && el.offsetHeight <= 360 ? el : null;
+                }
+                return null;
+            }
+            function openCard(event, el) {
+                var box = el, found = null, seen = '';
+                for (var i = 0; box && box !== document.body && i < 10 && box.offsetWidth <= 260; i++, box = box.parentElement) {
+                    var html = box.outerHTML;
+                    // Judul kartu lebih dipercaya daripada tautan lain di dalamnya (misalnya nama artis).
+                    found = html.match(/card-title-spotify:(album|playlist|artist|track):([A-Za-z0-9]{22})/) ||
+                        html.match(/(?:spotify:|\/)(album|playlist)[:\/]([A-Za-z0-9]{22})/) ||
+                        html.match(/(?:spotify:|\/)(artist|track)[:\/]([A-Za-z0-9]{22})/);
+                    if (found) break;
+                    seen = html;
+                }
+                if (!found) {
+                    // Tidak dikenali: biarkan web bekerja, tampilkan isinya untuk dilaporkan.
+                    StopifyLink.note('kotak tanpa ID: ' + (seen.match(/(data-testid|aria-labelledby|href)="[^"]*"/g) || [])
+                        .slice(0, 4).join(' '));
+                    return;
+                }
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                StopifyLink.note('buka ' + found[1]);
+                if (found[1] === 'album') {
+                    var art = box.querySelector('img');
+                    StopifyLink.album('spotify:album:' + found[2], (box.innerText || '').split('\n')[0].trim(),
+                        art ? art.src : '');
+                    return;
+                }
+                history.pushState({}, '', '/' + found[1] + '/' + found[2]);
+                dispatchEvent(new PopStateEvent('popstate'));
+                window.__stopifyTop();
+            }
             window.addEventListener('click', function(event) {
                 var el = event.target;
                 if (!el || !el.closest) return;
@@ -353,6 +397,12 @@ object SpotifyLink {
                 var link = el.closest('a[href]');
                 var uri = link ? linked(link.getAttribute('href')) : '';
                 var context = pageUri(), track = '';
+                // Kotak bergambar besar: halamannya dibuka sendiri, web tidak sempat memutar apa pun.
+                if (!(isPlay && button.offsetWidth < 100) && bigCard(el)) {
+                    cardAt = Date.now();
+                    openCard(event, el);
+                    return;
+                }
                 if (!isPlay && link && uri.indexOf(':album:') >= 0) {
                     event.preventDefault();
                     event.stopImmediatePropagation();
@@ -836,7 +886,7 @@ object SpotifyLink {
                         if (c && (c.endpoint === 'play' || c.endpoint === 'resume')) {
                             var s = (c.options && c.options.skip_to) || {};
                             var context = (c.context && c.context.uri) || pageUri();
-                            if ((!context && !s.track_uri) || Date.now() - directAt < 3000) return;
+                            if ((!context && !s.track_uri) || Date.now() - directAt < 3000 || Date.now() - cardAt < 5000) return;
                             StopifyLink.play(context, s.track_uri || '',
                                 s.track_index == null ? -1 : s.track_index, JSON.stringify(shown(context)));
                         }
