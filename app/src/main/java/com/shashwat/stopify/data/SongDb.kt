@@ -180,7 +180,9 @@ object SongDb {
         context.contentResolver.query(media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)!!.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
-                val folder = c.getString(4)?.substringBeforeLast('/')
+                val path = c.getString(4)
+                if (!LocalMusic.isMusicFile(path ?: name)) continue
+                val folder = path?.substringBeforeLast('/')
                 out.add(Found(ContentUris.withAppendedId(media, c.getLong(0)), name, c.getLong(2), c.getLong(3), folder in excluded))
             }
         }

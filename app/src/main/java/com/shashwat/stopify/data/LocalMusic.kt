@@ -49,6 +49,19 @@ object LocalMusic {
         revision++
     }
 
+    private val MUSIC_FILES = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "webm")
+
+    /** Folder hasil rekaman: perekam suara, rekaman panggilan/layar, dan pesan suara. */
+    private val RECORDING_FOLDER = Regex(
+        "^record$|recording|recorder|phone_?record|call_?rec|rekaman|perekam|voice[ _]?(notes?|memos?)",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Hanya file berformat musik yang bukan rekaman. Nama folder yang diperiksa, bukan judul lagunya. */
+    fun isMusicFile(path: String): Boolean =
+        path.substringAfterLast('.', "").lowercase() in MUSIC_FILES &&
+            path.split('/').dropLast(1).none { RECORDING_FOLDER.containsMatchIn(it) }
+
     private const val MIN_SECONDS = "local_min_seconds"
 
     /** File audio yang durasinya tidak lebih dari ini dilewati saat scan. 0 = semua masuk. */
@@ -92,6 +105,7 @@ object LocalMusic {
         val scanRevision = SongDb.revision
         val found = mutableListOf<SpotifyTrack>()
         val places = mutableMapOf<String, String>()
+        val rejected = mutableSetOf<String>()
         try {
             val media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             val columns = arrayOf(
@@ -119,13 +133,17 @@ object LocalMusic {
                         coverUrl = art.toString(),
                         durationMs = c.getLong(5)
                     )
-                    c.getString(6)?.let { path -> places[found.last().uri] = path.substringBeforeLast('/') }
+                    c.getString(6)?.let { path ->
+                        places[found.last().uri] = path.substringBeforeLast('/')
+                        if (!isMusicFile(path)) rejected += found.last().uri
+                    }
                 }
             }
         } catch (e: Exception) {
             Log.w("LocalMusic", "Could not read local music", e)
         }
         scanned = found.mapTo(HashSet()) { it.uri }
+        found.removeAll { it.uri in rejected }
         val shortest = minSeconds(context) * 1000L
         if (shortest > 0) found.removeAll { it.durationMs <= shortest }
         folders = places
