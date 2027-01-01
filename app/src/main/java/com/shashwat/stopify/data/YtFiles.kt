@@ -62,6 +62,44 @@ object YtFiles {
         }.getOrNull()
     }
 
+    /** Nama file unduhan lagu ini, tanpa akhiran. */
+    private fun baseName(track: SpotifyTrack) = "${track.artist} - ${track.name}"
+        .replace(Regex("""[\\/:*?"<>|\r\n\t]"""), " ").replace(Regex("\\s+"), " ").trim().take(120)
+
+    /** Sudah ada file unduhannya, atau file dengan nama yang sama persis di folder unduhan. */
+    fun exists(context: Context, track: SpotifyTrack): Boolean {
+        if (uriFor(context, track.id) != null) return true
+        val prefix = baseName(track) + "."
+        fun same(name: String?) = name != null && name.startsWith(prefix, ignoreCase = true) &&
+            name.substring(prefix.length).lowercase() in setOf("m4a", "mp4", "mp3", "webm", "opus", "ogg")
+        return runCatching {
+            val tree = prefs(context).getString(FOLDER_KEY, null)
+            val column = MediaStore.MediaColumns.DISPLAY_NAME
+            if (tree != null) {
+                val uri = Uri.parse(tree)
+                val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                    uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
+                context.contentResolver.query(children, arrayOf(column.let {
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME }), null, null, null)?.use {
+                    var found = false
+                    while (!found && it.moveToNext()) found = same(it.getString(0))
+                    found
+                } == true
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                context.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(column),
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                    arrayOf("${Environment.DIRECTORY_DOWNLOADS}/Stopify%"), null)?.use {
+                    var found = false
+                    while (!found && it.moveToNext()) found = same(it.getString(0))
+                    found
+                } == true
+            } else {
+                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Stopify")
+                    .list().orEmpty().any { same(it) }
+            }
+        }.getOrDefault(false)
+    }
+
     fun wasSaved(context: Context, trackId: String): Boolean = prefs(context).contains("yt_file_$trackId")
 
     /** Membuang file unduhan lama. Gagal (mis. bukan milik aplikasi lagi) = dibiarkan. */
@@ -82,8 +120,7 @@ object YtFiles {
 
     /** Memindahkan [temp] ke folder unduhan. Mengembalikan nama filenya. */
     fun publish(context: Context, track: SpotifyTrack, temp: File, suffix: String, mime: String): String {
-        val wanted = "${track.artist} - ${track.name}"
-            .replace(Regex("""[\\/:*?"<>|\r\n\t]"""), " ").replace(Regex("\\s+"), " ").trim().take(120) + "." + suffix
+        val wanted = baseName(track) + "." + suffix
         var name = wanted
         val uri: Uri
         val tree = prefs(context).getString(FOLDER_KEY, null)

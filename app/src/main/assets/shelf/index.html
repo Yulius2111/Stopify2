@@ -114,7 +114,7 @@ const teksPiring=kanvas(C,x=>{
   x.restore();
   const asli=d.judul===gy_.nama,judul=d.judul.toUpperCase();
   const bagian=[[judul,gy_.judul],[' • '+(asli?gy_.artis:d.artis)+' • ','rgba(168,155,163,.7)'],
-    [asli?gy_.status:'',/^YouTube/.test(gy_.status)?'rgba(255,82,82,.9)':gy_.status==='Spotify'?'rgba(46,204,113,.9)':'rgba(168,155,163,.9)'],[asli?gy_.kbps:'','rgba(168,155,163,.7)']];
+    [asli?gy_.status:'',/^YouTube/.test(gy_.status)?'rgba(255,82,82,.9)':gy_.status==='Spotify'?'rgba(127,174,142,.9)':'rgba(168,155,163,.9)'],[asli?gy_.kbps:'','rgba(168,155,163,.7)']];
   let uk=r_*.068;const huruf=()=>x.font='700 '+uk+'px sans-serif';huruf();
   const dasar=r_*.84,total=()=>bagian.reduce((n,b)=>n+x.measureText(b[0]).width,0),batas=dasar*250*Math.PI/180;
   if(total()>batas){uk*=Math.max(.75,batas/total());huruf()}

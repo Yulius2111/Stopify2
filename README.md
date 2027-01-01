@@ -21,6 +21,22 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 308
+- Tulisan sumber Spotify di piringan memakai hijau yang lebih lembut.
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
+### 307
+- Lagu yang tidak didapat di Spotify: dicari di YouTube 2 (link Download YT) dulu, gagal baru YouTube 1.
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
+### 306
+- Unduhan berhasil: muncul toast berisi nama folder tujuan.
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
+### 305
+- Pemutar utama: titik tiga diganti ikon download putih; saat mengunduh dialiri merah-putih; kalau filenya sudah ada muncul toast "Sudah diunduh".
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
 ### 304
 - Lirik per kata dan per kalimat dari sumber mana pun memakai tampilan Lyrics+ sebagai default. Teks tanpa waktu memakai mode biasa.
 - ZIP berisi seluruh project (mencakup semua perubahan kumulatif).

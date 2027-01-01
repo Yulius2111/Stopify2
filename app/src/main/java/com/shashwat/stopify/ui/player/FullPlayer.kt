@@ -849,7 +849,7 @@ fun SimpFullPlayer(
             Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth()) {
                 Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                    ImmBare(Icons.Rounded.MoreVert, "Track options", 28.dp, 44.dp, { showOptions = true }, tint = grey)
+                    PlayerDownloadButton(track)
                     ImmBare(
                         if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         if (isFav) "Remove from favourites" else "Add to favourites",

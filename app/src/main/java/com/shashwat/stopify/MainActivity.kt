@@ -518,6 +518,30 @@ fun SimpMusicApp(
     val likedPlay = remember { mutableSetOf<String>() }
 
     /** Resolves (or finds offline) the audio and hands it to the player. Returns false if it could not start. */
+    /** Spotify tidak dapat lagunya: YouTube 2 (link yang sama dengan Download YT) dulu, baru YouTube 1. */
+    suspend fun youtubeBackup(track: SpotifyTrack): Boolean {
+        statusLog = "Mencari '${track.name}' di YouTube 2..."
+        var second = true
+        var found = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+            try {
+                com.shashwat.stopify.data.YtDownload.linkFor(appContext, track)
+                    ?.let { com.shashwat.stopify.data.YtAudio.find(track, client, it) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        }
+        if (found == null) {
+            second = false
+            statusLog = "Mencari '${track.name}' di YouTube 1..."
+            found = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                com.shashwat.stopify.data.YtAudio.find(track, client)
+            }
+        }
+        val audio = found ?: return false
+        player.setFallback(track.id, second)
+        statusLog = "Memutar '${track.name}' dari YouTube ${if (second) 2 else 1}"
+        player.playTrack(track, audio.url, "", null)
+        return true
+    }
+
     suspend fun startStream(track: SpotifyTrack, forceFreshToken: Boolean): Boolean {
         player.setFallback(track.id, false)
         if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
@@ -576,7 +600,7 @@ fun SimpMusicApp(
         if (streamRes.isFailure) {
             com.shashwat.stopify.player.PlayLog.add("alamat lagu '${track.name}' gagal didapat: ${streamRes.exceptionOrNull()?.message}")
             statusLog = "Stream error: ${streamRes.exceptionOrNull()?.message}"
-            return false
+            return youtubeBackup(track)
         }
         val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
         statusLog = "Playing '${track.name}'"
@@ -635,20 +659,9 @@ fun SimpMusicApp(
                     playTrackInternal(match, addToHistory, addToPrevious, userChosen, maxAttempts, resumeAt, true)
                     return@launch
                 }
-                statusLog = "Mencari '${source.name}' di YouTube Music..."
-                val found = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
-                    val hit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            com.shashwat.stopify.data.YtmLyrics.find(wanted.name, wanted.artist, wanted.durationMs / 1000)
-                        }.getOrNull()
-                    }
-                    hit?.let { com.shashwat.stopify.data.YtAudio.find(source, client, it.videoId) }
-                }
-                if (found != null) {
+                if (youtubeBackup(source)) {
                     if (userChosen) fillRequest++
                     if (addToHistory) recordLocalPlay(source)
-                    statusLog = "Memutar '${source.name}' dari YouTube Music"
-                    player.playTrack(source, found.url, "", null)
                     if (resumeAt > 0L) player.seekTo(resumeAt)
                 } else {
                     playTrackInternal(source, addToHistory, addToPrevious, userChosen, maxAttempts, resumeAt, true)

@@ -124,6 +124,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
                 if (res.isSuccess) {
                     dropJob(track.id)
                     notifier.done(track, redo)
+                    if (fromYouTube) toast("Diunduh di folder ${YtFiles.folderName(appContext)}")
                     _downloadStatusMessage.value = "Downloaded '${track.name}'"
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "Unknown error"

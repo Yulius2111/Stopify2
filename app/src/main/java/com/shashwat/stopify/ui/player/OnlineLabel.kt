@@ -15,7 +15,7 @@ internal data class DiscText(val title: String, val artist: String, val offline:
 /** Warna tulisan sumber: merah YouTube, hijau Spotify, abu-abu lokal. */
 internal fun sourceColor(from: String): Color = when {
     from.startsWith("YouTube") -> Color(0xFFFF5252)
-    from == "Spotify" -> Color(0xFF2ECC71)
+    from == "Spotify" -> Color(0xFF7FAE8E)
     else -> Color(0xFFA89BA3)
 }
 
