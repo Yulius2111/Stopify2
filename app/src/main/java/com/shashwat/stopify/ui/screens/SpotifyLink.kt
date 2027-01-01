@@ -261,6 +261,36 @@ object SpotifyLink {
         (function() {
             if (window.__stopify) return;
             window.__stopify = 1;
+            // Halaman baru (mix, radio, playlist, album, artis) selalu mulai dari atas.
+            // Back (popstate) tidak disentuh. Begitu layar disentuh, penahan dilepas.
+            var scrolled = new Set(), pinEnd = 0;
+            function up(e) { if (e && e.scrollTop > 0) e.scrollTop = 0; }
+            function toTop() {
+                if (window.scrollY > 0) window.scrollTo(0, 0);
+                scrolled.forEach(function(e) { if (e.isConnected) up(e); else scrolled.delete(e); });
+            }
+            window.__stopifyTop = function() {
+                pinEnd = Date.now() + 3000;
+                toTop();
+                [50, 250, 700, 1500, 2900].forEach(function(ms) {
+                    setTimeout(function() { if (Date.now() < pinEnd) toTop(); }, ms);
+                });
+            };
+            window.addEventListener('scroll', function(e) {
+                var t = e.target === document ? document.scrollingElement : e.target;
+                if (t.scrollTop > 0) scrolled.add(t);
+                if (Date.now() < pinEnd) up(t);
+            }, true);
+            ['touchstart', 'wheel', 'keydown', 'popstate'].forEach(function(n) {
+                window.addEventListener(n, function() { pinEnd = 0; }, { capture: true, passive: true });
+            });
+            var push = history.pushState;
+            history.pushState = function() {
+                var before = location.pathname;
+                var result = push.apply(this, arguments);
+                if (location.pathname !== before) window.__stopifyTop();
+                return result;
+            };
             // Pemutar web dimatikan: tidak boleh memutar apa pun, juga tidak di belakang layar.
             HTMLMediaElement.prototype.play = function() {
                 return Promise.reject(new DOMException('blocked', 'NotAllowedError'));

@@ -224,7 +224,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
             web.evaluateJavascript(
                 "(function(){var a=document.querySelector('[data-testid=\"bottom-tab-navigation\"] $link');" +
                     "if(a)a.click();else if(location.pathname!=='$path'){history.pushState({},'','$path');" +
-                    "dispatchEvent(new PopStateEvent('popstate'))}window.scrollTo(0,0)})()", null
+                    "dispatchEvent(new PopStateEvent('popstate'))}window.__stopifyTop?window.__stopifyTop():window.scrollTo(0,0)})()", null
             )
         }
         private var keptSession = ""
