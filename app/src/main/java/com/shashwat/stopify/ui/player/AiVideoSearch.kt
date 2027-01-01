@@ -325,6 +325,19 @@ internal fun AiVideoSeek(
 
 private val KARAOKE_WORDS = listOf("karaoke", "instrumental", "minus one", "tanpa vokal", "no vocal")
 
+/** Urutan pilihan: karaoke official, lalu yang memakai video klip, lalu live karaoke dan sejenisnya, baru lainnya. */
+private fun karaokeRank(clip: KaraokeClip, artist: String): Int {
+    val title = " " + YtMatcher.normalize(clip.title) + " "
+    fun has(vararg words: String) = words.any { title.contains(" $it ") }
+    val channel = YtMatcher.normalize(clip.channel).replace(" ", "")
+    return when {
+        has("official", "resmi") || (artist.isNotEmpty() && channel.contains(artist)) -> 0
+        has("video clip", "video klip", "videoclip", "videoklip", "original clip", "music video", "mv") -> 1
+        has("live", "acoustic", "akustik") -> 2
+        else -> 3
+    }
+}
+
 /**
  * Mencari video karaoke lewat halaman AI Mode baru. Captcha ditampilkan supaya diklik sendiri;
  * kalau ditutup, [onDone] dapat daftar kosong. Jumlah hasil diatur di Pengaturan, tidak disimpan.
@@ -378,6 +391,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
                 var tries = 0
                 while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok" && tries < 10) { tries++; delay(1000) }
                 val prompt = "Cari video karaoke di YouTube untuk lagu ini, $max pilihan terbaik. " +
+                    "Utamakan karaoke official, lalu yang memakai video klip asli, lalu live karaoke dan sejenisnya. " +
                     "Balas cuma link saja, jangan pakai code block atau format lain:\n${song.name} - ${song.artist}"
                 if (!typeAndSend(web, prompt)) break
                 sent = true
@@ -406,9 +420,10 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
         }
         peek = false
         val artist = YtMatcher.normalize(song.artist.substringBefore(",")).replace(" ", "")
-        done(found.values.sortedByDescending {
+        // Peringkat sama: yang menyebut nama artisnya didahulukan.
+        done(found.values.sortedWith(compareBy<KaraokeClip> { karaokeRank(it, artist) }.thenByDescending {
             artist.isNotEmpty() && YtMatcher.normalize("${it.title} ${it.channel}").replace(" ", "").contains(artist)
-        }.take(max))
+        }).take(max))
     }
 
     if (peek) AiPeek(context, web) { peek = false; done(emptyList()) }
