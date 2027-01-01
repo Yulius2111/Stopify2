@@ -161,6 +161,7 @@ internal fun YtVideoLayer(
     nextNamed: SpotifyTrack?, // lagu berikutnya dengan judul dan artis bersih
     karaokeOn: Boolean,
     onKaraoke: (Boolean) -> Unit,
+    onNoKaraoke: (String) -> Unit, // karaoke tidak ada: video klip lagu itu yang dicari
     isFavorite: Boolean, // love yang sama dengan pemutar utama
     onToggleFavorite: () -> Unit,
     onClose: () -> Unit
@@ -201,7 +202,7 @@ internal fun YtVideoLayer(
     var clipFill by remember { mutableStateOf(true) }
     var karaokeFill by remember { mutableStateOf(false) }
     // Lagu pindah selagi video tampil dan linknya sudah siap: video langsung main dengan suaranya.
-    var fresh by remember(track.id) { mutableStateOf(ready != null || (revealed && !karaokeOn && !preferred.isNullOrEmpty())) }
+    var fresh by remember(track.id) { mutableStateOf(ready != null || (revealed && (!karaokeOn || karaokeFound[track.id]?.isEmpty() == true) && !preferred.isNullOrEmpty())) }
     // Sudah siap di pemutar cadangan: langsung video ke video, tanpa cover berputar.
     val seamless = remember(track.id) { fresh && (karaokeId ?: preferred) == preparedId }
     val videoId = ids?.getOrNull(candidate)
@@ -377,8 +378,10 @@ internal fun YtVideoLayer(
             if (revealed) { player.fadeIn(); player.releaseHold() }
         }
     }
-    LaunchedEffect(track.id, preferred, karaokeOn) {
-        if (karaokeOn || ids != null) return@LaunchedEffect // karaoke aktif: pencarian video biasa dibatalkan
+    val noKaraoke = karaokeOn && karaokeFound[track.id]?.isEmpty() == true
+    LaunchedEffect(track.id, preferred, karaokeOn, noKaraoke) {
+        // Karaoke aktif: video biasa hanya dipakai kalau karaokenya tidak ada.
+        if ((karaokeOn && !noKaraoke) || ids != null) return@LaunchedEffect
         // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
         val mine = VideoPick.saved(context, track) ?: preferred?.ifEmpty { null }
         if (mine == null && preferred == null) return@LaunchedEffect // masih dicari
@@ -478,24 +481,45 @@ internal fun YtVideoLayer(
         late && nextNamed != null && nextNamed.id !in karaokeFound -> nextNamed
         else -> null
     }
-    wanted?.let { song -> key(song.id) { AiKaraokeSeek(song) { karaokeFound[song.id] = it } } }
+    wanted?.let { song -> key(song.id) { AiKaraokeSeek(song) {
+        karaokeFound[song.id] = it
+        if (it.isEmpty()) onNoKaraoke(song.id)
+    } } }
     LaunchedEffect(track.id, karaokeOn, karaokeFound[track.id]) {
         val found = karaokeFound[track.id] ?: return@LaunchedEffect
         if (!karaokeOn) return@LaunchedEffect
         if (redo) {
             // Cari ulang: selalu tampil pilihan, video sekarang tetap jalan sampai dipilih.
             redo = false
-            if (found.isEmpty()) notice = "Karaoke tidak ketemu" else askNow = true
+            if (found.isEmpty()) android.widget.Toast.makeText(context, "Karaoke tidak ketemu", android.widget.Toast.LENGTH_SHORT).show() else askNow = true
             return@LaunchedEffect
         }
         if (karaokeId != null) return@LaunchedEffect
-        if (found.isEmpty()) notice = "Karaoke tidak ketemu"
-        else if (carried) playKaraoke(found.first())
+        if (found.isEmpty()) return@LaunchedEffect // ditawarkan lewat pop-up
+        if (carried) {
+            // Telat siap: audio sudah berbunyi, karaoke menyusul di posisi yang sama, tidak mengulang dari awal.
+            karaokeId = found.first().id
+            switchTo(found.first().id, 0, ids.orEmpty())
+        }
         else askNow = true
     }
     val nextClips = nextTrack?.let { karaokeFound[it.id] }.orEmpty()
     val offerNext = karaokeOn && lastPart && !dismissedNext && nextClips.isNotEmpty() && karaokeChosen[nextTrack?.id.orEmpty()] == null
+    // Karaoke tidak ada: tawarkan sekali per lagu. Lagu berikutnya ditanya di 30 detik terakhir.
+    val skipAsked = remember { mutableStateListOf<String>() }
+    fun missing(song: SpotifyTrack) = karaokeOn && karaokeFound[song.id]?.isEmpty() == true && song.id !in skipAsked
+    val missingSong = when {
+        karaokeId == null && missing(track) -> track
+        lastPart -> nextTrack?.takeIf { missing(it) }
+        else -> null
+    }
+    LaunchedEffect(missingSong?.id) {
+        val id = missingSong?.id ?: return@LaunchedEffect
+        delay(10_000) // dibiarkan: video klip
+        skipAsked.add(id)
+    }
     fun toggleKaraoke() {
+        skipAsked.clear()
         val on = !karaokeOn
         karaokeFound.clear()
         karaokeChosen.clear()
@@ -623,7 +647,7 @@ internal fun YtVideoLayer(
     // Lewat 60% dan link berikutnya ada: awal videonya disimpan di pemutar cadangan.
     val nearEnd = tick.id == videoId && tick.length > 0f && tick.time >= tick.length * 0.6f
     // Karaoke: yang dipilih (atau pilihan pertama di 30 detik terakhir) yang disiapkan.
-    val upcoming = if (!karaokeOn) nextLink else nextTrack?.let { next ->
+    val upcoming = if (!karaokeOn || karaokeFound[nextTrack?.id.orEmpty()]?.isEmpty() == true) nextLink else nextTrack?.let { next ->
         karaokeChosen[next.id]?.id ?: if (lastPart) karaokeFound[next.id]?.firstOrNull()?.id else null
     }
     LaunchedEffect(nearEnd, upcoming) {
@@ -657,7 +681,14 @@ internal fun YtVideoLayer(
         }
     }
     // Lagunya ternyata tidak pindah (mis. ulang satu lagu): suara audio dikembalikan.
-    LaunchedEffect(track.id, ended) { if (ended) { delay(1500); player.holdStart = false; player.fadeIn() } }
+    LaunchedEffect(track.id, ended) {
+        if (ended) {
+            // Video berikutnya sudah ada: audio jangan menyela. Belum ada: audio segera dilepas, tidak hening.
+            delay(if (upcoming.isNullOrEmpty() || nextTrack?.id == track.id) 1_500L else 15_000L)
+            player.holdStart = false
+            player.fadeIn()
+        }
+    }
 
     fun setBoost(value: Int) {
         boost = value.coerceIn(0, VIDEO_BOOST_MAX)
@@ -891,6 +922,22 @@ internal fun YtVideoLayer(
             // Tombol kembali hanya ada kalau lagu ini memang punya pilihan sendiri.
             val picked = VideoPick.saved(context, track) != null
             ClipGrid(found, videoId, ::choose, if (picked) ::reset else null)
+        }
+        missingSong?.let { song ->
+            val now = song.id == track.id
+            KaraokeMissing(
+                "Karaoke tidak ketemu: " + (if (now) info.title else "lagu berikutnya, " + (nextNamed?.name ?: song.name)),
+                onSkip = {
+                    skipAsked.add(song.id)
+                    if (now) leave(onNext)
+                    else {
+                        // Dikeluarkan dari antrean, jadi lagu sesudahnya yang disiapkan.
+                        val queue = com.shashwat.stopify.PlaybackQueueStore.queue
+                        if (queue.firstOrNull()?.id == song.id) { queue.removeAt(0); player.clearPreloadedNext() }
+                    }
+                },
+                onClip = { skipAsked.add(song.id) }
+            )
         }
         KaraokePopup(
             if (askNow) karaokeFound[track.id] else if (offerNext) nextClips else null,

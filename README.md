@@ -21,6 +21,26 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 262
+- Karaoke tidak ketemu: muncul pilihan "Lewati lagu" atau "Putar video klip". Dibiarkan 10 detik: video klip.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-262).
+
+### 261
+- Notifikasi karaoke tidak ketemu sekarang berupa toast.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-261).
+
+### 260
+- Mode karaoke: kalau karaoke tidak ketemu, video klip disiapkan (preload) dan diputar, dengan notifikasi. Toggle tetap aktif.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-260).
+
+### 259
+- Jeda hening dari 258 dicabut. Video berikutnya sudah siap: langsung video. Belum siap: audio berbunyi, lalu video/karaoke menyusul di posisi yang sama.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-259).
+
+### 258
+- Mode video dan karaoke: saat pindah lagu, audio asli ditahan sampai video siap (paling lama 15 detik), supaya awal lagu tidak terdengar dua kali.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-258).
+
 ### 257
 - Video klip dan karaoke sama-sama bisa dicubit: renggangkan = penuh, cubit = utuh. Bawaan video klip penuh, karaoke utuh.
 - ZIP berisi file update sejak source versi 250 (kumulatif 251-257).

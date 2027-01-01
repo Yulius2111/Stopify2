@@ -256,9 +256,12 @@ fun SimpFullPlayer(
     }
     var nearEndOf by remember { mutableStateOf<String?>(null) } // lagu yang videonya sudah lewat 60%
     var karaokeOn by remember { mutableStateOf(false) } // selalu mati tiap mode video dibuka
+    val noKaraoke = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     // Lagu yang sekarang perlu dicari linknya: lagu ini dulu, lalu lagu berikutnya.
     val seeking = when {
-        !videoMode || karaokeOn -> null // karaoke aktif: pencarian video biasa dibatalkan
+        !videoMode -> null
+        // Karaoke aktif: pencarian video biasa dibatalkan, kecuali untuk lagu yang karaokenya tidak ada.
+        karaokeOn -> listOfNotNull(track, upNext).firstOrNull { it.id in noKaraoke && linkOf(it) == null }
         linkOf(track) == null -> track
         nearEndOf == track.id -> upNext?.takeIf { linkOf(it) == null }
         else -> null
@@ -267,6 +270,7 @@ fun SimpFullPlayer(
     fun closeVideo() {
         videoMode = false
         karaokeOn = false
+        noKaraoke.clear()
         aiPeek = false
         nearEndOf = null
         links.clear()
@@ -435,7 +439,8 @@ fun SimpFullPlayer(
                 onNearEnd = { nearEndOf = track.id },
                 nextNamed = remember(upNext?.id) { upNext?.let { named(it) } },
                 karaokeOn = karaokeOn,
-                onKaraoke = { karaokeOn = it; if (it) aiPeek = false },
+                onKaraoke = { karaokeOn = it; noKaraoke.clear(); if (it) aiPeek = false },
+                onNoKaraoke = { noKaraoke.add(it) },
                 isFavorite = isFav,
                 onToggleFavorite = { onToggleFavorite(track) }
             ) { closeVideo() }

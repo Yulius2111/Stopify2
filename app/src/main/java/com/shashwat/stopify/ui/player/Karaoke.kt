@@ -118,3 +118,27 @@ internal fun KaraokePopup(clips: List<KaraokeClip>?, title: String?, onPick: (Ka
         }
     }
 }
+
+/** Karaoke tidak ada: lewati lagunya, atau putar video klipnya (bawaan kalau dibiarkan). */
+@Composable
+internal fun KaraokeMissing(title: String, onSkip: () -> Unit, onClip: () -> Unit) {
+    BackHandler(onBack = onClip)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).pointerInput(Unit) { detectTapGestures { onClip() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                listOf("Lewati lagu" to onSkip, "Putar video klip" to onClip).forEach { (label, action) ->
+                    Text(
+                        label,
+                        Modifier.clip(CircleShape).background(Color(0xFF333333)).clickable { action() }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        color = Color.White, fontSize = 15.sp
+                    )
+                }
+            }
+        }
+    }
+}
