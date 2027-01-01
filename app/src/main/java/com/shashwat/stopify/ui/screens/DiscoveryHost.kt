@@ -185,8 +185,10 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
         private var pending: String? = null
 
         /** Hanya membuka link playlist-nya, tidak mengimpor lagu apa pun. */
-        fun openFromHome(id: String) {
-            opened = "playlist/$id"
+        fun openFromHome(id: String) = openPathFromHome("playlist/$id")
+
+        fun openPathFromHome(path: String) {
+            opened = path
             entry = -1
             fromHome = true
             val url = "https://open.spotify.com/$opened"

@@ -80,6 +80,11 @@ object SpotifyLink {
             }
 
             @JavascriptInterface
+            fun shuffle(context: String, page: String) {
+                main.post { handleShuffle(web, context, page) }
+            }
+
+            @JavascriptInterface
             fun album(uri: String, name: String, cover: String) {
                 main.post {
                     com.shashwat.stopify.data.AlbumCache.preview[uri] = name to cover
@@ -164,6 +169,33 @@ object SpotifyLink {
             }
             list.forEach { known[it.uri] = it }
             onPlay(list, start)
+            close()
+        }
+    }
+
+    /** Tombol shuffle di samping play: hanya lagu dari halaman ini, diacak. */
+    private fun handleShuffle(web: WebView, context: String, page: String) {
+        val client = client ?: return
+        val id = "shuffle|$context"
+        val now = System.currentTimeMillis()
+        if (id == lastPlay && now - lastPlayAt < 1_500L) return
+        lastPlay = id
+        lastPlayAt = now
+        scope.launch {
+            var list = when {
+                context.contains(":playlist:") || context.contains("collection") ->
+                    client.fetchPlaylistTracks(context).getOrDefault(emptyList())
+                context.contains(":album:") -> client.fetchAlbumTracks(context).getOrDefault(emptyList())
+                context.contains(":artist:") -> client.fetchArtistTopTracks(context).getOrDefault(emptyList())
+                else -> emptyList()
+            }
+            if (list.isEmpty()) list = fromPage(page)
+            if (list.none { it.isPlayable }) {
+                Toast.makeText(web.context, "Daftar lagu tidak bisa diambil", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            list.forEach { known[it.uri] = it }
+            onPlayContext(list, 0, true)
             close()
         }
     }
@@ -289,6 +321,53 @@ object SpotifyLink {
                 directAt = Date.now();
                 StopifyLink.play(context, track, -1, JSON.stringify(context ? shown(context) : []));
             }, true);
+            // Tombol shuffle di sebelah kiri tombol play hijau.
+            function mainPlay() {
+                var all = document.querySelectorAll('.mainContent [data-testid="action-bar-row"] [data-testid="play-button"],' +
+                    '.mainContent [data-testid="play-button"]');
+                for (var i = 0; i < all.length; i++) if (all[i].offsetWidth >= 44) return all[i];
+                return null;
+            }
+            function addShuffle() {
+                var play = pageUri() ? mainPlay() : null;
+                var old = document.getElementById('stopify-shuffle');
+                if (old && play && old.parentElement === play.parentElement) return;
+                if (old) old.remove();
+                if (!play) return;
+                var button = document.createElement('button');
+                button.id = 'stopify-shuffle';
+                button.type = 'button';
+                button.setAttribute('aria-label', 'Shuffle');
+                button.style.cssText = 'position:absolute;right:100%;top:50%;width:48px;height:48px;margin:-24px 12px 0 0;' +
+                    'padding:10px;border:0;border-radius:50%;background:transparent;color:#1ed760;' +
+                    'transition:transform .12s ease,background-color .12s ease';
+                button.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" ' +
+                    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+                    '<path d="M3 7h3c5 0 7 10 12 10h3M3 17h3c5 0 7-10 12-10h3M18 4l3 3-3 3M18 14l3 3-3 3"/></svg>';
+                function press(down) {
+                    button.style.transform = down ? 'scale(.88)' : '';
+                    button.style.backgroundColor = down ? 'rgba(30,215,96,.16)' : 'transparent';
+                }
+                button.addEventListener('pointerdown', function() { press(true); });
+                ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(t) {
+                    button.addEventListener(t, function() { press(false); });
+                });
+                button.addEventListener('click', function(event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (button.animate) button.animate([{ transform: 'scale(.88)' }, { transform: 'scale(1.12)' },
+                        { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+                    var context = pageUri();
+                    StopifyLink.shuffle(context, JSON.stringify(shown(context)));
+                });
+                play.parentElement.style.position = 'relative';
+                play.parentElement.appendChild(button);
+            }
+            var adding = 0;
+            new MutationObserver(function() {
+                if (!adding) adding = setTimeout(function() { adding = 0; addShuffle(); }, 250);
+            }).observe(document, { childList: true, subtree: true });
+
             // Perintah putar: diteruskan ke aplikasi, tidak pernah sampai ke Spotify (HP atau tablet lain).
             function blocked(url) { return /connect-state\/v1\/(player\/command|connect\/transfer)/.test(url); }
             // Web juga tidak boleh mendaftar sebagai perangkat pemutar.

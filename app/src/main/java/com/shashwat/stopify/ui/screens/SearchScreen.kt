@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -36,6 +37,26 @@ import com.shashwat.stopify.ui.components.SimpArtistCircleCard
 import com.shashwat.stopify.ui.components.SimpSquareCard
 import com.shashwat.stopify.ui.components.SimpTrackItem
 import com.shashwat.stopify.ui.components.TrackOptionsMenu
+
+/** Kotak seperti di web: warna dari Spotify dan gambar miring di pojok kanan bawah. */
+@Composable
+private fun BrowseTile(tile: WebBrowse.Tile, modifier: Modifier) {
+    Box(
+        modifier.height(96.dp).clip(RoundedCornerShape(10.dp)).background(Color(tile.color))
+            .clickable { WebBrowse.open(tile.path) }
+    ) {
+        if (tile.image.isNotEmpty()) coil.compose.AsyncImage(
+            tile.image, null,
+            Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 6.dp).rotate(25f)
+                .size(62.dp).clip(RoundedCornerShape(4.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
+        Text(
+            tile.name, style = MaterialTheme.typography.titleSmall, color = Color.White,
+            fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp).fillMaxWidth(0.7f)
+        )
+    }
+}
 
 enum class SearchFilter(val label: String) {
     ALL("All"),
@@ -81,13 +102,13 @@ fun SimpSearchScreen(
     header: (@Composable () -> Unit)? = null
 ) {
     val focusManager = LocalFocusManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { WebBrowse.load(context) }
     var selectedOptionTrack by remember { mutableStateOf<SpotifyTrack?>(null) }
     var selectedFilter by remember { mutableStateOf(SearchFilter.ALL) }
 
     // Debounced search as you type; clearing the field clears the results too.
     LaunchedEffect(searchQuery) {
-        // Di dalam Library, pencarian online hanya jalan saat Enter.
-        if (header != null) return@LaunchedEffect
         if (searchQuery.isBlank()) onSearch("")
         else if (searchQuery.length >= 2) {
             kotlinx.coroutines.delay(350)
@@ -187,7 +208,7 @@ fun SimpSearchScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            if (isSearching) {
+            if (isSearching && searchResults.isEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(6) {
                         M3ExpressiveShimmerTrack()
@@ -209,7 +230,13 @@ fun SimpSearchScreen(
                         )
                     }
 
-                    item {
+                    val live = WebBrowse.tiles
+                    if (live.isNotEmpty()) items(live.chunked(2)) { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { BrowseTile(it, Modifier.weight(1f)) }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    } else item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             for (i in BrowseCategories.indices step 2) {
                                 Row(

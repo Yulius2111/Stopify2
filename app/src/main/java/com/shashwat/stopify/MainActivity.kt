@@ -1191,7 +1191,8 @@ fun SimpMusicApp(
         freeMix = false
         QueueMix.sourceOn = false
         group.clear()
-        group.addAll(playable)
+        // Saat diacak, sambungan antrean setelah 20 lagu juga mengikuti urutan acak yang sama.
+        group.addAll(if (shuffle) listOf(first) + rest else playable)
         playbackQueue.clear()
         autoAdded.clear() // isi grup ini pilihan pengguna, jangan dibuang sebagai isian otomatis
         playbackQueue.addAll(rest.take(20))
@@ -1442,13 +1443,16 @@ fun SimpMusicApp(
         }
     }
 
+    val searchJob = remember { arrayOf<kotlinx.coroutines.Job?>(null) }
     fun performSearch(query: String) {
+        searchJob[0]?.cancel()
         if (query.isBlank()) {
             searchResults = emptyList()
+            isSearchLoading = false
             return
         }
         isSearchLoading = true
-        coroutineScope.launch {
+        searchJob[0] = coroutineScope.launch {
             val res = client.searchMulti(query, null)
             if (res.isSuccess) {
                 searchResults = res.getOrThrow()

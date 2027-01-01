@@ -324,10 +324,21 @@ fun SimpLibraryScreen(
         closeSearch()
     }
 
+    // Kotak "Browse all" membuka halaman webnya di Discovery; back pulang ke Home.
+    SideEffect {
+        WebBrowse.open = { path ->
+            closeSearch()
+            DiscoveryHost.openPathFromHome(path)
+            coroutineScope.launch { pager.scrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
+        }
+    }
+
     val top: @Composable (LibraryFilter) -> Unit = { selectedFilter ->
         // Diberi jarak atas karena tab melayang di atas halaman.
         Column(Modifier.statusBarsPadding().padding(top = LibraryTabsHeight), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (selectedFilter == LibraryFilter.ALL || isSearchExpanded) {
+                    // Halaman tetangga tidak boleh merebut fokus: pager akan ikut bergeser ke sana.
+                    val mine = selectedFilter.ordinal == pager.currentPage
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier
@@ -375,16 +386,16 @@ fun SimpLibraryScreen(
                                         fontFamily = com.shashwat.stopify.ui.theme.PrismFont
                                     ),
                                     cursorBrush = SolidColor(accentGreen),
-                                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+                                    modifier = Modifier.fillMaxWidth().then(if (mine) Modifier.focusRequester(searchFocus) else Modifier)
                                         .onFocusChanged {
-                                            if (it.isFocused && !isSearchExpanded) {
+                                            if (mine && it.isFocused && !isSearchExpanded) {
                                                 isSearchExpanded = true
                                                 focusSearch = true
                                             }
                                         }
                                 )
                                 LaunchedEffect(focusSearch) {
-                                    if (focusSearch) {
+                                    if (focusSearch && mine) {
                                         searchFocus.requestFocus()
                                         focusSearch = false
                                     }
@@ -425,7 +436,7 @@ fun SimpLibraryScreen(
             state = pager,
             userScrollEnabled = !isSearchExpanded && pager.settledPage > LibraryFilter.PLAYLISTS.ordinal,
             // Dari Home, Discovery disiapkan lebih dulu supaya tidak berkedip saat dibuka.
-            beyondViewportPageCount = if (pager.settledPage == LibraryFilter.ALL.ordinal) 1 else 0,
+            beyondViewportPageCount = if (pager.settledPage == LibraryFilter.ALL.ordinal && !isSearchExpanded) 1 else 0,
             modifier = Modifier.fillMaxSize()) { page ->
             val selectedFilter = LibraryFilter.values()[page]
             // Filter and sort playlists & folders
