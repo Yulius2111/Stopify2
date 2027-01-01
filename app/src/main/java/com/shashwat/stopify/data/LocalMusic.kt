@@ -49,6 +49,22 @@ object LocalMusic {
         revision++
     }
 
+    private const val MIN_SECONDS = "local_min_seconds"
+
+    /** File audio yang durasinya tidak lebih dari ini dilewati saat scan. 0 = semua masuk. */
+    fun minSeconds(context: Context): Int =
+        context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE).getInt(MIN_SECONDS, 120)
+
+    fun setMinSeconds(context: Context, seconds: Int) {
+        context.getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE)
+            .edit().putInt(MIN_SECONDS, seconds).apply()
+        cachedRevision = -1
+        revision++
+    }
+
+    /** Semua uri hasil scan terakhir, termasuk yang terlalu pendek, supaya tidak discan berulang. */
+    private var scanned: Set<String> = emptySet()
+
     fun isLocal(uri: String) = uri.startsWith("content://")
 
     /** Dipasang MainActivity: membersihkan antrean dan pemutar setelah file dihapus. */
@@ -67,7 +83,7 @@ object LocalMusic {
     suspend fun recent(context: Context, need: Collection<String>): List<SpotifyTrack> {
         val list = cached
         if (list.isNotEmpty() && cachedRevision == SongDb.revision &&
-            list.mapTo(HashSet()) { it.uri }.containsAll(need)
+            scanned.containsAll(need)
         ) return list
         return load(context)
     }
@@ -88,7 +104,7 @@ object LocalMusic {
                 MediaStore.Audio.Media.DATA
             )
             context.contentResolver.query(
-                media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
+                media, columns, null, null, // semua jenis audio, bukan hanya yang ditandai "musik"
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE"
             )?.use { c ->
                 while (c.moveToNext()) {
@@ -109,8 +125,11 @@ object LocalMusic {
         } catch (e: Exception) {
             Log.w("LocalMusic", "Could not read local music", e)
         }
+        scanned = found.mapTo(HashSet()) { it.uri }
+        val shortest = minSeconds(context) * 1000L
+        if (shortest > 0) found.removeAll { it.durationMs <= shortest }
         folders = places
-        allFolders = places.values.groupingBy { it }.eachCount()
+        allFolders = found.mapNotNull { places[it.uri] }.groupingBy { it }.eachCount()
         val hidden = excluded(context)
         // Judul, artis, dan cover diambil dari database bila lagunya sudah tercatat.
         cached = found.filter { places[it.uri] !in hidden }.map { SongDb.dress(context, it) }

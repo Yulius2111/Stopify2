@@ -234,6 +234,8 @@ fun SimpSettingsScreen(
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
                 ExcludedFoldersItem()
                 Hairline(Modifier.padding(horizontal = 16.dp))
+                LocalMinLengthItem()
+                Hairline(Modifier.padding(horizontal = 16.dp))
                 var shuffleMax by remember { mutableIntStateOf(prefs.getInt(SHUFFLE_MAX, 20)) }
                 fun setMax(value: Int) {
                     shuffleMax = value.coerceIn(5, 100)

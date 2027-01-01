@@ -37,6 +37,7 @@ data class PlaybackState(
     val currentTrack: SpotifyTrack? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val waiting: Boolean = false, // menunggu lagu dimuat (bukan dijeda): tombol play berkedip
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val error: String? = null
@@ -267,6 +268,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             currentTrack = track,
             isPlaying = false,
             isBuffering = true,
+            waiting = true,
             error = null
         )
     }
@@ -276,6 +278,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             currentTrack = track,
             isPlaying = false,
             isBuffering = false,
+            waiting = false,
             error = message
         )
     }
@@ -326,6 +329,12 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         player.volume = OUTPUT_LEVEL
 
         player.addListener(object : Player.Listener {
+            override fun onEvents(changed: Player, events: Player.Events) {
+                if (!events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED)) return
+                val waiting = changed.playWhenReady && changed.playbackState == Player.STATE_BUFFERING
+                _playbackState.value = _playbackState.value.copy(waiting = waiting)
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_BUFFERING -> {
@@ -416,7 +425,8 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
         _playbackState.value = PlaybackState(
             currentTrack = track,
-            isBuffering = true
+            isBuffering = true,
+            waiting = true
         )
 
         try {

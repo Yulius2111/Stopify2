@@ -82,3 +82,32 @@ internal fun ExcludedFoldersItem() {
         confirmButton = { TextButton(onClick = { open = false }) { Text("Selesai") } }
     )
 }
+
+/** Batas durasi file yang ikut discan ke Local. */
+@Composable
+internal fun LocalMinLengthItem() {
+    val context = LocalContext.current
+    var seconds by remember { mutableIntStateOf(LocalMusic.minSeconds(context)) }
+    fun set(value: Int) {
+        seconds = value.coerceIn(0, 1200)
+        LocalMusic.setMinSeconds(context, seconds)
+    }
+    val label = when {
+        seconds == 0 -> "Semua"
+        seconds % 60 == 0 -> "${seconds / 60} mnt"
+        seconds < 60 -> "$seconds dtk"
+        else -> "${seconds / 60}:${"%02d".format(seconds % 60)}"
+    }
+    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Batas durasi scan", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (seconds == 0) "Semua file audio masuk" else "Hanya audio di atas batas ini",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = { set(seconds - 30) }, enabled = seconds > 0) { Text("−") }
+        Text(label)
+        TextButton(onClick = { set(seconds + 30) }, enabled = seconds < 1200) { Text("+") }
+    }
+}

@@ -607,7 +607,8 @@ internal fun YtVideoLayer(
         AnimatedVisibility(showControls, Modifier.align(Alignment.Center), fadeIn(), fadeOut()) {
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Control(PlayerIcons.Rewind, "Previous", ::previous)
-                Control(if (paused || (!handed && !audio.isPlaying)) PlayerIcons.Play else PlayerIcons.Pause, "Play or pause") {
+                val playAlpha = if (!handed && audio.waiting) blinkAlpha(true) else 1f
+                Control(if (paused || (!handed && !audio.isPlaying)) PlayerIcons.Play else PlayerIcons.Pause, "Play or pause", Modifier.graphicsLayer { alpha = playAlpha }) {
                     if (handed) { paused = !paused; js(if (paused) "p.pauseVideo()" else "p.playVideo()") }
                     else player.togglePlayPause()
                 }
@@ -797,5 +798,10 @@ internal suspend fun autoIds(track: SpotifyTrack): List<String> {
 
 @Composable
 private fun Control(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(76.dp)) { Icon(icon, description, Modifier.size(56.dp), tint = Color.White) }
+    Control(icon, description, Modifier, onClick)
+}
+
+@Composable
+private fun Control(icon: ImageVector, description: String, modifier: Modifier, onClick: () -> Unit) {
+    IconButton(onClick, modifier.size(76.dp)) { Icon(icon, description, Modifier.size(56.dp), tint = Color.White) }
 }

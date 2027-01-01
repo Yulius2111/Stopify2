@@ -90,7 +90,8 @@ internal fun VinylLandscapePlayer(
     onOwn: () -> Unit = {},
     onWeb: (() -> Unit)? = null,
     shelf: ShelfState,
-    shelfKey: String
+    shelfKey: String,
+    loading: Boolean = false
 ) {
     HideSystemBars()
 
@@ -307,7 +308,8 @@ internal fun VinylLandscapePlayer(
             drawHeart(isFavorite)
         }
         Glyph("Previous", place(0.708f), onPrevious) { drawSkip(forward = false) }
-        Glyph(if (isPlaying) "Pause" else "Play", place(0.809f), onTogglePlayPause) {
+        val playAlpha = if (loading) blinkAlpha(true) else 1f
+        Glyph(if (isPlaying) "Pause" else "Play", place(0.809f).graphicsLayer { alpha = playAlpha }, onTogglePlayPause) {
             if (isPlaying) drawPause() else drawTriangle(0.28f, 0.2f, 0.52f, 0.6f, Idle)
         }
         Glyph("Next", place(0.911f), onNext) { drawSkip(forward = true) }

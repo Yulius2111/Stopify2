@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -174,20 +175,13 @@ fun SimpBottomMiniPlayer(
                     .semantics { contentDescription = if (playbackState.isPlaying) "Pause" else "Play" },
                 contentAlignment = Alignment.Center
             ) {
-                if (playbackState.isBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = scheme.surface
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = scheme.surface,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                val playAlpha = if (playbackState.waiting) blinkAlpha(true) else 1f
+                Icon(
+                    imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = scheme.surface,
+                    modifier = Modifier.size(26.dp).graphicsLayer { alpha = playAlpha }
+                )
             }
 
             IconButton(onClick = onNextTrack, modifier = Modifier.size(44.dp)) {

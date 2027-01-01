@@ -553,6 +553,7 @@ fun SimpFullPlayer(
                 trackId = track.id,
                 positionMs = positionMs + lyricsOffset,
                 isPlaying = playbackState.isPlaying,
+                loading = playbackState.waiting,
                 animate = !videoMode,
                 isFavorite = isFav,
                 onToggleFavorite = { onToggleFavorite(track) },
@@ -798,11 +799,8 @@ fun SimpFullPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ImmBare(PlayerIcons.Rewind, "Previous", 60.dp, 68.dp, onPrevious)
-                if (playbackState.isBuffering) {
-                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(38.dp), strokeWidth = 3.dp, color = Color.White)
-                    }
-                } else {
+                val playAlpha = if (playbackState.waiting) blinkAlpha(true) else 1f
+                Box(Modifier.graphicsLayer { alpha = playAlpha }) {
                     ImmBare(
                         when {
                             playbackState.error != null -> Icons.Rounded.Refresh
@@ -862,10 +860,13 @@ fun SimpFullPlayer(
                         Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent.copy(alpha = 0.65f)))
                     }
                 }
-                ImmBare(
-                    if (playbackState.isPlaying) PlayerIcons.Pause else PlayerIcons.Play,
-                    "Play or pause", 28.dp, 48.dp, onTogglePlayPause
-                )
+                val miniAlpha = if (playbackState.waiting) blinkAlpha(true) else 1f
+                Box(Modifier.graphicsLayer { alpha = miniAlpha }) {
+                    ImmBare(
+                        if (playbackState.isPlaying) PlayerIcons.Pause else PlayerIcons.Play,
+                        "Play or pause", 28.dp, 48.dp, onTogglePlayPause
+                    )
+                }
             }
 
             QueueSheet(
