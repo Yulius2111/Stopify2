@@ -270,7 +270,7 @@ internal fun VinylLandscapePlayer(
         Row(
             Modifier
                 .offset(x = maxWidth * 0.51f - shift, y = 18.dp)
-                .width((maxWidth * 0.49f + shift - if (badge != null) 260.dp else 200.dp).coerceAtLeast(0.dp))
+                .width((maxWidth * 0.49f + shift - if (badge != null) 290.dp else 200.dp).coerceAtLeast(0.dp))
                 .height(36.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

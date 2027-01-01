@@ -117,6 +117,8 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     /** True when the next track is already queued inside ExoPlayer for a gapless hand-over. */
     fun hasPreloadedNext(): Boolean = pendingNext != null
 
+    private var stuckAtEnd = 0
+
     private val nearEndTicker = object : Runnable {
         override fun run() {
             try {
@@ -129,10 +131,20 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                 }
                 if (p != null && cur != null && p.isPlaying && pendingNext == null && nearEndFiredFor != cur.id) {
                     val dur = p.duration
-                    if (dur > 0 && dur - p.currentPosition <= 30_000L) {
+                    if (dur > 0 && dur - p.currentPosition <= 60_000L) {
                         nearEndFiredFor = cur.id
                         onNearEnd?.invoke(cur)
                     }
+                }
+                // Macet memuat di 3 detik terakhir: "selesai" tidak pernah datang, jadi dianggap selesai.
+                val stuck = p != null && cur != null && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING &&
+                    p.currentMediaItem?.mediaId == cur.id && p.duration > 0 && p.duration - p.currentPosition <= 3_000L
+                stuckAtEnd = if (stuck) stuckAtEnd + 1 else 0
+                if (stuckAtEnd == 4 && cur != null) {
+                    stuckAtEnd = 0
+                    clearPreloadedNext()
+                    p?.stop()
+                    onTrackCompleted?.invoke(cur)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "near-end check failed", e)
@@ -510,6 +522,8 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
+        // Sesudah dihentikan (macet di akhir lagu) harus disiapkan lagi sebelum bisa berbunyi.
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
         // playWhenReady is the user's intent; isPlaying is false while buffering, which made a tap during
         // loading "resume" an already-resuming player and look like a dead button.
         if (player.playbackState == Player.STATE_ENDED) {

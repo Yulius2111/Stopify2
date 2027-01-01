@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -613,7 +612,7 @@ fun SimpFullPlayer(
                 onFindLyrics = { if (!isLyricsLoading) searchWeb() },
                 // Label sumber sama seperti tegak: Spotitfy / YouTube1 / YouTube2.
                 badge = if (landscapeSource != null) ({
-                    SourceBadge(landscapeSource, { onToggleSource(track, landscapeSource) }) { showYouTube = true }
+                    SourceControls(landscapeSource, { onToggleSource(track, landscapeSource) }) { showYouTube = true }
                 }) else if (ytDefault != null) ({ YouTubeBadge { showYouTube = true } }) else null,
                 modifier = Modifier,
                 shelf = shelf,
@@ -802,26 +801,17 @@ fun SimpFullPlayer(
             }
 
             // ---- Transport ----
-            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol. Di sebelahnya label YouTube.
-            val found = shown?.takeIf { it.lines.isNotEmpty() }
+            // Label sumber di kiri, 5dp di atas tombol kontrol.
+            val ownLyrics = shown?.let { it.lines.isNotEmpty() && it.providerDisplayName == "Buatan sendiri" } == true
             val source = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
                 com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)
             }
-            if (found != null || ytDefault != null || source != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (found != null) {
-                        Text(
-                            if (found.syncType == "UNSYNCED" || found.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }) "Unsynced" else "Synced",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = grey,
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                        if (found.providerDisplayName == "Buatan sendiri") {
-                            Box(Modifier.padding(end = 6.dp).size(8.dp).background(accent, CircleShape))
-                        }
-                    }
-                    if (source != null) SourceBadge(source, { onToggleSource(track, source) }) { showYouTube = true }
+            if (ownLyrics || ytDefault != null || source != null) {
+                // Digeser 8dp supaya tepi label sejajar dengan waktu di atasnya (area ketuknya lebih lebar).
+                Row(Modifier.fillMaxWidth().offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (source != null) SourceControls(source, { onToggleSource(track, source) }) { showYouTube = true }
                     else if (ytDefault != null) YouTubeBadge { showYouTube = true }
+                    if (ownLyrics) Box(Modifier.padding(start = 8.dp).size(8.dp).background(accent, CircleShape))
                 }
                 Spacer(Modifier.height(5.dp))
             } else Spacer(Modifier.height(12.dp))
@@ -943,18 +933,52 @@ fun SimpFullPlayer(
     }
 }
 
-/** Label kecil sumber audio. Ketuk = pindah Spotify/YouTube, tahan = pilih link YouTube. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Label sumber audio; kalau dari YouTube, di sebelahnya ada tombol ganti suara. */
 @Composable
-internal fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun SourceControls(label: String, onToggle: () -> Unit, onOptions: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SourceBadge(label, onToggle)
+        if (label.startsWith("YouTube")) SwapSoundButton(onOptions)
+    }
+}
+
+/** Label kecil sumber audio. Ketuk = pindah Spotify/YouTube. */
+@Composable
+internal fun SourceBadge(label: String, onClick: () -> Unit) {
     // Area ketuk dibuat lebih besar daripada labelnya.
-    Box(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Box(Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Text(
             label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(4.dp))
                 .background(if (label.startsWith("YouTube")) Color(0xFFD32F2F) else Color(0xFF1B8F3E))
                 .padding(horizontal = 6.dp, vertical = 1.dp)
         )
+    }
+}
+
+/** Tombol bulat panah melingkar: berputar sekali, lalu muncul pilihan suara untuk lagu ini. */
+@Composable
+private fun SwapSoundButton(onClick: () -> Unit) {
+    val angle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val open by rememberUpdatedState(onClick)
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(role = Role.Button) {
+                if (!angle.isRunning) scope.launch {
+                    angle.animateTo(360f, tween(450))
+                    angle.snapTo(0f)
+                    open()
+                }
+            }
+            .semantics { contentDescription = "Pilih suara lain" },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.Refresh, null, tint = Color.White,
+            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = angle.value })
     }
 }
 

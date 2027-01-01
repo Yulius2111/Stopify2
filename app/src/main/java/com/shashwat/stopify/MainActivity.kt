@@ -1131,15 +1131,39 @@ fun SimpMusicApp(
                 }
                 val n = next ?: return@launch
                 val local = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(n.id)
-                val url = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
+                player.setFallback(n.id, false)
+                var url: String? = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
                 else if (local != null) android.net.Uri.fromFile(local).toString()
                 else com.shashwat.stopify.data.YtFiles.uriFor(appContext, n.id)?.toString()
                     ?: (com.shashwat.stopify.data.YtDefault.get(appContext, n.id) ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(n))
                     ?.let { com.shashwat.stopify.data.YtAudio.find(n, client, it.id)?.url }
                     ?: client.resolveTrackAudioStream(n.uri).getOrNull()
-                if (url != null && player.playbackState.value.currentTrack?.id == cur.id) {
+                // Spotify gagal: YouTube disiapkan dari sekarang, jangan menunggu lagunya habis dulu.
+                if (url == null && !com.shashwat.stopify.data.LocalMusic.isLocal(n.uri) &&
+                    !n.uri.startsWith("spotify:episode:") && !com.shashwat.stopify.data.Offline.active &&
+                    com.shashwat.stopify.data.WifiGate.allowed
+                ) {
+                    var second = true
+                    var found = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                        try {
+                            com.shashwat.stopify.data.YtDownload.linkFor(appContext, n)
+                                ?.let { com.shashwat.stopify.data.YtAudio.find(n, client, it) }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+                    }
+                    if (found == null) {
+                        second = false
+                        found = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                            com.shashwat.stopify.data.YtAudio.find(n, client)
+                        }
+                    }
+                    url = found?.url
+                    if (url != null) player.setFallback(n.id, second)
+                }
+                val ready = url ?: return@launch
+                // Selagi dicari, lagu sudah ganti atau lagu ini dikeluarkan dari antrean: batal.
+                if (player.playbackState.value.currentTrack?.id == cur.id && playbackQueue.any { it.uri == n.uri }) {
                     val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
-                    player.prepareNext(dress(n), url, token, client.customClientToken)
+                    player.prepareNext(dress(n), ready, token, client.customClientToken)
                 }
             }
         }
