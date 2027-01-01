@@ -564,6 +564,8 @@ fun SimpFullPlayer(
         Box(modifier) {
             VinylLandscapePlayer(
                 coverUrl = track.coverUrl,
+                fraction = fraction,
+                paused = !playbackState.isPlaying && !playbackState.waiting,
                 discText = discText.copy(kbps = kbps),
                 look = look,
                 lines = shown?.lines.orEmpty(),
@@ -647,7 +649,7 @@ fun SimpFullPlayer(
     ) {
         if (plusActive) AppleBackdrop(track.coverUrl)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (shelf.drawn) 0f else 1f }) {
-            RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText.copy(kbps = kbps)) { sheet.value }
+            RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, !playbackState.isPlaying && !playbackState.waiting, discText.copy(kbps = kbps)) { sheet.value }
         }
         CoverShelfView(shelf)
 

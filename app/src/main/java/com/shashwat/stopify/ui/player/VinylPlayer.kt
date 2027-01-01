@@ -48,6 +48,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.shashwat.stopify.data.SpotifyLyricLine
+import kotlin.math.acos
+import kotlin.math.hypot
 
 private val Vinyl = Color(0xFF454067)
 private val Rim = Color(0xFF69668A)
@@ -65,6 +67,8 @@ internal fun VinylLandscapePlayer(
     synced: Boolean,
     canSync: Boolean,
     trackId: String,
+    fraction: Float,
+    paused: Boolean,
     positionMs: Long,
     isPlaying: Boolean,
     animate: Boolean,
@@ -115,7 +119,23 @@ internal fun VinylLandscapePlayer(
         }
     }
     val ripple = rememberRippleMotion(moving)
-    val armAngle by animateFloatAsState(if (isPlaying) 0f else -14f, tween(450), label = "tonearm")
+    // Tangkai sama seperti mode tegak: mengikuti posisi lagu, dan saat ganti lagu keluar dulu
+    // dari piringan lalu masuk lagi ke awal. Tidak menunggu status play, jadi tidak telat.
+    // Saat dijeda tangkai terangkat; saat lagu masih dimuat tidak.
+    val arm = remember { Animatable(fraction) }
+    var settledTrack by remember { mutableStateOf(trackId) }
+    val swapping = trackId != settledTrack
+    LaunchedEffect(trackId) {
+        if (trackId != settledTrack) {
+            arm.animateTo(1.35f, tween(350))
+            arm.animateTo(0f, tween(500))
+            settledTrack = trackId
+        }
+    }
+    LaunchedEffect(fraction, swapping) {
+        if (!swapping) arm.animateTo(fraction, tween(200))
+    }
+    val lift by animateFloatAsState(if (paused && !swapping) -14f else 0f, tween(450), label = "tonearmLift")
 
     // Warna sama dengan tampilan tegak: diambil dari cover lagu.
     val bg by androidx.compose.animation.animateColorAsState(look.background, tween(500), label = "landscapeBg")
@@ -194,7 +214,7 @@ internal fun VinylLandscapePlayer(
 
         Canvas(Modifier.fillMaxSize().then(record)) {
             // Lengan ikut bergeser sejauh piringan.
-            if (!shelf.drawn) translate(left = (cx - u * 0.43f).toPx()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+            if (!shelf.drawn) translate(left = (cx - u * 0.43f).toPx()) { drawTonearm(u.toPx(), top.toPx(), arm.value, lift) }
         }
 
         CoverShelfView(shelf)
@@ -446,8 +466,24 @@ internal fun DrawScope.drawRecord(c: Offset, r: Float, vinyl: Color = Vinyl, rim
     drawCircle(Color.White.copy(alpha = 0.1f * shine), r * 0.582f, c)
 }
 
-private fun DrawScope.drawTonearm(u: Float, top: Float, angle: Float) {
+/** Sudut tangkai supaya jarak ujungnya ke pusat piringan sama dengan mode tegak (0.64r → 0.94r). */
+private fun tonearmAngle(u: Float, top: Float, arm: Float): Float {
+    // Relatif terhadap poros (u * 0.81, 0).
+    val headX = u * 0.038f
+    val headY = top + u * 0.47f
+    val discX = -u * 0.38f
+    val discY = top + u * 0.382f
+    val length = hypot(headX, headY)
+    val reach = hypot(discX, discY)
+    fun spread(d: Float) = acos(((length * length + reach * reach - d * d) / (2f * length * reach)).coerceIn(-1f, 1f))
+    val now = hypot(headX - discX, headY - discY)
+    val target = u * 0.572f * (0.64f + 0.30f * arm)
+    return Math.toDegrees((spread(now) - spread(target)).toDouble()).toFloat()
+}
+
+private fun DrawScope.drawTonearm(u: Float, top: Float, arm: Float, lift: Float) {
     val pivot = Offset(u * 0.81f, 0f)
+    val angle = tonearmAngle(u, top, arm) + lift
     rotate(angle, pivot) {
         val path = Path().apply {
             moveTo(u * 0.814f, -u * 0.02f)

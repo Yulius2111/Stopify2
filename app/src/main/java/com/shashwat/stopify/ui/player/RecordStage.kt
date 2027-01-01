@@ -46,7 +46,7 @@ internal val MiniDisc = 92.dp
  * (antrian terbuka). Nilainya hanya dibaca saat menggambar, jadi transisinya tidak menyusun ulang layar.
  */
 @Composable
-internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, discText: DiscText, progress: () -> Float) {
+internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boolean, look: PlayerLook, fraction: Float, paused: Boolean, discText: DiscText, progress: () -> Float) {
     val spin = remember { Animatable(0f) }
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
@@ -135,11 +135,13 @@ internal fun RecordBackdrop(trackId: String, coverUrl: String?, isPlaying: Boole
             if (!swapping) arm.animateTo(fraction, tween(200))
         }
 
+        val lift by animateFloatAsState(if (paused && !swapping) -14f else 0f, tween(450), label = "tonearmLift")
+
         // Satu tangkai utuh, berporos tepat di tepi kanan layar: pangkalnya diam, ujungnya berayun.
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - progress() * 4f).coerceIn(0f, 1f) }) {
             val pivot = Offset(w, bigCenter.y + w * 0.399f)
             val head = Offset(w * 0.525f, pivot.y + w * 0.041f)
-            rotate(10.8f - 21.8f * arm.value, pivot) {
+            rotate(10.8f - 21.8f * arm.value + lift, pivot) {
                 val path = Path().apply {
                     moveTo(head.x, head.y)
                     lineTo(w * 0.715f, pivot.y + w * 0.061f)
