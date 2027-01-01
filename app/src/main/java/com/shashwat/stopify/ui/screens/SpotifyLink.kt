@@ -734,6 +734,7 @@ object SpotifyLink {
                 var host = play ? play.parentElement : (target ? target.parentElement : bar);
                 if (old && old.getAttribute('data-uri') === here && old.parentElement === host) {
                     place(old);
+                    hideDots(old, root);
                     return;
                 }
                 if (old) old.remove();
@@ -770,6 +771,20 @@ object SpotifyLink {
                     place(button);
                 } else if (target) host.insertBefore(button, target);
                 else host.insertBefore(button, host.firstChild);
+                hideDots(button, root);
+            }
+
+            // Titik tiga bawaan Spotify disembunyikan: dikenali dari namanya atau karena tertimpa tombol kita.
+            function hideDots(keep, root) {
+                var mine = keep.getBoundingClientRect();
+                Array.prototype.forEach.call(root.querySelectorAll('button'), function(b) {
+                    if (b === keep || b.id === 'stopify-shuffle' || b === mainPlay()) return;
+                    var r = b.getBoundingClientRect();
+                    var under = r.width > 0 && mine.width > 0 && r.left < mine.right && r.right > mine.left &&
+                        r.top < mine.bottom && r.bottom > mine.top;
+                    if (under || b.getAttribute('data-testid') === 'more-button')
+                        b.style.setProperty('visibility', 'hidden', 'important');
+                });
             }
 
             // Di ujung kiri, sejajar tombol acak dan play.
@@ -779,7 +794,7 @@ object SpotifyLink {
                 button.style.position = 'absolute';
                 button.style.margin = '-16px 0 0 0';
                 button.style.top = '50%';
-                button.style.left = (16 - host.getBoundingClientRect().left) + 'px';
+                button.style.left = (48 - host.getBoundingClientRect().left) + 'px';
             }
 
             function read(url, text) {
