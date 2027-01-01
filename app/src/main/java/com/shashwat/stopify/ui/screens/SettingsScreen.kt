@@ -226,6 +226,7 @@ fun SimpSettingsScreen(
                 Hairline(Modifier.padding(horizontal = 16.dp))
                 Column {
                 YuliusBackupItem()
+                PlayLogItem()
                 }
             }
 

@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.shashwat.stopify.player.PlayLog.init(this)
         audioPlayer = SpotifyAudioPlayer.getInstance(this)
         // Dibuka lewat "Buka dengan". Tidak diulang saat activity dibuat ulang atau dibuka dari daftar aplikasi terbaru.
         if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
@@ -570,6 +571,7 @@ fun SimpMusicApp(
             }
         }
         if (streamRes.isFailure) {
+            com.shashwat.stopify.player.PlayLog.add("alamat lagu '${track.name}' gagal didapat: ${streamRes.exceptionOrNull()?.message}")
             statusLog = "Stream error: ${streamRes.exceptionOrNull()?.message}"
             return false
         }
@@ -699,6 +701,7 @@ fun SimpMusicApp(
                     delay(600)
                 }
                 attempt++
+                if (!started) com.shashwat.stopify.player.PlayLog.add("percobaan $attempt gagal untuk '${track.name}' (dimuat=$loaded)")
             }
             // Sengaja tidak di finally: kalau dibatalkan lagu baru, penandanya milik lagu baru itu.
             loading[0] = false
@@ -835,6 +838,7 @@ fun SimpMusicApp(
                     com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) != null
                 ) return@collectLatest
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
+                com.shashwat.stopify.player.PlayLog.add("loading lebih dari 10 detik, pindah ke YouTube: '${track.name}'")
                 playFromYouTube(track, resumeAt, fallback = true)
             }
     }
@@ -853,6 +857,7 @@ fun SimpMusicApp(
                 if (loading[0] || screenOff()) return@collectLatest
                 val track = player.playbackState.value.currentTrack ?: return@collectLatest
                 retried = id
+                com.shashwat.stopify.player.PlayLog.add("COBA ULANG otomatis: '${track.name}'")
                 val at = player.playbackState.value.currentPositionMs
                 playTrackInternal(track, addToHistory = false, addToPrevious = false, userChosen = false, resumeAt = at)
             }

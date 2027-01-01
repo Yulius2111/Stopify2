@@ -72,6 +72,19 @@ internal class ShelfState {
         if (code != sent) { sent = code; js(code) }
     }
 
+    private var shape = "null"
+    /** null = tegak. Ganti bentuk = kotak lama dibuang dan dibuat lagi untuk bentuk baru. */
+    fun layout(json: String?) {
+        val next = json ?: "null"
+        if (next == shape) return
+        shape = next
+        sent = ""
+        holding = false
+        visible = false
+        drawn = false
+        js("mode($next)")
+    }
+
     fun begin() {
         holding = true
         touchedAt = android.os.SystemClock.uptimeMillis()

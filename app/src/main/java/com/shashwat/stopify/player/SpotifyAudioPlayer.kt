@@ -401,6 +401,8 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             }
         })
 
+        PlayLog.init(appContext)
+        PlayLog.watch(player)
         exoPlayer = player
         activePlayer = player
         mainHandler.removeCallbacks(nearEndTicker)

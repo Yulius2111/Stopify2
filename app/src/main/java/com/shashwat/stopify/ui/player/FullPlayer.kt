@@ -504,6 +504,41 @@ fun SimpFullPlayer(
         }
     }
 
+    val shelf = coverShelf
+    shelf.playing = playbackState.isPlaying
+    shelf.onPlay = { item -> if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track) }
+    shelf.build = {
+        val old = recentTracks.filter { it.uri != track.uri }.distinctBy { it.uri }.take(10).reversed()
+        val list = old.map { ShelfItem(it, -1) } + ShelfItem(track, -1) +
+            playbackQueue.take(20).mapIndexed { i, t -> ShelfItem(t, i) }
+        list to old.size
+    }
+    val shelfKey = track.uri + playbackQueue.take(20).joinToString { it.uri }
+    LaunchedEffect(shelfKey, shelf.visible, sideways) { if (!shelf.visible && !sideways) { kotlinx.coroutines.delay(120); shelf.layout(null); shelf.prepare() } }
+    val shelfProgress by rememberUpdatedState(fraction)
+    val shelfStyle = run {
+        fun hex(c: Color) = "'#%06x'".format(c.toArgb() and 0xFFFFFF)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(look.accent.toArgb(), hsv)
+        if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
+        hsv[2] = 0.86f
+        val q = org.json.JSONObject::quote
+        "{vinyl:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.22f))}," +
+            "rim:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.46f))}," +
+            "riak:${hex(androidx.compose.ui.graphics.lerp(look.accent, Color.White, 0.25f))}," +
+            "judul:${hex(Color(android.graphics.Color.HSVToColor(hsv)))}," +
+            "nama:${q(track.name)},artis:${q(discText.artist)}," +
+            "status:'${if (discText.offline) "offline" else "online"}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
+    }
+    // selagi diam cukup jarang; selagi rak terbuka ikut irama lagu
+    LaunchedEffect(shelfStyle) { shelf.style(shelfStyle) }
+    if (!sideways) LaunchedEffect(shelf.visible, track.id) {
+        do {
+            shelf.sync(shelfProgress)
+            kotlinx.coroutines.delay(if (shelf.visible) 100L else 1000L)
+        } while (true)
+    }
+
     // Landscape gets the record-player layout; portrait keeps the layout below.
     if (sideways) {
         Box(modifier) {
@@ -540,12 +575,21 @@ fun SimpFullPlayer(
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) searchWeb() },
                 onYouTube = if (ytDefault != null) ({ showYouTube = true }) else null,
-                modifier = Modifier
+                modifier = Modifier,
+                shelf = shelf,
+                shelfKey = shelfKey
             )
             YouTubeSheet()
             LyricsSheets()
         }
         return
+    }
+
+    // Layar tetap menyala selama pemutar tegak ini tampil saja.
+    val screen = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(screen) {
+        screen.keepScreenOn = true
+        onDispose { screen.keepScreenOn = false }
     }
 
     // 0 = antrian tertutup, 1 = terbuka penuh; di antaranya mengikuti jari
@@ -556,40 +600,6 @@ fun SimpFullPlayer(
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
 
-    val shelf = coverShelf
-    shelf.playing = playbackState.isPlaying
-    shelf.onPlay = { item -> if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track) }
-    shelf.build = {
-        val old = recentTracks.filter { it.uri != track.uri }.distinctBy { it.uri }.take(10).reversed()
-        val list = old.map { ShelfItem(it, -1) } + ShelfItem(track, -1) +
-            playbackQueue.take(20).mapIndexed { i, t -> ShelfItem(t, i) }
-        list to old.size
-    }
-    val shelfKey = track.uri + playbackQueue.take(20).joinToString { it.uri }
-    LaunchedEffect(shelfKey, shelf.visible) { if (!shelf.visible) { kotlinx.coroutines.delay(120); shelf.prepare() } }
-    val shelfProgress by rememberUpdatedState(fraction)
-    val shelfStyle = run {
-        fun hex(c: Color) = "'#%06x'".format(c.toArgb() and 0xFFFFFF)
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(look.accent.toArgb(), hsv)
-        if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
-        hsv[2] = 0.86f
-        val q = org.json.JSONObject::quote
-        "{vinyl:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.22f))}," +
-            "rim:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.46f))}," +
-            "riak:${hex(androidx.compose.ui.graphics.lerp(look.accent, Color.White, 0.25f))}," +
-            "judul:${hex(Color(android.graphics.Color.HSVToColor(hsv)))}," +
-            "nama:${q(track.name)},artis:${q(discText.artist)}," +
-            "status:'${if (discText.offline) "offline" else "online"}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
-    }
-    // selagi diam cukup jarang; selagi rak terbuka ikut irama lagu
-    LaunchedEffect(shelfStyle) { shelf.style(shelfStyle) }
-    LaunchedEffect(shelf.visible, track.id) {
-        do {
-            shelf.sync(shelfProgress)
-            kotlinx.coroutines.delay(if (shelf.visible) 100L else 1000L)
-        } while (true)
-    }
     LaunchedEffect(sheetShown) { if (sheetShown && shelf.visible) shelf.close() }
     LaunchedEffect(track.id) { if (shelf.visible) shelf.close() }
 
@@ -604,7 +614,7 @@ fun SimpFullPlayer(
                 var total = 0f
                 var active = false
                 detectHorizontalDragGestures(
-                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) { shelf.sync(shelfProgress); shelf.begin() } },
+                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) { shelf.layout(null); shelf.sync(shelfProgress); shelf.begin() } },
                     onDragEnd = { if (active) shelf.release(tracker.calculateVelocity().x * 360f / size.width) },
                     onDragCancel = { if (active) shelf.release(0f) },
                     onHorizontalDrag = { change, dx ->

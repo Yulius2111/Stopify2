@@ -4383,6 +4383,7 @@ class SpotifyWebClient {
                 val cdnUrls = json.optJSONArray("cdnurl")
                 if (cdnUrls != null && cdnUrls.length() > 0) {
                     val cdnUrl = cdnUrls.getString(0)
+                    com.shashwat.stopify.player.PlayLog.add("server audio=${android.net.Uri.parse(cdnUrl).host} (tersedia ${cdnUrls.length()} alamat)")
                     Log.d(TAG, "Resolved CDN URL: $cdnUrl")
                     Result.success(cdnUrl)
                 } else {
@@ -4390,6 +4391,7 @@ class SpotifyWebClient {
                 }
             } else {
                 Log.e(TAG, "Storage resolve failed: HTTP $responseCode - $responseBody")
+                com.shashwat.stopify.player.PlayLog.add("minta alamat audio gagal: HTTP $responseCode")
                 Result.failure(Exception("HTTP $responseCode: $responseBody"))
             }
         } catch (e: Exception) {

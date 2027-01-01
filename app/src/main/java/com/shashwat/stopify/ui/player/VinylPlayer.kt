@@ -88,7 +88,9 @@ internal fun VinylLandscapePlayer(
     modifier: Modifier = Modifier,
     plusActive: Boolean = false,
     onOwn: () -> Unit = {},
-    onWeb: (() -> Unit)? = null
+    onWeb: (() -> Unit)? = null,
+    shelf: ShelfState,
+    shelfKey: String
 ) {
     HideSystemBars()
 
@@ -138,18 +140,35 @@ internal fun VinylLandscapePlayer(
 
         if (plusActive) AppleBackdrop(coverUrl)
 
-        Canvas(Modifier.fillMaxSize()) {
+        // Rak CD mendatar: halaman 3D yang sama, baru diatur untuk landscape saat layar ini dipakai.
+        val layout = "{w:${maxWidth.value},h:${maxHeight.value},cx:${cx.value},cy:${cy.value},rd:${(u * 0.572f).value}}"
+        LaunchedEffect(layout, shelfKey, shelf.visible) {
+            if (!shelf.visible) { kotlinx.coroutines.delay(300); shelf.layout(layout); shelf.prepare() }
+        }
+        LaunchedEffect(shelf.visible, trackId) {
+            do {
+                DiscClock.spin = spin.value
+                DiscClock.time = ripple.time.floatValue
+                shelf.sync(0f)
+                kotlinx.coroutines.delay(if (shelf.visible) 100L else 1000L)
+            } while (true)
+        }
+        LaunchedEffect(trackId) { if (shelf.visible) shelf.close() }
+        // Piringan asli disembunyikan selagi versi 3D-nya tampil.
+        val record = Modifier.graphicsLayer { alpha = if (shelf.drawn) 0f else 1f }
+
+        Canvas(Modifier.fillMaxSize().then(record)) {
             val r = (u * 0.572f).toPx()
             val time = ripple.time.floatValue
             drawRecord(Offset(cx.toPx(), cy.toPx()) + discWobble(time, r), r, vinyl, rim, sway = discSway(time))
         }
 
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().then(record)) {
             val r = (u * 0.572f).toPx()
             drawDiscText(Offset(cx.toPx(), cy.toPx()) + discWobble(ripple.time.floatValue, r), r, spin.value, discText, accent)
         }
 
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().then(record)) {
             drawCoverRipple(
                 Offset(cx.toPx(), cy.toPx()), label.toPx() / 2, androidx.compose.ui.graphics.lerp(accent, Color.White, 0.25f),
                 spin.value, ripple
@@ -160,6 +179,7 @@ internal fun VinylLandscapePlayer(
             Modifier
                 .offset(x = cx - label / 2, y = cy - label / 2)
                 .size(label)
+                .then(record)
                 .graphicsLayer { rotationZ = spin.value }
                 .clip(CircleShape)
                 .background(bg)
@@ -169,23 +189,40 @@ internal fun VinylLandscapePlayer(
             }
         }
 
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().then(record)) {
             // Lengan ikut bergeser sejauh piringan.
-            translate(left = (cx - u * 0.43f).toPx()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
+            if (!shelf.drawn) translate(left = (cx - u * 0.43f).toPx()) { drawTonearm(u.toPx(), top.toPx(), armAngle) }
         }
 
-        // Swipe the record sideways for previous / next, or down to close.
+        CoverShelfView(shelf)
+
+        // Geser piringan = buka rak cover (tutupnya datang dari kiri), geser ke bawah = tutup pemutar.
+        val widthDp = maxWidth.value
         Box(
             Modifier
                 .fillMaxHeight()
                 .width(maxWidth * 0.48f)
-                .pointerInput(Unit) {
+                .pointerInput(layout) {
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     var total = 0f
                     detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = { if (total < -120f) next() else if (total > 120f) previous() },
-                        onHorizontalDrag = { _, dx -> total += dx }
+                        onDragStart = {
+                            tracker.resetTracking(); total = 0f
+                            DiscClock.spin = spin.value
+                            shelf.layout(layout); shelf.sync(0f); shelf.begin()
+                        },
+                        onDragEnd = { shelf.release(tracker.calculateVelocity().x / density) },
+                        onDragCancel = { shelf.release(0f) },
+                        onHorizontalDrag = { change, dx ->
+                            change.consume()
+                            total += dx
+                            tracker.addPosition(change.uptimeMillis, Offset(total, 0f))
+                            shelf.dragTo(total / density)
+                        }
                     )
+                }
+                .pointerInput(widthDp) {
+                    detectTapGestures { if (shelf.visible) shelf.tap(it.x / density, it.y / density) }
                 }
                 .pointerInput(Unit) {
                     var total = 0f
