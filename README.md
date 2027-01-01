@@ -21,6 +21,10 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 322
+- Batas loading Spotify sebelum pindah ke cadangan YouTube: 10 detik menjadi 15 detik.
+- ZIP berisi update 320 sampai 322.
+
 ### 321
 - Tombol ganti suara (panah melingkar) hanya muncul kalau YouTube dipakai sebagai cadangan karena Spotify gagal atau kelamaan.
 - ZIP berisi update 320 dan 321.

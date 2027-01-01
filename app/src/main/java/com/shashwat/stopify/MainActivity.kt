@@ -847,7 +847,7 @@ fun SimpMusicApp(
             .distinctUntilChanged()
             .collectLatest { (id, stalled, _) ->
                 if (id == null || !stalled) return@collectLatest
-                delay(10_000L) // batas loading sebelum pindah ke audio YouTube
+                delay(15_000L) // batas loading sebelum pindah ke audio YouTube
                 if (screenOff()) return@collectLatest // diurus pengawas layar mati
                 val state = player.playbackState.value
                 val track = state.currentTrack ?: return@collectLatest
@@ -859,7 +859,7 @@ fun SimpMusicApp(
                     com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) != null
                 ) return@collectLatest
                 val resumeAt = if (played == track.id) state.currentPositionMs else 0L
-                com.shashwat.stopify.player.PlayLog.add("loading lebih dari 10 detik, pindah ke YouTube: '${track.name}'")
+                com.shashwat.stopify.player.PlayLog.add("loading lebih dari 15 detik, pindah ke YouTube: '${track.name}'")
                 playFromYouTube(track, resumeAt, fallback = true)
             }
     }
