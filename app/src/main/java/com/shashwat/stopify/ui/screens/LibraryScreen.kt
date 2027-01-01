@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.screens
 
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.shashwat.stopify.data.PlaylistStore
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.zIndex
@@ -307,6 +308,11 @@ fun SimpLibraryScreen(
     }
     LaunchedEffect(pager.settledPage) {
         if (pager.settledPage != LibraryFilter.PLAYLISTS.ordinal) DiscoveryHost.fromHome = false
+    }
+
+    // Masuk tab Artists: peta langsung menuju bulatan lagu yang diputar.
+    LaunchedEffect(pager.settledPage) {
+        if (pager.settledPage == LibraryFilter.ARTISTS.ordinal && !isSearchExpanded) focusMap(context)
     }
 
     // Back di tab Artists kembali ke Local, bukan keluar aplikasi.
@@ -823,23 +829,41 @@ fun SimpLibraryScreen(
         }
 
         val tabScroll = rememberScrollState()
-        // Baris tab tidak pernah bergeser sendiri ke arah profil. Kalau tadi digeser ke profil,
-        // pindah tab (ketuk atau usap) atau pulang dari halaman profil mengembalikannya pelan-pelan.
+        // Posisi baris tab mengikuti tab yang dibuka. Profil tidak pernah ditampilkan sendiri (geser manual):
+        // di Artists berhenti pas tab Artists di tepi kanan, di Local diam, tab lain kembali ke awal.
         var openedProfile by remember { mutableStateOf(false) }
-        suspend fun returnTabs() {
-            if (tabScroll.value > 0) tabScroll.animateScrollTo(0, androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        val tabRow = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        val artistsTab = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        suspend fun settleTabs() {
+            // Tunggu dua frame: tab Artists melebar dulu saat dipilih (ada ikon shuffle).
+            repeat(2) { withFrameNanos { } }
+            val row = tabRow[0]?.takeIf { it.isAttached }
+            val artists = artistsTab[0]?.takeIf { it.isAttached }
+            val artistsEnd = if (row == null || artists == null) 0 else {
+                val right = row.localPositionOf(artists, androidx.compose.ui.geometry.Offset.Zero).x + artists.size.width
+                (right + tabScroll.value + with(density) { 2.dp.toPx() } - row.size.width).toInt().coerceIn(0, tabScroll.maxValue)
+            }
+            val target = when (LibraryFilter.values()[pager.currentPage]) {
+                LibraryFilter.ARTISTS -> artistsEnd
+                // Di Local baris diam, kecuali tadi digeser sampai profil.
+                LibraryFilter.DEVICE -> if (tabScroll.value > artistsEnd + with(density) { 40.dp.roundToPx() }) artistsEnd else tabScroll.value
+                else -> 0
+            }
+            if (target != tabScroll.value) tabScroll.animateScrollTo(target, androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
-        LaunchedEffect(pager.currentPage) { returnTabs() }
+        LaunchedEffect(pager.currentPage) { settleTabs() }
         LaunchedEffect(backEnabled) {
             if (backEnabled && openedProfile) {
                 openedProfile = false
-                returnTabs()
+                settleTabs()
             }
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
+                .onGloballyPositioned { tabRow[0] = it }
                 .horizontalScroll(tabScroll)
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -849,9 +873,10 @@ fun SimpLibraryScreen(
                 val selected = selectedFilter == filter
                 // Di Artists yang sedang dibuka: ikon = shuffle, tulisan = ke lagu yang diputar.
                 val shuffle = selected && filter == LibraryFilter.ARTISTS && !isSearchExpanded
-                Box {
+                Box(if (filter == LibraryFilter.ARTISTS) Modifier.onGloballyPositioned { artistsTab[0] = it } else Modifier) {
                 GlassTab(selected = selected, startPadding = if (shuffle) 4.dp else 18.dp, onClick = {
-                    coroutineScope.launch { returnTabs() }
+                    // Tab yang sama diketuk lagi: Discovery/Home bergeser ke awal, Artists diam.
+                    if (selected && filter != LibraryFilter.ARTISTS) coroutineScope.launch { settleTabs() }
                     if (shuffle) focusMap(context)
                     else {
                         if (isSearchExpanded) closeSearch()
