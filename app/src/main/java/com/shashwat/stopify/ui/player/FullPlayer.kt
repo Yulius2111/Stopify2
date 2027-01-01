@@ -290,6 +290,11 @@ fun SimpFullPlayer(
         if (videoMode) return
         videoMode = true
     }
+    // Selama mode video (termasuk karaoke), satu halaman AI Mode disiagakan.
+    DisposableEffect(videoMode) {
+        if (videoMode) startAiStandby(lyricsContext)
+        onDispose { stopAiStandby() }
+    }
     seeking?.let { wanted ->
         key(wanted.id) {
             // Urutan: pasangan YouTube Music, video resmi, baru AI Mode. Pilihan tersimpan sudah dicek linkOf.

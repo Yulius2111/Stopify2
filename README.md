@@ -21,6 +21,15 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 315
+- Mode video dan karaoke: satu halaman AI Mode disiagakan sejak tombol video ditekan; tiap pencarian mendapat halaman baru, lalu cadangannya disiapkan lagi. Ditutup saat mode video ditutup.
+- Jeda tetap sebelum mengirim pertanyaan dipangkas.
+- ZIP kumulatif (termasuk perbaikan build 314).
+
+### 314
+- Perbaikan build: build.gradle.kts di root dikembalikan (hanya deklarasi plugin), sehingga folder src/ di root tidak ikut dikompilasi.
+- Perubahan di src/ root (antara lain preload lagu berikutnya dan pencarian YouTube paralel) belum digabung ke app/.
+
 ### 308
 - Tulisan sumber Spotify di piringan memakai hijau yang lebih lembut.
 - ZIP berisi seluruh project (mencakup semua perubahan kumulatif).

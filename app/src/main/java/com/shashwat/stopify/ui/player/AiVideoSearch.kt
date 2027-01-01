@@ -133,6 +133,11 @@ private fun titleHas(title: String, song: String): Boolean {
     return words.isNotEmpty() && words.count { all.contains(" $it ") } * 2 > words.size
 }
 
+private const val AI_URL = "https://www.google.com/search?udm=50"
+
+/** Halaman cadangan dianggap basi setelah ini, lalu diganti yang baru. */
+private const val SPARE_MAX_AGE = 5 * 60_000L
+
 /** Setiap pencarian memakai "tab" AI Mode baru, yang ditutup begitu selesai. */
 @SuppressLint("SetJavaScriptEnabled")
 private object AiWeb {
@@ -153,11 +158,67 @@ private object AiWeb {
         webChromeClient = WebChromeClient()
     }
 
+    // Mode video / karaoke: satu halaman AI Mode kosong sudah dimuat sebelum dibutuhkan.
+    private var standbyContext: Context? = null
+    private var spare: WebView? = null
+    private var spareAt = 0L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val refill = Runnable { prepare() }
+
+    fun start(context: Context) {
+        standbyContext = context
+        main.post(refill)
+    }
+
+    fun stop() {
+        standbyContext = null
+        main.removeCallbacks(refill)
+        spare?.let { close(it) }
+        spare = null
+    }
+
+    private fun prepare() {
+        val context = standbyContext ?: return
+        if (spare != null || !com.shashwat.stopify.data.WifiGate.allowed) return
+        val view = open(context)
+        spare = view
+        spareAt = android.os.SystemClock.elapsedRealtime()
+        hide(context, view)
+        view.loadUrl(AI_URL)
+    }
+
+    /** Halaman untuk satu pencarian: cadangan yang sudah siap, atau yang baru. Cadangan lalu diisi lagi. */
+    fun take(context: Context): WebView {
+        val ready = spare?.takeIf { android.os.SystemClock.elapsedRealtime() - spareAt < SPARE_MAX_AGE }
+        if (ready == null) spare?.let { close(it) }
+        spare = null
+        if (standbyContext != null) {
+            main.removeCallbacks(refill)
+            main.postDelayed(refill, 2000L) // tidak berebut dengan pencarian yang sedang jalan
+        }
+        return ready ?: open(context).apply { loadUrl(AI_URL) }
+    }
+
     fun close(view: WebView) {
         view.tag = "closed"
         (view.parent as? ViewGroup)?.removeView(view)
         view.destroy()
     }
+}
+
+/** Dipanggil saat mode video (termasuk karaoke) dibuka dan ditutup. */
+internal fun startAiStandby(context: Context) = AiWeb.start(context)
+internal fun stopAiStandby() = AiWeb.stop()
+
+/** Menunggu kotak tanya muncul. Kalau tidak muncul juga (mis. gagal dimuat), halamannya dimuat ulang. */
+private suspend fun WebView.awaitBox() {
+    repeat(25) {
+        if (js("(function(){$BOX return box?'ok':'wait'})()") == "ok") return
+        if (read()?.optBoolean("check") == true) return // captcha: ditangani pencariannya
+        delay(200)
+    }
+    loadUrl(AI_URL)
+    delay(2500)
 }
 
 /** Menampilkan WebView AI Mode yang biasanya tersembunyi. */
@@ -248,7 +309,7 @@ internal fun AiVideoSeek(
     val done by rememberUpdatedState(onDone)
     val showPeek by rememberUpdatedState(onPeek)
     val peeking by rememberUpdatedState(peek)
-    val web = remember(context, song.id) { AiWeb.open(context) }
+    val web = remember(context, song.id) { AiWeb.take(context) }
 
     DisposableEffect(web) {
         AiWeb.hide(context, web)
@@ -257,8 +318,7 @@ internal fun AiVideoSeek(
 
     LaunchedEffect(web, song.id) {
         var result: String? = null
-        web.loadUrl("https://www.google.com/search?udm=50")
-        delay(2500)
+        web.awaitBox()
         val checked = mutableSetOf<String>()
         val triedTitles = mutableSetOf<String>()
         var waited = 0L
@@ -269,7 +329,7 @@ internal fun AiVideoSeek(
         var lastText = ""
         var still = 0L
         while (result == null && waited < if (sent) 25_000L else 20_000L) {
-            delay(1000)
+            delay(if (sent) 1000L else 300L)
             val now = android.os.SystemClock.elapsedRealtime()
             val step = now - last
             if (!peeking && !checking) waited += step
@@ -282,7 +342,7 @@ internal fun AiVideoSeek(
             if (check) continue
             if (!sent) {
                 if (page == null) continue
-                delay(1500)
+                delay(500)
                 checked += page.strings("ids")
                 triedTitles += page.strings("titles")
                 // Gagal mengetik / mengirim: langsung ke pencarian biasa.
@@ -346,7 +406,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
     val context = LocalContext.current
     val done by rememberUpdatedState(onDone)
     var peek by remember { mutableStateOf(false) }
-    val web = remember { AiWeb.open(context) }
+    val web = remember { AiWeb.take(context) }
 
     DisposableEffect(web) {
         AiWeb.hide(context, web)
@@ -356,8 +416,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
     LaunchedEffect(web) {
         val max = KaraokeCount.get(context)
         val found = LinkedHashMap<String, KaraokeClip>()
-        web.loadUrl("https://www.google.com/search?udm=50")
-        delay(2500)
+        web.awaitBox()
         val checked = mutableSetOf<String>()
         val triedTitles = mutableSetOf<String>()
         var waited = 0
@@ -376,7 +435,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
         }
 
         while (waited < if (sent) 35 else 20) {
-            delay(1000)
+            delay(if (sent) 1000L else 300L)
             val page = web.read()
             // Captcha: ditampilkan, waktunya tidak dihitung.
             peek = page?.optBoolean("check") == true
@@ -384,7 +443,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
             waited++
             if (page == null) continue
             if (!sent) {
-                delay(1500)
+                delay(500)
                 checked += page.strings("ids")
                 triedTitles += page.strings("titles")
                 var tries = 0
