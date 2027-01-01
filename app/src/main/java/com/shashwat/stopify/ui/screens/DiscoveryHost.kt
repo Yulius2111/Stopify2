@@ -205,12 +205,35 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
         var deep by mutableStateOf(false)
             private set
         private var kept: DiscoveryHost? = null
+
+        /** Tinggi bar Home/Search milik aplikasi (dp). */
+        const val NAV = 56
+        /** true selama tab Discovery tampil tanpa halaman lain di atasnya. */
+        var nav by mutableStateOf(false)
+        /** true selama web berada di halaman Search. */
+        var searching by mutableStateOf(false)
+            private set
+
+        /** Pindah Home/Search lewat tautan milik web sendiri, tanpa memuat ulang halaman. */
+        fun tab(search: Boolean) {
+            val web = kept?.web ?: return
+            if (android.net.Uri.parse(web.url ?: return).host != "open.spotify.com") return
+            fromHome = false
+            val path = if (search) "/search" else "/"
+            val link = if (search) "a[href$=\"/search\"]" else "a[href=\"/\"]"
+            web.evaluateJavascript(
+                "(function(){var a=document.querySelector('[data-testid=\"bottom-tab-navigation\"] $link');" +
+                    "if(a)a.click();else if(location.pathname!=='$path'){history.pushState({},'','$path');" +
+                    "dispatchEvent(new PopStateEvent('popstate'))}window.scrollTo(0,0)})()", null
+            )
+        }
         private var keptSession = ""
 
         fun visited(web: WebView, url: String?) {
             if (kept?.web !== web) return
             val path = android.net.Uri.parse(url ?: return).path.orEmpty().trim('/')
             deep = path.isNotEmpty() && !path.matches(Regex("intl-[a-z]+"))
+            searching = path.replace(Regex("^intl-[a-z]+/"), "").startsWith("search")
             if (!fromHome) return
             val at = web.copyBackForwardList().currentIndex
             if (entry < 0) {

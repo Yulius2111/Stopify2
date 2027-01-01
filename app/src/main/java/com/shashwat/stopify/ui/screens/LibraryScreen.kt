@@ -333,96 +333,16 @@ fun SimpLibraryScreen(
         }
     }
 
-    val top: @Composable (LibraryFilter) -> Unit = { selectedFilter ->
+    // Bar Home/Search Discovery hanya tampil kalau tidak ada halaman lain di atasnya.
+    val discoveryShown = backEnabled && pager.currentPage == LibraryFilter.PLAYLISTS.ordinal
+    DisposableEffect(discoveryShown) {
+        DiscoveryHost.nav = discoveryShown
+        onDispose { DiscoveryHost.nav = false }
+    }
+
+    val top: @Composable (LibraryFilter) -> Unit = { _ ->
         // Diberi jarak atas karena tab melayang di atas halaman.
-        Column(Modifier.statusBarsPadding().padding(top = LibraryTabsHeight), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (selectedFilter == LibraryFilter.ALL || isSearchExpanded) {
-                    // Halaman tetangga tidak boleh merebut fokus: pager akan ikut bergeser ke sana.
-                    val mine = selectedFilter.ordinal == pager.currentPage
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(CircleShape)
-                            .background(glassFill(1.3f))
-                            .border(1.dp, glassEdge(), CircleShape)
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = if (searchOnline) "Cari online..." else "Cari file di perangkat...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    singleLine = true,
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                        imeAction = androidx.compose.ui.text.input.ImeAction.Search
-                                    ),
-                                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-                                        if (searchOnline) onOnlineSearch(searchQuery)
-                                        focusManager.clearFocus()
-                                    }),
-                                    textStyle = TextStyle(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 16.sp,
-                                        fontFamily = com.shashwat.stopify.ui.theme.PrismFont
-                                    ),
-                                    cursorBrush = SolidColor(accentGreen),
-                                    modifier = Modifier.fillMaxWidth().then(if (mine) Modifier.focusRequester(searchFocus) else Modifier)
-                                        .onFocusChanged {
-                                            if (mine && it.isFocused && !isSearchExpanded) {
-                                                isSearchExpanded = true
-                                                focusSearch = true
-                                            }
-                                        }
-                                )
-                                LaunchedEffect(focusSearch) {
-                                    if (focusSearch && mine) {
-                                        searchFocus.requestFocus()
-                                        focusSearch = false
-                                    }
-                                }
-                            }
-                            if (searchQuery.isNotEmpty()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Clear,
-                                    contentDescription = "Clear",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { searchQuery = "" }
-                                )
-                            }
-                        }
-                    }
-                    PrismChip(
-                        selected = searchOnline,
-                        label = if (searchOnline) "Online" else "Local",
-                        onClick = {
-                            searchOnline = !searchOnline
-                            if (searchOnline && searchQuery.isNotBlank()) onOnlineSearch(searchQuery)
-                        }
-                    )
-                    }
-                }
+        Column(Modifier.statusBarsPadding().padding(top = LibraryTabsHeight)) {
         }
     }
 
@@ -505,7 +425,7 @@ fun SimpLibraryScreen(
                 if (isSearchExpanded && searchOnline) {
                     onlineResults({ top(selectedFilter) }, searchQuery) { searchQuery = it }
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
-                    DeviceMusicList({ top(selectedFilter) }, searchQuery, rescan, onPlayLocal)
+                    DeviceMusicList({ top(selectedFilter) }, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.YTMUSIC) {
                     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
                     YtMusicTab(

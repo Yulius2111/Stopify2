@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.screens
 
+import com.shashwat.stopify.data.mobileWeb
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.ViewGroup
@@ -91,9 +92,7 @@ object WebBrowse {
         com.shashwat.stopify.data.WifiGate.guard(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        val ua = web.settings.userAgentString
-            .replace("; wv", "").replace(Regex("""Version/\d+\.\d+\s*"""), "")
-        web.settings.userAgentString = if (ua.contains("Mobile")) ua else ua.replace(" Safari/", " Mobile Safari/")
+        web.settings.mobileWeb()
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?) =

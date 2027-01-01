@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.components
 
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -67,20 +68,13 @@ fun SimpDock(
     hasPlayer: Boolean = false,
     player: @Composable () -> Unit = {}
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (hasPlayer) {
             val cardShape = RoundedCornerShape(22.dp)
             Box(
                 Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 8.dp)
                     .fillMaxWidth()
                     .then(
                         // Di atas peta: transparan biasa, tanpa kaca (kaca membuat peta berkedip).
@@ -91,6 +85,37 @@ fun SimpDock(
                         else Modifier.glassSurface(cardShape, 12.dp)
                     )
             ) { player() }
+        }
+        if (com.shashwat.stopify.ui.screens.DiscoveryHost.nav) DiscoveryNav()
+        else Spacer(Modifier.navigationBarsPadding().height(2.dp))
+    }
+}
+
+/** Bar bawah Discovery: hanya Home dan Search, dibagi rata. Mini player duduk di atasnya. */
+@Composable
+private fun DiscoveryNav() {
+    val host = com.shashwat.stopify.ui.screens.DiscoveryHost
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0xF2121212))
+            .navigationBarsPadding()
+            .height(com.shashwat.stopify.ui.screens.DiscoveryHost.NAV.dp)
+    ) {
+        listOf(false, true).forEach { search ->
+            val tint = if (host.searching == search) Color.White else Color(0xFFB3B3B3)
+            Column(
+                Modifier.weight(1f).fillMaxHeight()
+                    .selectable(selected = host.searching == search, role = Role.Tab) { host.tab(search) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    if (search) Icons.Rounded.Search else Icons.Rounded.Home,
+                    contentDescription = null, tint = tint, modifier = Modifier.size(26.dp)
+                )
+                Text(if (search) "Search" else "Home", style = MaterialTheme.typography.labelSmall, color = tint)
+            }
         }
     }
 }

@@ -84,7 +84,7 @@ object SpotifyTokenManager {
                 com.shashwat.stopify.data.WifiGate.guard(it)
                 it.settings.javaScriptEnabled = true
                 it.settings.domStorageEnabled = true
-                it.settings.userAgentString = SpotifyWebClient.USER_AGENT
+                it.settings.mobileWeb()
 
                 class StopifyBridge {
                     @JavascriptInterface

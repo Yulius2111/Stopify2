@@ -50,8 +50,21 @@ object SpotifyLink {
     private var lastPlay = ""
     private var lastPlayAt = 0L
 
+    /** Request dari service worker tidak lewat WebViewClient: iklan dan pelacaknya diblokir di sini. */
+    private val interceptWorker by lazy {
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(
+                object : android.webkit.ServiceWorkerClient() {
+                    override fun shouldInterceptRequest(request: android.webkit.WebResourceRequest?) =
+                        DiscoveryHost.tracker(request)
+                }
+            )
+        }
+    }
+
     @SuppressLint("JavascriptInterface")
     fun attach(web: WebView) {
+        interceptWorker
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         web.addJavascriptInterface(object {
             /** Tinggi status bar + tab (px CSS); 0 di luar tab Discovery. */
@@ -71,7 +84,7 @@ object SpotifyLink {
                 val res = web.resources
                 val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
                 val bar = if (id > 0) res.getDimensionPixelSize(id) else 0
-                return (bar / res.displayMetrics.density).toInt() + 84
+                return (bar / res.displayMetrics.density).toInt() + 84 + DiscoveryHost.NAV
             }
 
             @JavascriptInterface
@@ -248,6 +261,22 @@ object SpotifyLink {
         (function() {
             if (window.__stopify) return;
             window.__stopify = 1;
+            // Sekali saja: buang service worker dan cache lama (bisa berisi versi PC).
+            // Setelah itu web mendaftarkan service worker barunya sendiri seperti biasa.
+            try {
+                var sw = navigator.serviceWorker;
+                if (sw && !localStorage.getItem('stopifySwBersih')) {
+                    localStorage.setItem('stopifySwBersih', '1');
+                    var old = !!sw.controller;
+                    sw.getRegistrations().then(function(all) {
+                        return Promise.all(all.map(function(r) { return r.unregister(); }));
+                    }).then(function() {
+                        return window.caches && caches.keys().then(function(keys) {
+                            return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+                        });
+                    }).then(function() { if (old) location.reload(); });
+                }
+            } catch (e) {}
             // Pemutar web dimatikan: tidak boleh memutar apa pun, juga tidak di belakang layar.
             HTMLMediaElement.prototype.play = function() {
                 return Promise.reject(new DOMException('blocked', 'NotAllowedError'));

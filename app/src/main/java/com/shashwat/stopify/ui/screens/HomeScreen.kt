@@ -1,5 +1,8 @@
 package com.shashwat.stopify.ui.screens
 
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
@@ -76,7 +79,6 @@ import java.util.Calendar
 @Composable
 fun DeviceMusicList(
     header: @Composable () -> Unit,
-    query: String,
     rescan: Int,
     onPlayLocal: (List<SpotifyTrack>, Int) -> Unit
 ) {
@@ -98,6 +100,9 @@ fun DeviceMusicList(
             .sortedBy { it.substringAfterLast('/').lowercase() }
     }
     val selected = folder.takeIf { it in folders }.orEmpty()
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var typed by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(localSongs, selected, query) {
         // Saat mencari: semua folder, dan "-" atau "_" di nama file dianggap spasi.
         fun plain(text: String) = text.lowercase().replace(Regex("[_\\-.\\s]+"), " ")
@@ -115,22 +120,74 @@ fun DeviceMusicList(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + LibraryTabsHeight
     val folderScroll = rememberScrollState()
     val folderRow: @Composable () -> Unit = {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(folderScroll).padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            (listOf("") + folders).forEach { path ->
-                FolderTab(
-                    label = when (path) {
-                        "" -> "All"
-                        else -> path.substringAfterLast('/')
-                    },
-                    selected = path == selected,
-                    onClick = {
-                        folder = path
-                        scope.launch { listState.scrollToItem(0) }
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        fun close() {
+            searching = false
+            typed = ""
+            query = ""
+            focusManager.clearFocus()
+        }
+        androidx.activity.compose.BackHandler(enabled = searching) { close() }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            val width by androidx.compose.animation.core.animateDpAsState(
+                if (searching) maxWidth else 36.dp,
+                androidx.compose.animation.core.tween(280), label = "cari"
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.width(width).height(36.dp).clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh.copy(alpha = 0.95f))
+                        .clickable(enabled = !searching) { searching = true },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Cari file", tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp))
                     }
-                )
+                    if (searching) {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = typed,
+                            onValueChange = { typed = it },
+                            singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                                query = typed.trim()
+                                focusManager.clearFocus()
+                                scope.launch { listState.scrollToItem(0) }
+                            }),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
+                            modifier = Modifier.weight(1f).focusRequester(focus)
+                        )
+                        Box(Modifier.size(36.dp).clickable { close() }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp))
+                        }
+                        // Keyboard muncul hanya saat baru dibuka, bukan saat kembali ke tab ini.
+                        LaunchedEffect(Unit) { if (typed.isEmpty()) focus.requestFocus() }
+                    }
+                }
+                Row(
+                    Modifier.weight(1f).padding(start = 8.dp).horizontalScroll(folderScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    (listOf("") + folders).forEach { path ->
+                        FolderTab(
+                            label = when (path) {
+                                "" -> "All"
+                                else -> path.substringAfterLast('/')
+                            },
+                            selected = path == selected,
+                            onClick = {
+                                folder = path
+                                scope.launch { listState.scrollToItem(0) }
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -149,8 +206,8 @@ fun DeviceMusicList(
                         Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
                     } else {
                         Text(
-                            if (shown.isEmpty() && query.isBlank()) {
-                                "Belum ada file musik."
+                            if (shown.isEmpty()) {
+                                if (query.isBlank()) "Belum ada file musik." else "Tidak ada yang cocok."
                             } else "${shown.size} lagu",
                             style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant
                         )
@@ -163,7 +220,7 @@ fun DeviceMusicList(
         }
         Column(Modifier.onSizeChanged { headerHeight = it.height }.padding(horizontal = PrismTokens.Space.gutter)) {
             header()
-            if (query.isBlank()) folderRow()
+            folderRow()
         }
         DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = topInset + 60.dp, bottom = 180.dp))
     }
