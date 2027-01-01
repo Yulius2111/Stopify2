@@ -180,6 +180,7 @@ internal fun YtVideoLayer(
     }
     var karaokeId by remember(track.id) { mutableStateOf(ready?.id) }
     var askNow by remember(track.id) { mutableStateOf(false) } // pop-up untuk lagu ini
+    var redo by remember(track.id) { mutableStateOf(false) } // tombol cari ulang karaoke
     var dismissedNext by remember(track.id, nextTrack?.id) { mutableStateOf(false) }
     var ids by remember(track.id) {
         mutableStateOf(ready?.let { listOf(it.id) })
@@ -472,7 +473,14 @@ internal fun YtVideoLayer(
     wanted?.let { song -> key(song.id) { AiKaraokeSeek(song) { karaokeFound[song.id] = it } } }
     LaunchedEffect(track.id, karaokeOn, karaokeFound[track.id]) {
         val found = karaokeFound[track.id] ?: return@LaunchedEffect
-        if (!karaokeOn || karaokeId != null) return@LaunchedEffect
+        if (!karaokeOn) return@LaunchedEffect
+        if (redo) {
+            // Cari ulang: selalu tampil pilihan, video sekarang tetap jalan sampai dipilih.
+            redo = false
+            if (found.isEmpty()) notice = "Karaoke tidak ketemu" else askNow = true
+            return@LaunchedEffect
+        }
+        if (karaokeId != null) return@LaunchedEffect
         if (found.isEmpty()) notice = "Karaoke tidak ketemu"
         else if (carried) playKaraoke(found.first())
         else askNow = true
@@ -484,6 +492,7 @@ internal fun YtVideoLayer(
         karaokeFound.clear()
         karaokeChosen.clear()
         askNow = false
+        redo = false
         notice = null
         if (on) { searching = false; clips = null }
         else {
@@ -755,11 +764,19 @@ internal fun YtVideoLayer(
                     )
                 }
             }
-            androidx.compose.animation.AnimatedVisibility(showControls || searching, enter = fadeIn(), exit = fadeOut()) {
-                FindMoreButton(searching, { searching = true })
+            androidx.compose.animation.AnimatedVisibility(showControls || searching || redo, enter = fadeIn(), exit = fadeOut()) {
+                FindMoreButton(searching || redo, {
+                    if (!karaokeOn) searching = true
+                    else if (!redo && track.id in karaokeFound) {
+                        askNow = false
+                        notice = null
+                        redo = true
+                        karaokeFound.remove(track.id)
+                    }
+                })
             }
             androidx.compose.animation.AnimatedVisibility(showControls && clips == null, enter = fadeIn(), exit = fadeOut()) {
-                KaraokeToggle(karaokeOn, karaokeOn && track.id !in karaokeFound) { toggleKaraoke() }
+                KaraokeToggle(karaokeOn, karaokeOn && !redo && track.id !in karaokeFound) { toggleKaraoke() }
             }
         }
         // Judul, artis, dan status; muncul bersama tombol saat layar diketuk.

@@ -21,6 +21,10 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 255
+- Mode karaoke: tombol di kiri toggle mencari ulang karaoke (bukan video), menampilkan pilihan, dan video yang dipilih mulai dari awal.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-255).
+
 ### 254
 - Toggle karaoke dimatikan: lagu yang sedang diputar langsung kembali ke video biasa. Dinyalakan lagi: alurnya sama seperti pertama.
 - ZIP berisi file update sejak source versi 250 (kumulatif 251-254).
