@@ -71,8 +71,6 @@ import com.shashwat.stopify.ui.components.SimpArtistCircleCard
 import com.shashwat.stopify.ui.components.SimpSquareCard
 import java.util.Calendar
 
-private const val SPOTIFY_TAB = "spotify:downloads"
-
 /** Lagu di HP beserta tab foldernya; [header] adalah judul dan chip milik Library. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -93,29 +91,20 @@ fun DeviceMusicList(
         if (!allowed) askPermission.launch(LocalMusic.permission) else localSongs = LocalMusic.load(context)
     }
 
-    val downloads = remember { com.shashwat.stopify.data.StopifyDownloadManager.getInstance(context) }
-    val spotifySongs by downloads.downloadedTracks.collectAsState()
-    // Buang dari daftar yang filenya sudah tidak ada.
-    LaunchedEffect(rescan, LibraryScan.running) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { downloads.loadDownloadedTracks() }
-    }
-
-    // "" = All (selalu ada); SPOTIFY_TAB = unduhan Spotify; selain itu path folder.
+    // "" = All (selalu ada); selain itu path folder.
     var folder by rememberSaveable { mutableStateOf("") }
     val folders = remember(localSongs) {
         localSongs.mapNotNull { LocalMusic.folders[it.uri] }.distinct()
             .sortedBy { it.substringAfterLast('/').lowercase() }
     }
-    val selected = folder.takeIf { it == SPOTIFY_TAB || it in folders }.orEmpty()
-    val spotifyTab = selected == SPOTIFY_TAB && query.isBlank()
-    val shown = remember(localSongs, spotifySongs, selected, query) {
+    val selected = folder.takeIf { it in folders }.orEmpty()
+    val shown = remember(localSongs, selected, query) {
         // Saat mencari: semua folder, dan "-" atau "_" di nama file dianggap spasi.
         fun plain(text: String) = text.lowercase().replace(Regex("[_\\-.\\s]+"), " ")
         val words = plain(query).split(" ").filter { it.isNotEmpty() }
         fun matches(song: SpotifyTrack) = plain("${song.name} ${song.artist}").let { text -> words.all { it in text } }
         when {
-            words.isNotEmpty() -> spotifySongs.filter(::matches) + localSongs.filter(::matches)
-            selected == SPOTIFY_TAB -> spotifySongs.sortedBy { it.name.lowercase() }
+            words.isNotEmpty() -> localSongs.filter(::matches)
             else -> localSongs.filter { selected.isEmpty() || LocalMusic.folders[it.uri] == selected }
         }
     }
@@ -130,14 +119,12 @@ fun DeviceMusicList(
             Modifier.fillMaxWidth().horizontalScroll(folderScroll).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            (listOf(SPOTIFY_TAB, "") + folders).forEach { path ->
+            (listOf("") + folders).forEach { path ->
                 FolderTab(
                     label = when (path) {
-                        SPOTIFY_TAB -> "Download Spotify"
                         "" -> "All"
                         else -> path.substringAfterLast('/')
                     },
-                    color = if (path == SPOTIFY_TAB) Color(0xFF1DB954) else null,
                     selected = path == selected,
                     onClick = {
                         folder = path
@@ -158,12 +145,12 @@ fun DeviceMusicList(
         ) {
             item(key = "info") {
                 Column(Modifier.padding(top = 16.dp)) {
-                    if (!allowed && !spotifyTab) {
+                    if (!allowed) {
                         Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
                     } else {
                         Text(
                             if (shown.isEmpty() && query.isBlank()) {
-                                if (spotifyTab) "Belum ada unduhan Spotify." else "Belum ada file musik."
+                                "Belum ada file musik."
                             } else "${shown.size} lagu",
                             style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant
                         )
@@ -171,14 +158,7 @@ fun DeviceMusicList(
                 }
             }
             itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
-                SongRow(
-                    track = t,
-                    onClick = { onPlayLocal(shown, i) },
-                    onDelete = if (!spotifyTab) null else { {
-                        downloads.deleteDownload(t.id)
-                        com.shashwat.stopify.data.SongDb.forget(context, t.uri)
-                    } }
-                )
+                SongRow(track = t, onClick = { onPlayLocal(shown, i) })
             }
         }
         Column(Modifier.onSizeChanged { headerHeight = it.height }.padding(horizontal = PrismTokens.Space.gutter)) {

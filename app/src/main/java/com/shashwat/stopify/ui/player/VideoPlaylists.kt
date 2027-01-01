@@ -206,8 +206,6 @@ private fun TrackMenu(track: SpotifyTrack, onAddToPlaylist: () -> Unit) {
             Text("⋮", color = Color.White, fontSize = 18.sp)
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            val downloads = remember { StopifyDownloadManager.getInstance(context) }
-            val downloaded by downloads.downloadedTrackIds.collectAsState()
             val favorite = SpotifyLink.isLiked(track)
             fun enqueue(next: Boolean) {
                 PlaybackQueueStore.queue.removeAll { it.uri == track.uri }
@@ -221,9 +219,7 @@ private fun TrackMenu(track: SpotifyTrack, onAddToPlaylist: () -> Unit) {
             entry("Add to Queue") { enqueue(false) }
             entry("Add to Playlist", onAddToPlaylist)
             entry(if (favorite) "Remove from Favourite" else "Add to Favourite") { SpotifyLink.onLike(track, !favorite) }
-            entry("Download Spotify") { com.shashwat.stopify.data.SpotifyDownload.start(context, track) }
             entry("Download YT") { YtDownload.choose(context, track) }
-            if (track.id in downloaded) entry("Remove Download") { downloads.toggleDownload(track) }
         }
     }
 }

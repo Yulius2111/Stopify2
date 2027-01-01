@@ -322,3 +322,93 @@ internal fun AiVideoSeek(
 
     if (peek) AiPeek(context, web) { onPeek(false); onDismissPeek() }
 }
+
+private val KARAOKE_WORDS = listOf("karaoke", "instrumental", "minus one", "tanpa vokal", "no vocal")
+
+/**
+ * Mencari video karaoke lewat halaman AI Mode baru. Captcha ditampilkan supaya diklik sendiri;
+ * kalau ditutup, [onDone] dapat daftar kosong. Hasil maksimal 3, tidak disimpan.
+ */
+@Composable
+internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Unit) {
+    val context = LocalContext.current
+    val done by rememberUpdatedState(onDone)
+    var peek by remember { mutableStateOf(false) }
+    val web = remember { AiWeb.open(context) }
+
+    DisposableEffect(web) {
+        AiWeb.hide(context, web)
+        onDispose { AiWeb.close(web) }
+    }
+
+    LaunchedEffect(web) {
+        val found = LinkedHashMap<String, KaraokeClip>()
+        web.loadUrl("https://www.google.com/search?udm=50")
+        delay(2500)
+        val checked = mutableSetOf<String>()
+        val triedTitles = mutableSetOf<String>()
+        var waited = 0
+        var sent = false
+        var sentText = ""
+        var lastText = ""
+        var still = 0
+
+        suspend fun add(id: String): Boolean {
+            val info = videoInfo(id) ?: return false
+            val title = " " + YtMatcher.normalize(info.first) + " "
+            if (titleHas(info.first, song.name) && KARAOKE_WORDS.any { title.contains(" $it ") }) {
+                found[id] = KaraokeClip(id, info.first, info.second)
+            }
+            return true
+        }
+
+        while (waited < if (sent) 35 else 20) {
+            delay(1000)
+            val page = web.read()
+            // Captcha: ditampilkan, waktunya tidak dihitung.
+            peek = page?.optBoolean("check") == true
+            if (peek) continue
+            waited++
+            if (page == null) continue
+            if (!sent) {
+                delay(1500)
+                checked += page.strings("ids")
+                triedTitles += page.strings("titles")
+                var tries = 0
+                while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok" && tries < 10) { tries++; delay(1000) }
+                val prompt = "Cari video karaoke di YouTube untuk lagu ini, 3 pilihan terbaik. " +
+                    "Balas cuma link saja, jangan pakai code block atau format lain:\n${song.name} - ${song.artist}"
+                if (!typeAndSend(web, prompt)) break
+                sent = true
+                sentText = web.read()?.optString("text").orEmpty()
+                lastText = sentText
+                waited = 0
+                continue
+            }
+            val text = page.optString("text")
+            still = if (text == lastText) still + 1 else 0
+            lastText = text
+            for (id in page.strings("ids").filter { it !in checked }.take(8)) {
+                if (add(id)) checked += id
+            }
+            if (text != sentText && still >= 6) {
+                // Kartu video tanpa alamat: judulnya dicari di YouTube.
+                for (title in page.strings("titles").filter { it !in triedTitles }) {
+                    if (found.size >= 3) break
+                    triedTitles += title
+                    if (!titleHas(title, song.name)) continue
+                    val id = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull() ?: continue
+                    if (id !in checked && add(id)) checked += id
+                }
+                break
+            }
+        }
+        peek = false
+        val artist = YtMatcher.normalize(song.artist.substringBefore(",")).replace(" ", "")
+        done(found.values.sortedByDescending {
+            artist.isNotEmpty() && YtMatcher.normalize("${it.title} ${it.channel}").replace(" ", "").contains(artist)
+        }.take(3))
+    }
+
+    if (peek) AiPeek(context, web) { peek = false; done(emptyList()) }
+}

@@ -80,7 +80,7 @@ internal fun VinylLandscapePlayer(
     onPeek: () -> Unit,
     onStamp: (Int) -> Unit,
     onFindLyrics: () -> Unit,
-    onYouTube: (() -> Unit)?, // null = lagu ini tidak diambil dari YouTube
+    badge: (@Composable () -> Unit)?, // label sumber audio; null = file sendiri
     offsetMs: Long,
     onOffset: (Long) -> Unit,
     canPick: Boolean,
@@ -250,7 +250,7 @@ internal fun VinylLandscapePlayer(
         Row(
             Modifier
                 .offset(x = maxWidth * 0.51f - shift, y = 18.dp)
-                .width((maxWidth * 0.49f + shift - if (onYouTube != null) 260.dp else 200.dp).coerceAtLeast(0.dp))
+                .width((maxWidth * 0.49f + shift - if (badge != null) 260.dp else 200.dp).coerceAtLeast(0.dp))
                 .height(36.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -264,12 +264,12 @@ internal fun VinylLandscapePlayer(
             }
         }
 
-        // Label YouTube di sebelah kiri tombol sync, sama seperti di tampilan tegak.
-        if (onYouTube != null) {
+        // Label sumber di sebelah kiri tombol sync, sama seperti di tampilan tegak.
+        if (badge != null) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 200.dp).height(48.dp),
                 contentAlignment = Alignment.Center
-            ) { YouTubeBadge(onYouTube) }
+            ) { badge() }
         }
 
         // Sync manual (cap waktu per baris), terpisah dari tombol Lyrics+.

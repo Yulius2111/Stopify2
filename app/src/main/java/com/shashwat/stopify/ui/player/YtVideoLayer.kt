@@ -171,6 +171,11 @@ internal fun YtVideoLayer(
     var handed by remember(track.id) { mutableStateOf(false) } // suara sudah pindah ke video
     var paused by remember(track.id) { mutableStateOf(false) }
     var ended by remember(track.id) { mutableStateOf(false) }
+    // Jalur tombol mic: video karaoke sekali putar, tidak disimpan di mana pun.
+    var karaokeId by remember(track.id) { mutableStateOf<String?>(null) }
+    var karaokeRun by remember(track.id) { mutableIntStateOf(0) } // tiap ketuk = halaman AI Mode baru
+    var karaokeSearching by remember(track.id) { mutableStateOf(false) }
+    var karaokeClips by remember(track.id) { mutableStateOf<List<KaraokeClip>?>(null) }
     var showControls by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
     // Lagu pindah selagi video tampil dan linknya sudah siap: video langsung main dengan suaranya.
@@ -356,7 +361,8 @@ internal fun YtVideoLayer(
         val mine = VideoPick.saved(context, track) ?: preferred?.ifEmpty { null }
         if (mine == null && preferred == null) return@LaunchedEffect // masih dicari
         if (mine != null) ids = listOf(mine)
-        ids = if (mine != null) (listOf(mine) + YtDownload.videoIds(named)).distinct() else autoIds(named)
+        val list = if (mine != null) (listOf(mine) + YtDownload.videoIds(named)).distinct() else autoIds(named)
+        if (karaokeId == null) ids = list // karaoke yang sudah dipilih tidak ditimpa
     }
     LaunchedEffect(ids, videoId) {
         if (ids != null && videoId == null) {
@@ -419,6 +425,31 @@ internal fun YtVideoLayer(
 
     var valid by remember(track.id, videoId) { mutableStateOf(false) }
 
+    /** Karaoke dipilih: lagu asli dihentikan, videonya langsung main dari awal. */
+    fun playKaraoke(clip: KaraokeClip) {
+        karaokeClips = null
+        showControls = false
+        karaokeId = clip.id
+        paused = false
+        ended = false
+        revealed = true
+        player.setVolume(0f)
+        player.pause()
+        handed = true
+        if (clip.id == videoId) js("p.seekTo(0,true);p.playVideo()")
+        else {
+            fresh = true
+            candidate = 0
+            ids = (listOf(clip.id) + ids.orEmpty().filter { it != clip.id })
+        }
+    }
+    if (karaokeSearching) key(karaokeRun) {
+        AiKaraokeSeek(named) { found ->
+            karaokeSearching = false
+            if (found.isEmpty()) notice = "Karaoke tidak ketemu, ketuk mic lagi" else karaokeClips = found
+        }
+    }
+
     /** Tombol "Kembalikan awal": pilihan dihapus, video otomatis dipakai lagi. */
     fun reset() {
         VideoPick.clear(context, track)
@@ -443,7 +474,7 @@ internal fun YtVideoLayer(
             player.pause()
             handed = true
             web.evaluateJavascript("load('$id',0,true)", null)
-            VideoPick.setLast(context, track, id)
+            if (id != karaokeId) VideoPick.setLast(context, track, id)
             return@LaunchedEffect
         }
         delay(300) // tunggu posisi lagu yang baru terbaca
@@ -483,7 +514,7 @@ internal fun YtVideoLayer(
         player.setFocusHandling(true)
         player.setVolume(1f)
         handed = true
-        VideoPick.setLast(context, track, id) // video yang benar-benar diputar
+        if (id != karaokeId) VideoPick.setLast(context, track, id) // video yang benar-benar diputar
         prefs.edit().putFloat("lead", (lead + drift * 0.6f).coerceIn(0f, 6f)).apply()
         val ms = SystemClock.elapsedRealtime() - started
         val count = prefs.getInt("count", 0) + 1
@@ -500,7 +531,7 @@ internal fun YtVideoLayer(
         val step = tick.time - lastAt
         if (lastAt >= 0f && step > 0f && step < 2f) watched += step
         lastAt = tick.time
-        if (!valid && tick.length > 0f && watched > tick.length * 0.5f) {
+        if (id != karaokeId && !valid && tick.length > 0f && watched > tick.length * 0.5f) {
             valid = true
             VideoPick.prove(context, track, id)
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -661,6 +692,14 @@ internal fun YtVideoLayer(
             androidx.compose.animation.AnimatedVisibility(showControls || searching, enter = fadeIn(), exit = fadeOut()) {
                 FindMoreButton(searching, { searching = true })
             }
+            androidx.compose.animation.AnimatedVisibility((showControls && clips == null) || karaokeSearching, enter = fadeIn(), exit = fadeOut()) {
+                KaraokeButton(karaokeSearching) {
+                    karaokeClips = null
+                    notice = null
+                    karaokeRun++
+                    karaokeSearching = true
+                }
+            }
         }
         // Judul, artis, dan status; muncul bersama tombol saat layar diketuk.
         AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopStart), fadeIn(), fadeOut()) {
@@ -747,6 +786,7 @@ internal fun YtVideoLayer(
             val picked = VideoPick.saved(context, track) != null
             ClipGrid(found, videoId, ::choose, if (picked) ::reset else null)
         }
+        KaraokePopup(karaokeClips, ::playKaraoke) { karaokeClips = null }
     }
 }
 

@@ -548,6 +548,9 @@ fun SimpFullPlayer(
 
     // Landscape gets the record-player layout; portrait keeps the layout below.
     if (sideways) {
+        val landscapeSource = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
+            com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)
+        }
         Box(modifier) {
             VinylLandscapePlayer(
                 coverUrl = track.coverUrl,
@@ -582,7 +585,10 @@ fun SimpFullPlayer(
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) searchWeb() },
-                onYouTube = if (ytDefault != null) ({ showYouTube = true }) else null,
+                // Label sumber sama seperti tegak: Spotitfy / YouTube1 / YouTube2.
+                badge = if (landscapeSource != null) ({
+                    SourceBadge(landscapeSource, { onToggleSource(track, landscapeSource) }) { showYouTube = true }
+                }) else if (ytDefault != null) ({ YouTubeBadge { showYouTube = true } }) else null,
                 modifier = Modifier,
                 shelf = shelf,
                 shelfKey = shelfKey
@@ -914,7 +920,7 @@ fun SimpFullPlayer(
 /** Label kecil sumber audio. Ketuk = pindah Spotify/YouTube, tahan = pilih link YouTube. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
     // Area ketuk dibuat lebih besar daripada labelnya.
     Box(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Text(

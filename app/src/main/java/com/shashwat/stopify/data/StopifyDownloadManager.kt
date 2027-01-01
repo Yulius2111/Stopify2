@@ -100,6 +100,7 @@ class StopifyDownloadManager private constructor(private val appContext: Context
         val activeClient = clientOverride ?: client
         // Dicoba ulang dari daftar unduhan: tetap pakai sumber yang sama.
         val fromYouTube = youtube || existing?.youtube == true || track.uri.startsWith("youtube:")
+        if (!fromYouTube) return // Download Spotify sudah dihapus
         if (activeClient == null) {
             _downloadStatusMessage.value = "Download failed: Spotify client not ready"
             return
@@ -205,49 +206,17 @@ class StopifyDownloadManager private constructor(private val appContext: Context
         return activeDownloads[trackId] == true
     }
 
-    fun getDownloadedAudioFile(trackId: String): File? {
-        val file = File(File(downloadsDir, trackId), "audio.mp4")
-        return if (file.exists() && file.length() > 0) file else null
-    }
+    /** Download Spotify sudah dihapus: file lama tidak dipakai lagi di mana pun. */
+    fun getDownloadedAudioFile(trackId: String): File? = null
 
     fun getDownloadedTrack(trackId: String): SpotifyTrack? {
         return _downloadedTracks.value.firstOrNull { it.id == trackId }
     }
 
     fun loadDownloadedTracks() {
-        try {
-            val trackDirs = downloadsDir.listFiles { f -> f.isDirectory } ?: emptyArray()
-            val list = mutableListOf<SpotifyTrack>()
-            val ids = mutableSetOf<String>()
-
-            for (dir in trackDirs) {
-                val audioFile = File(dir, "audio.mp4")
-                val metaFile = File(dir, "metadata.json")
-                if (audioFile.exists() && audioFile.length() > 0 && metaFile.exists()) {
-                    try {
-                        val json = JSONObject(metaFile.readText())
-                        val track = SpotifyTrack(
-                            id = json.optString("id", dir.name),
-                            uri = json.optString("uri", "spotify:track:${dir.name}"),
-                            name = json.optString("name", "Unknown Track"),
-                            artist = json.optString("artist", "Unknown Artist"),
-                            album = json.optString("album", ""),
-                            coverUrl = json.optString("coverUrl").ifEmpty { null },
-                            durationMs = json.optLong("durationMs", 0L)
-                        )
-                        list.add(track)
-                        ids.add(track.id)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Error parsing metadata for downloaded track ${dir.name}", e)
-                    }
-                }
-            }
-
-            _downloadedTracks.value = list
-            _downloadedTrackIds.value = ids
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load downloaded tracks from disk", e)
-        }
+        // Download Spotify sudah dihapus: daftarnya selalu kosong. File lama tidak dihapus.
+        _downloadedTracks.value = emptyList()
+        _downloadedTrackIds.value = emptySet()
     }
 
     suspend fun downloadTrack(
