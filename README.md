@@ -21,6 +21,16 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 293
+- Prioritas karaoke: video klip, lalu teks berjalan, lalu sisanya; yang paling cocok di urutan pertama.
+- Pilihan pertama (otomatis) diberi bingkai putih.
+- ZIP berisi file yang berubah dari 291 (termasuk 292).
+
+### 292
+- Karaoke: pilihan lagu berikutnya tampil 15 detik sebelum lagu habis.
+- Pilihan karaoke diletakkan di paling bawah, lebih kecil, tanpa menggelapkan layar.
+- ZIP berisi file yang berubah dari 291.
+
 ### 262
 - Karaoke tidak ketemu: muncul pilihan "Lewati lagu" atau "Putar video klip". Dibiarkan 10 detik: video klip.
 - ZIP berisi file update sejak source versi 250 (kumulatif 251-262).

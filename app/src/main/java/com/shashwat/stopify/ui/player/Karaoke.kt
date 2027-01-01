@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -81,39 +82,44 @@ internal fun KaraokePopup(clips: List<KaraokeClip>?, title: String?, onPick: (Ka
     BackHandler(enabled = clips != null, onBack = onDismiss)
     AnimatedVisibility(clips != null, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f))
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-            contentAlignment = Alignment.Center
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.BottomCenter
         ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (title != null) Text(
-                title, Modifier.align(Alignment.TopCenter).padding(top = 32.dp),
-                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                title,
+                Modifier.padding(bottom = 4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1
             )
             Row(
-                Modifier.padding(horizontal = 32.dp)
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
                     .then(if (shown.size > 3) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                     .animateEnterExit(
                     enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), initialScale = 0.6f),
                     exit = scaleOut(targetScale = 0.8f)
                 ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                shown.forEach { clip ->
+                shown.forEachIndexed { index, clip ->
                     Column(
-                        (if (shown.size > 3) Modifier.width(200.dp) else Modifier.weight(1f, fill = false).widthIn(max = 240.dp))
+                        (if (shown.size > 3) Modifier.width(150.dp) else Modifier.weight(1f, fill = false).widthIn(max = 160.dp))
                             .clip(RoundedCornerShape(14.dp)).background(Color(0xFF1E1E1E))
+                            // Bingkai putih: pilihan pertama, yang dipakai otomatis.
+                            .then(if (index == 0) Modifier.border(3.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
                             .clickable { onPick(clip) }
                     ) {
                         AsyncImage(
                             clip.thumbnail, clip.title, Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                             contentScale = ContentScale.Crop
                         )
-                        Column(Modifier.padding(10.dp)) {
-                            Text(clip.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(clip.channel, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text(clip.title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(clip.channel, color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
+            }
             }
         }
     }

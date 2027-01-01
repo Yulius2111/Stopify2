@@ -325,16 +325,15 @@ internal fun AiVideoSeek(
 
 private val KARAOKE_WORDS = listOf("karaoke", "instrumental", "minus one", "tanpa vokal", "no vocal")
 
-/** Urutan pilihan: karaoke official, lalu yang memakai video klip, lalu live karaoke dan sejenisnya, baru lainnya. */
-private fun karaokeRank(clip: KaraokeClip, artist: String): Int {
+/** Urutan pilihan: karaoke dengan video klip, lalu karaoke teks berjalan, baru sisanya. */
+private fun karaokeRank(clip: KaraokeClip): Int {
     val title = " " + YtMatcher.normalize(clip.title) + " "
     fun has(vararg words: String) = words.any { title.contains(" $it ") }
-    val channel = YtMatcher.normalize(clip.channel).replace(" ", "")
     return when {
-        has("official", "resmi") || (artist.isNotEmpty() && channel.contains(artist)) -> 0
-        has("video clip", "video klip", "videoclip", "videoklip", "original clip", "music video", "mv") -> 1
-        has("live", "acoustic", "akustik") -> 2
-        else -> 3
+        has("video clip", "video klip", "videoclip", "videoklip", "original clip", "clip asli", "klip asli", "music video", "official video", "mv") -> 0
+        has("lirik", "lyric", "lyrics", "teks berjalan") -> 1
+        has("live", "acoustic", "akustik", "cover", "instrumental") -> 2
+        else -> 1 // video karaoke biasa: teksnya berjalan
     }
 }
 
@@ -391,7 +390,8 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
                 var tries = 0
                 while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok" && tries < 10) { tries++; delay(1000) }
                 val prompt = "Cari video karaoke di YouTube untuk lagu ini, $max pilihan terbaik. " +
-                    "Utamakan karaoke official, lalu yang memakai video klip asli, lalu live karaoke dan sejenisnya. " +
+                    "Urutan prioritas: 1) karaoke yang memakai video klip asli, 2) karaoke dengan teks berjalan, 3) sisanya. " +
+                    "Yang paling akurat (judul dan penyanyinya cocok) taruh pertama. " +
                     "Balas cuma link saja, jangan pakai code block atau format lain:\n${song.name} - ${song.artist}"
                 if (!typeAndSend(web, prompt)) break
                 sent = true
@@ -420,9 +420,12 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
         }
         peek = false
         val artist = YtMatcher.normalize(song.artist.substringBefore(",")).replace(" ", "")
-        // Peringkat sama: yang menyebut nama artisnya didahulukan.
-        done(found.values.sortedWith(compareBy<KaraokeClip> { karaokeRank(it, artist) }.thenByDescending {
+        // Peringkat sama: yang menyebut nama artisnya didahulukan, lalu yang official.
+        done(found.values.sortedWith(compareBy<KaraokeClip> { karaokeRank(it) }.thenByDescending {
             artist.isNotEmpty() && YtMatcher.normalize("${it.title} ${it.channel}").replace(" ", "").contains(artist)
+        }.thenByDescending {
+            val title = " " + YtMatcher.normalize(it.title) + " "
+            title.contains(" official ") || title.contains(" resmi ")
         }).take(max))
     }
 

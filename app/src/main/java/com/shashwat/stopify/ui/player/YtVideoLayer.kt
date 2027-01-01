@@ -504,7 +504,8 @@ internal fun YtVideoLayer(
         else askNow = true
     }
     val nextClips = nextTrack?.let { karaokeFound[it.id] }.orEmpty()
-    val offerNext = karaokeOn && lastPart && !dismissedNext && nextClips.isNotEmpty() && karaokeChosen[nextTrack?.id.orEmpty()] == null
+    // Pilihan lagu berikutnya tampil 15 detik terakhir; penyiapan videonya tetap mulai di 30 detik.
+    val offerNext = karaokeOn && lastPart && total - at <= 15f && !dismissedNext && nextClips.isNotEmpty() && karaokeChosen[nextTrack?.id.orEmpty()] == null
     // Karaoke tidak ada: tawarkan sekali per lagu. Lagu berikutnya ditanya di 30 detik terakhir.
     val skipAsked = remember { mutableStateListOf<String>() }
     fun missing(song: SpotifyTrack) = karaokeOn && karaokeFound[song.id]?.isEmpty() == true && song.id !in skipAsked
