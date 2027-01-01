@@ -117,37 +117,6 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     /** True when the next track is already queued inside ExoPlayer for a gapless hand-over. */
     fun hasPreloadedNext(): Boolean = pendingNext != null
 
-    /** URI lagu yang sudah di-preload, atau null. */
-    fun preloadedUri(): String? = pendingNext?.uri
-
-    /**
-     * Tombol Next: langsung pindah ke lagu yang sudah di-preload. False kalau tidak bisa,
-     * supaya pemanggil memuat lagu seperti biasa. Hanya dari main thread.
-     */
-    fun skipToPreloaded(uri: String): Boolean {
-        if (Looper.myLooper() != Looper.getMainLooper()) return false
-        val player = exoPlayer ?: return false
-        val next = pendingNext?.takeIf { it.uri == uri } ?: return false
-        val cur = _playbackState.value.currentTrack ?: return false
-        if (player.playbackState == Player.STATE_IDLE || player.playerError != null) return false
-        if (player.currentMediaItem?.mediaId != cur.id || player.currentMediaItemIndex != 0) return false
-        if (player.mediaItemCount != 2 || player.getMediaItemAt(1).mediaId != next.id) return false
-        com.shashwat.stopify.data.MostPlayed.restart()
-        pendingNext = null
-        nearEndFiredFor = null
-        _playbackState.value = PlaybackState(currentTrack = next, isBuffering = true, waiting = true, durationMs = next.durationMs)
-        player.seekTo(1, 0L)
-        player.removeMediaItems(0, 1)
-        player.playWhenReady = !holdStart
-        _playbackState.value = _playbackState.value.copy(
-            isPlaying = player.isPlaying,
-            isBuffering = player.playbackState != Player.STATE_READY,
-            waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
-        )
-        LastPlayed.save(appContext, next, 0L)
-        return true
-    }
-
     private var stuckAtEnd = 0
 
     private val nearEndTicker = object : Runnable {
@@ -160,9 +129,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                     com.shashwat.stopify.data.MostPlayed.tick(appContext, cur, length, 1_000L)
                     if (++saveTicks % 5 == 0) saveLast()
                 }
-                if (p != null && cur != null && p.isPlaying && p.currentMediaItem?.mediaId == cur.id &&
-                    pendingNext == null && nearEndFiredFor != cur.id
-                ) {
+                if (p != null && cur != null && p.isPlaying && pendingNext == null && nearEndFiredFor != cur.id) {
                     val dur = p.duration
                     if (dur > 0 && dur - p.currentPosition <= 60_000L) {
                         nearEndFiredFor = cur.id
@@ -189,11 +156,16 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     // id lagu -> alamat audio yang benar-benar dipakai, untuk label sumber di pemutar.
     private val audioUsed = java.util.concurrent.ConcurrentHashMap<String, Uri>()
 
-    // Lagu yang pindah ke YouTube karena loading kelamaan.
+    // Lagu yang video YouTube-nya dari jalur 2 (link / pilihan), dipakai untuk label.
     private val stallFallback = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun setFallback(trackId: String, on: Boolean) { if (on) stallFallback.add(trackId) else stallFallback.remove(trackId) }
 
-    /** "YouTube1" = streaming YouTube, "YouTube2" = hasil Download YT, "Spotitfy" = Spotify; null = file sendiri. */
+    // YouTube dipakai sebagai cadangan (Spotify gagal / kelamaan): hanya ini yang dapat tombol ganti suara.
+    private val backup = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun setBackup(trackId: String, on: Boolean) { if (on) backup.add(trackId) else backup.remove(trackId) }
+    fun isBackup(trackId: String): Boolean = trackId in backup
+
+    /** "YouTube1" = pencarian otomatis, "YouTube2" = link / pilihan atau hasil Download YT, "Spotitfy" = Spotify; null = file sendiri. */
     fun sourceLabel(track: SpotifyTrack): String? {
         val uri = audioUsed[track.id] ?: return null
         val spotifyFile = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(track.id)

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -209,7 +208,7 @@ fun SimpFullPlayer(
 
     // Tulisan di piringan: nama dari database kalau cocok. Ada di database atau sudah diunduh = offline.
     val dbRevision = com.shashwat.stopify.data.SongDb.revision
-    val discText = remember(track.id, track.name, track.artist, dbRevision) {
+    val discBase = remember(track.id, track.name, track.artist, dbRevision) {
         val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, track)
         val downloaded = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(lyricsContext.applicationContext)
             .getDownloadedAudioFile(track.id)?.exists() == true ||
@@ -220,6 +219,18 @@ fun SimpFullPlayer(
             saved != null || downloaded
         )
     }
+
+    // Sumber suara yang sedang diputar, ditulis di piringan.
+    val from = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
+        when (com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)) {
+            "YouTube1" -> "YouTube 1"
+            "YouTube2" -> "YouTube 2"
+            "Spotitfy" -> "Spotify"
+            else -> if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
+                com.shashwat.stopify.data.Offline.active) "Local" else ""
+        }
+    }
+    val discText = discBase.copy(from = from)
 
     // Bitrate untuk tulisan di piringan; dicek lagi sampai pemutar mengetahuinya.
     val kbps by produceState<Int?>(null, track.id, playbackState.isBuffering) {
@@ -255,9 +266,13 @@ fun SimpFullPlayer(
         )
     }
     var nearEndOf by remember { mutableStateOf<String?>(null) } // lagu yang videonya sudah lewat 60%
+    var karaokeOn by remember { mutableStateOf(false) } // selalu mati tiap mode video dibuka
+    val noKaraoke = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     // Lagu yang sekarang perlu dicari linknya: lagu ini dulu, lalu lagu berikutnya.
     val seeking = when {
         !videoMode -> null
+        // Karaoke aktif: pencarian video biasa dibatalkan, kecuali untuk lagu yang karaokenya tidak ada.
+        karaokeOn -> listOfNotNull(track, upNext).firstOrNull { it.id in noKaraoke && linkOf(it) == null }
         linkOf(track) == null -> track
         nearEndOf == track.id -> upNext?.takeIf { linkOf(it) == null }
         else -> null
@@ -265,6 +280,8 @@ fun SimpFullPlayer(
     val aiSearching = seeking != null
     fun closeVideo() {
         videoMode = false
+        karaokeOn = false
+        noKaraoke.clear()
         aiPeek = false
         nearEndOf = null
         links.clear()
@@ -272,6 +289,11 @@ fun SimpFullPlayer(
     fun openVideo() {
         if (videoMode) return
         videoMode = true
+    }
+    // Selama mode video (termasuk karaoke), satu halaman AI Mode disiagakan.
+    DisposableEffect(videoMode) {
+        if (videoMode) startAiStandby(lyricsContext)
+        onDispose { stopAiStandby() }
     }
     seeking?.let { wanted ->
         key(wanted.id) {
@@ -346,34 +368,14 @@ fun SimpFullPlayer(
     fun YouTubeSheet() {
         if (showYouTube) {
             val context = lyricsContext
-            val prefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
-            val source = remember(track.uri) { com.shashwat.stopify.data.PlaylistRemoval.sourceOf(prefs, track.uri) }
             YtDefaultDialog(
                 track = track,
-                playlistName = source?.second,
                 onPick = { showYouTube = false; onPlayYouTube(track, it) },
                 onOriginal = {
                     showYouTube = false
                     com.shashwat.stopify.data.YtDefault.clear(context, track.id)
+                    com.shashwat.stopify.data.YtDefault.clearTemp(context, track.id)
                     onPlayOriginal(track)
-                },
-                onDelete = {
-                    showYouTube = false
-                    val (playlistUri, _) = source ?: return@YtDefaultDialog
-                    if (com.shashwat.stopify.data.PlaylistRemoval.isLiked(playlistUri)) {
-                        if (isFav) onToggleFavorite(track)
-                    } else {
-                        // Disembunyikan di app dulu, supaya tetap hilang walau Spotify menolak.
-                        com.shashwat.stopify.data.PlaylistRemoval.hide(prefs, playlistUri, track.uri)
-                        client?.let { c ->
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                                val id = if (playlistUri.contains("local_")) playlistUri else playlistUri.substringAfterLast(":")
-                                c.removeTrackFromPlaylist(id, track.uri, prefs)
-                            }
-                        }
-                    }
-                    playbackQueue.indices.reversed().filter { playbackQueue[it].uri == track.uri }.forEach(onRemoveFromQueue)
-                    onNext()
                 },
                 onDismiss = { showYouTube = false }
             )
@@ -422,7 +424,9 @@ fun SimpFullPlayer(
         choice == "color" -> colorLyrics
         else -> plusLyrics ?: colorLyrics
     }
-    val plusActive = shown != null && shown !== colorLyrics
+    val fromPlus = shown != null && shown !== colorLyrics
+    // Tampilan Lyrics+ jadi default untuk lirik berwaktu (per kata atau per kalimat) dari sumber mana pun.
+    val plusActive = shown?.isTimed() == true
     val lyricsOffset = offsetFor(shown)
     if (videoMode) {
         Box(Modifier.zIndex(10f)) {
@@ -431,6 +435,10 @@ fun SimpFullPlayer(
                 preferred = link,
                 nextLink = nextLink,
                 onNearEnd = { nearEndOf = track.id },
+                nextNamed = remember(upNext?.id) { upNext?.let { named(it) } },
+                karaokeOn = karaokeOn,
+                onKaraoke = { karaokeOn = it; noKaraoke.clear(); if (it) aiPeek = false },
+                onNoKaraoke = { noKaraoke.add(it) },
                 isFavorite = isFav,
                 onToggleFavorite = { onToggleFavorite(track) }
             ) { closeVideo() }
@@ -499,16 +507,63 @@ fun SimpFullPlayer(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                onStamp = { if (plusActive) takeOwn() else stampLine(it) }
+                onStamp = { if (fromPlus) takeOwn() else stampLine(it) }
             )
         }
     }
 
+    val shelf = coverShelf
+    shelf.playing = playbackState.isPlaying
+    shelf.onPlay = { item -> if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track) }
+    shelf.build = {
+        val old = recentTracks.filter { it.uri != track.uri }.distinctBy { it.uri }.take(10).reversed()
+        val list = old.map { ShelfItem(it, -1) } + ShelfItem(track, -1) +
+            playbackQueue.take(20).mapIndexed { i, t -> ShelfItem(t, i) }
+        list to old.size
+    }
+    val shelfKey = track.uri + playbackQueue.take(20).joinToString { it.uri }
+    LaunchedEffect(shelfKey, shelf.visible, sideways) { if (!shelf.visible && !sideways) { kotlinx.coroutines.delay(120); shelf.layout(null); shelf.prepare() } }
+    val shelfProgress by rememberUpdatedState(fraction)
+    val shelfStyle = run {
+        fun hex(c: Color) = "'#%06x'".format(c.toArgb() and 0xFFFFFF)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(look.accent.toArgb(), hsv)
+        if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
+        hsv[2] = 0.86f
+        val q = org.json.JSONObject::quote
+        "{vinyl:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.22f))}," +
+            "rim:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.46f))}," +
+            "riak:${hex(androidx.compose.ui.graphics.lerp(look.accent, Color.White, 0.25f))}," +
+            "judul:${hex(Color(android.graphics.Color.HSVToColor(hsv)))}," +
+            "nama:${q(track.name)},artis:${q(discText.artist)}," +
+            "status:'${discText.from}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
+    }
+    // selagi diam cukup jarang; selagi rak terbuka ikut irama lagu
+    LaunchedEffect(shelfStyle) { shelf.style(shelfStyle) }
+    if (!sideways) LaunchedEffect(shelf.visible, track.id) {
+        do {
+            shelf.sync(shelfProgress)
+            kotlinx.coroutines.delay(if (shelf.visible) 100L else 1000L)
+        } while (true)
+    }
+
+    // Layar tetap menyala hanya di pemutar utama, tegak maupun landscape (tablet).
+    val screen = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(screen, videoMode) {
+        if (!videoMode) screen.keepScreenOn = true
+        onDispose { if (!videoMode) screen.keepScreenOn = false }
+    }
+
     // Landscape gets the record-player layout; portrait keeps the layout below.
     if (sideways) {
+        val landscapeSource = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
+            com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)
+        }
         Box(modifier) {
             VinylLandscapePlayer(
                 coverUrl = track.coverUrl,
+                fraction = fraction,
+                paused = !playbackState.isPlaying && !playbackState.waiting,
                 discText = discText.copy(kbps = kbps),
                 look = look,
                 lines = shown?.lines.orEmpty(),
@@ -518,6 +573,7 @@ fun SimpFullPlayer(
                 trackId = track.id,
                 positionMs = positionMs + lyricsOffset,
                 isPlaying = playbackState.isPlaying,
+                loading = playbackState.waiting,
                 animate = !videoMode,
                 isFavorite = isFav,
                 onToggleFavorite = { onToggleFavorite(track) },
@@ -525,7 +581,7 @@ fun SimpFullPlayer(
                 onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                onStamp = { if (plusActive) takeOwn() else stampLine(it) },
+                onStamp = { if (fromPlus) takeOwn() else stampLine(it) },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,
@@ -539,8 +595,13 @@ fun SimpFullPlayer(
                 onPeek = { aiPeek = true },
                 videoSearching = aiSearching,
                 onFindLyrics = { if (!isLyricsLoading) searchWeb() },
-                onYouTube = if (ytDefault != null) ({ showYouTube = true }) else null,
-                modifier = Modifier
+                // Label sumber sama seperti tegak: Spotitfy / YouTube1 / YouTube2.
+                badge = if (landscapeSource != null) ({
+                    SourceControls(landscapeSource, com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).isBackup(track.id), { onToggleSource(track, landscapeSource) }) { showYouTube = true }
+                }) else if (ytDefault != null) ({ YouTubeBadge { showYouTube = true } }) else null,
+                modifier = Modifier,
+                shelf = shelf,
+                shelfKey = shelfKey
             )
             YouTubeSheet()
             LyricsSheets()
@@ -556,40 +617,6 @@ fun SimpFullPlayer(
     val accent by animateColorAsState(look.accent, tween(500), label = "playerAccent")
     val grey = Color.White.copy(alpha = 0.55f)
 
-    val shelf = coverShelf
-    shelf.playing = playbackState.isPlaying
-    shelf.onPlay = { item -> if (item.queueIndex >= 0) onPlayTrackFromQueue(item.queueIndex) else onPlayRecent(item.track) }
-    shelf.build = {
-        val old = recentTracks.filter { it.uri != track.uri }.distinctBy { it.uri }.take(10).reversed()
-        val list = old.map { ShelfItem(it, -1) } + ShelfItem(track, -1) +
-            playbackQueue.take(20).mapIndexed { i, t -> ShelfItem(t, i) }
-        list to old.size
-    }
-    val shelfKey = track.uri + playbackQueue.take(20).joinToString { it.uri }
-    LaunchedEffect(shelfKey, shelf.visible) { if (!shelf.visible) { kotlinx.coroutines.delay(120); shelf.prepare() } }
-    val shelfProgress by rememberUpdatedState(fraction)
-    val shelfStyle = run {
-        fun hex(c: Color) = "'#%06x'".format(c.toArgb() and 0xFFFFFF)
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(look.accent.toArgb(), hsv)
-        if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
-        hsv[2] = 0.86f
-        val q = org.json.JSONObject::quote
-        "{vinyl:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.22f))}," +
-            "rim:${hex(androidx.compose.ui.graphics.lerp(look.background, look.accent, 0.46f))}," +
-            "riak:${hex(androidx.compose.ui.graphics.lerp(look.accent, Color.White, 0.25f))}," +
-            "judul:${hex(Color(android.graphics.Color.HSVToColor(hsv)))}," +
-            "nama:${q(track.name)},artis:${q(discText.artist)}," +
-            "status:'${if (discText.offline) "offline" else "online"}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
-    }
-    // selagi diam cukup jarang; selagi rak terbuka ikut irama lagu
-    LaunchedEffect(shelfStyle) { shelf.style(shelfStyle) }
-    LaunchedEffect(shelf.visible, track.id) {
-        do {
-            shelf.sync(shelfProgress)
-            kotlinx.coroutines.delay(if (shelf.visible) 100L else 1000L)
-        } while (true)
-    }
     LaunchedEffect(sheetShown) { if (sheetShown && shelf.visible) shelf.close() }
     LaunchedEffect(track.id) { if (shelf.visible) shelf.close() }
 
@@ -604,7 +631,7 @@ fun SimpFullPlayer(
                 var total = 0f
                 var active = false
                 detectHorizontalDragGestures(
-                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) { shelf.sync(shelfProgress); shelf.begin() } },
+                    onDragStart = { tracker.resetTracking(); total = 0f; active = sheet.value == 0f; if (active) { shelf.layout(null); shelf.sync(shelfProgress); shelf.begin() } },
                     onDragEnd = { if (active) shelf.release(tracker.calculateVelocity().x * 360f / size.width) },
                     onDragCancel = { if (active) shelf.release(0f) },
                     onHorizontalDrag = { change, dx ->
@@ -620,7 +647,7 @@ fun SimpFullPlayer(
     ) {
         if (plusActive) AppleBackdrop(track.coverUrl)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (shelf.drawn) 0f else 1f }) {
-            RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, discText.copy(kbps = kbps)) { sheet.value }
+            RecordBackdrop(track.id, track.coverUrl, playbackState.isPlaying && !showLyrics && !videoMode, look, fraction, !playbackState.isPlaying && !playbackState.waiting, discText.copy(kbps = kbps)) { sheet.value }
         }
         CoverShelfView(shelf)
 
@@ -648,8 +675,8 @@ fun SimpFullPlayer(
                     if (wasClosed && sheet.value == 0f && pulled > 100f) collapseNow()
                     else {
                         val velocity = tracker.calculateVelocity().y
-                        // Dari tertutup, tarikan sangat pendek (3% layar) sudah cukup untuk membuka.
-                        settleSheet(velocity, if (wasClosed && sheet.value > 0.03f && velocity < 250f) 1f else null)
+                        // Dari tertutup, sedikit tarikan (di bawah 1% layar) sudah cukup untuk membuka.
+                        settleSheet(velocity, if (wasClosed && sheet.value > 0.008f && velocity < 250f) 1f else null)
                     }
                 },
                 onDragCancel = { settleSheet(0f) },
@@ -658,7 +685,7 @@ fun SimpFullPlayer(
                     pulled += dy
                     tracker.addPosition(change.uptimeMillis, Offset(0f, pulled))
                     // Saat membuka, lembar bergerak lebih jauh daripada jari supaya terasa peka
-                    dragSheet(if (wasClosed && dy < 0f) dy * 1.8f else dy)
+                    dragSheet(if (wasClosed && dy < 0f) dy * 3f else dy)
                 }
             )
         }
@@ -759,26 +786,17 @@ fun SimpFullPlayer(
             }
 
             // ---- Transport ----
-            // Jenis lirik, kecil di kiri, 5dp di atas tombol kontrol. Di sebelahnya label YouTube.
-            val found = shown?.takeIf { it.lines.isNotEmpty() }
+            // Label sumber di kiri, 5dp di atas tombol kontrol.
+            val ownLyrics = shown?.let { it.lines.isNotEmpty() && it.providerDisplayName == "Buatan sendiri" } == true
             val source = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
                 com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)
             }
-            if (found != null || ytDefault != null || source != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (found != null) {
-                        Text(
-                            if (found.syncType == "UNSYNCED" || found.lines.any { it.words.isNotBlank() && it.startTimeMs == Long.MAX_VALUE }) "Unsynced" else "Synced",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = grey,
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                        if (found.providerDisplayName == "Buatan sendiri") {
-                            Box(Modifier.padding(end = 6.dp).size(8.dp).background(accent, CircleShape))
-                        }
-                    }
-                    if (source != null) SourceBadge(source, { onToggleSource(track, source) }) { showYouTube = true }
+            if (ownLyrics || ytDefault != null || source != null) {
+                // Digeser 8dp supaya tepi label sejajar dengan waktu di atasnya (area ketuknya lebih lebar).
+                Row(Modifier.fillMaxWidth().offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (source != null) SourceControls(source, com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).isBackup(track.id), { onToggleSource(track, source) }) { showYouTube = true }
                     else if (ytDefault != null) YouTubeBadge { showYouTube = true }
+                    if (ownLyrics) Box(Modifier.padding(start = 8.dp).size(8.dp).background(accent, CircleShape))
                 }
                 Spacer(Modifier.height(5.dp))
             } else Spacer(Modifier.height(12.dp))
@@ -788,11 +806,8 @@ fun SimpFullPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ImmBare(PlayerIcons.Rewind, "Previous", 60.dp, 68.dp, onPrevious)
-                if (playbackState.isBuffering) {
-                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(38.dp), strokeWidth = 3.dp, color = Color.White)
-                    }
-                } else {
+                val playAlpha = if (playbackState.waiting) blinkAlpha(true) else 1f
+                Box(Modifier.graphicsLayer { alpha = playAlpha }) {
                     ImmBare(
                         when {
                             playbackState.error != null -> Icons.Rounded.Refresh
@@ -809,7 +824,7 @@ fun SimpFullPlayer(
             Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth()) {
                 Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                    ImmBare(Icons.Rounded.MoreVert, "Track options", 28.dp, 44.dp, { showOptions = true }, tint = grey)
+                    PlayerDownloadButton(track)
                     ImmBare(
                         if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         if (isFav) "Remove from favourites" else "Add to favourites",
@@ -852,10 +867,13 @@ fun SimpFullPlayer(
                         Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent.copy(alpha = 0.65f)))
                     }
                 }
-                ImmBare(
-                    if (playbackState.isPlaying) PlayerIcons.Pause else PlayerIcons.Play,
-                    "Play or pause", 28.dp, 48.dp, onTogglePlayPause
-                )
+                val miniAlpha = if (playbackState.waiting) blinkAlpha(true) else 1f
+                Box(Modifier.graphicsLayer { alpha = miniAlpha }) {
+                    ImmBare(
+                        if (playbackState.isPlaying) PlayerIcons.Pause else PlayerIcons.Play,
+                        "Play or pause", 28.dp, 48.dp, onTogglePlayPause
+                    )
+                }
             }
 
             QueueSheet(
@@ -900,12 +918,20 @@ fun SimpFullPlayer(
     }
 }
 
-/** Label kecil sumber audio. Ketuk = pindah Spotify/YouTube, tahan = pilih link YouTube. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Label sumber audio; kalau YouTube-nya cadangan, di sebelahnya ada tombol ganti suara (jaga-jaga salah lagu). */
 @Composable
-private fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun SourceControls(label: String, backup: Boolean, onToggle: () -> Unit, onOptions: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SourceBadge(label, onToggle)
+        if (backup && label.startsWith("YouTube")) SwapSoundButton(onOptions)
+    }
+}
+
+/** Label kecil sumber audio. Ketuk = pindah Spotify/YouTube. */
+@Composable
+internal fun SourceBadge(label: String, onClick: () -> Unit) {
     // Area ketuk dibuat lebih besar daripada labelnya.
-    Box(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Box(Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Text(
             label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(4.dp))
@@ -915,8 +941,34 @@ private fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> U
     }
 }
 
+/** Tombol bulat panah melingkar: berputar sekali, lalu muncul pilihan suara untuk lagu ini. */
 @Composable
-private fun ImmBare(icon: ImageVector, description: String, iconSize: Dp, touch: Dp, onClick: () -> Unit, tint: Color = Color.White) {
+private fun SwapSoundButton(onClick: () -> Unit) {
+    val angle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val open by rememberUpdatedState(onClick)
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(role = Role.Button) {
+                if (!angle.isRunning) scope.launch {
+                    angle.animateTo(360f, tween(450))
+                    angle.snapTo(0f)
+                    open()
+                }
+            }
+            .semantics { contentDescription = "Pilih suara lain" },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.Refresh, null, tint = Color.White,
+            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = angle.value })
+    }
+}
+
+@Composable
+internal fun ImmBare(icon: ImageVector, description: String, iconSize: Dp, touch: Dp, onClick: () -> Unit, tint: Color = Color.White) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val color by animateColorAsState(tint, tween(250), label = "buttonTint")
     Box(
