@@ -67,7 +67,7 @@ object MostPlayed {
     fun all(context: Context): JSONObject = read(context)
 
     fun track(uri: String, e: JSONObject) = SpotifyTrack(
-        id = e.optString("id"),
+        id = e.optString("id").ifEmpty { idFromUri(uri) },
         uri = uri,
         name = e.optString("name"),
         artist = e.optString("artist"),
@@ -116,7 +116,7 @@ object MostPlayed {
             .take(limit)
             .map { (uri, e) ->
                 SpotifyTrack(
-                    id = e.optString("id"),
+                    id = e.optString("id").ifEmpty { idFromUri(uri) },
                     uri = uri,
                     name = e.optString("name"),
                     artist = e.optString("artist"),

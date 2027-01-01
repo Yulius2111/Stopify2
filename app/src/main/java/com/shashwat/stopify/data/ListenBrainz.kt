@@ -401,7 +401,7 @@ object ListenBrainz {
         val uri = played?.info?.optString("stopify_uri").orEmpty()
         if (played != null && (uri.startsWith("spotify:") || uri.startsWith("youtube:"))) {
             return SpotifyTrack(
-                id = played.info.optString("stopify_id"), uri = uri, name = name, artist = artist, album = played.album,
+                id = played.info.optString("stopify_id").ifEmpty { idFromUri(uri) }, uri = uri, name = name, artist = artist, album = played.album,
                 coverUrl = played.info.optString("cover").ifEmpty { null }, durationMs = played.info.optLong("duration_ms")
             )
         }

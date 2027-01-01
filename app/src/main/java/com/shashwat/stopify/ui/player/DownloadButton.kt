@@ -30,14 +30,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.shashwat.stopify.data.DownloadState
-import com.shashwat.stopify.data.LocalMusic
 import com.shashwat.stopify.data.SpotifyTrack
 import com.shashwat.stopify.data.StopifyDownloadManager
 import com.shashwat.stopify.data.YtDownload
-import com.shashwat.stopify.data.YtFiles
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Tombol unduh di pemutar utama: putih, saat mengunduh dialiri merah-putih ke bawah. */
 @Composable
@@ -46,17 +41,12 @@ internal fun PlayerDownloadButton(track: SpotifyTrack) {
     val manager = remember { StopifyDownloadManager.getInstance(context) }
     val jobs by manager.jobs.collectAsState()
     val busy = jobs.any { it.track.id == track.id && it.state != DownloadState.FAILED }
-    val scope = rememberCoroutineScope()
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     Box(
         Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) {
             if (busy) toast("Sedang diunduh")
-            else scope.launch {
-                val there = LocalMusic.isLocal(track.uri) ||
-                    withContext(Dispatchers.IO) { YtFiles.exists(context, track) }
-                if (there) toast("Sudah diunduh") else YtDownload.choose(context, track)
-            }
+            else YtDownload.choose(context, track)
         },
         contentAlignment = Alignment.Center
     ) {

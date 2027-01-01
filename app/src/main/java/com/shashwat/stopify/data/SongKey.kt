@@ -3,6 +3,10 @@ package com.shashwat.stopify.data
 import java.io.File
 import kotlin.math.abs
 
+/** ID pengganti untuk catatan lama yang tidak menyimpan ID. */
+internal fun idFromUri(uri: String): String =
+    if (uri.startsWith("youtube:")) "yt_" + uri.substringAfterLast(':') else uri.substringAfterLast(':')
+
 /** Satu identitas lagu untuk semua pintu masuk (YouTube, Spotify, Liked, file lokal). */
 object SongKey {
     private fun simple(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
