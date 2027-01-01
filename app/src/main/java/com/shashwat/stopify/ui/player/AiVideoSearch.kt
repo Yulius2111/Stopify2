@@ -327,7 +327,7 @@ private val KARAOKE_WORDS = listOf("karaoke", "instrumental", "minus one", "tanp
 
 /**
  * Mencari video karaoke lewat halaman AI Mode baru. Captcha ditampilkan supaya diklik sendiri;
- * kalau ditutup, [onDone] dapat daftar kosong. Hasil maksimal 3, tidak disimpan.
+ * kalau ditutup, [onDone] dapat daftar kosong. Jumlah hasil diatur di Pengaturan, tidak disimpan.
  */
 @Composable
 internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Unit) {
@@ -342,6 +342,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
     }
 
     LaunchedEffect(web) {
+        val max = KaraokeCount.get(context)
         val found = LinkedHashMap<String, KaraokeClip>()
         web.loadUrl("https://www.google.com/search?udm=50")
         delay(2500)
@@ -376,7 +377,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
                 triedTitles += page.strings("titles")
                 var tries = 0
                 while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok" && tries < 10) { tries++; delay(1000) }
-                val prompt = "Cari video karaoke di YouTube untuk lagu ini, 3 pilihan terbaik. " +
+                val prompt = "Cari video karaoke di YouTube untuk lagu ini, $max pilihan terbaik. " +
                     "Balas cuma link saja, jangan pakai code block atau format lain:\n${song.name} - ${song.artist}"
                 if (!typeAndSend(web, prompt)) break
                 sent = true
@@ -394,7 +395,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
             if (text != sentText && still >= 6) {
                 // Kartu video tanpa alamat: judulnya dicari di YouTube.
                 for (title in page.strings("titles").filter { it !in triedTitles }) {
-                    if (found.size >= 3) break
+                    if (found.size >= max) break
                     triedTitles += title
                     if (!titleHas(title, song.name)) continue
                     val id = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull() ?: continue
@@ -407,7 +408,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
         val artist = YtMatcher.normalize(song.artist.substringBefore(",")).replace(" ", "")
         done(found.values.sortedByDescending {
             artist.isNotEmpty() && YtMatcher.normalize("${it.title} ${it.channel}").replace(" ", "").contains(artist)
-        }.take(3))
+        }.take(max))
     }
 
     if (peek) AiPeek(context, web) { peek = false; done(emptyList()) }

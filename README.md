@@ -21,6 +21,22 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 254
+- Toggle karaoke dimatikan: lagu yang sedang diputar langsung kembali ke video biasa. Dinyalakan lagi: alurnya sama seperti pertama.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-254).
+
+### 253
+- Mode video: tombol mic diganti toggle karaoke (bawaan mati; mati lagi saat kembali ke audio).
+- Selama aktif, pencarian video biasa dibatalkan. Lagu berikutnya dicari setelah 60%, pilihannya muncul 30 detik sebelum habis; kalau tidak dipilih, yang pertama diputar.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-253).
+
+### 252
+- Nomor versi dinaikkan; isi fitur sama dengan 251.
+- ZIP hanya berisi file update sejak source versi 250 (kumulatif 251-252). Timpakan ke repo yang sudah berisi versi 250.
+
+### 251
+- Pengaturan paling bawah: jumlah pilihan karaoke (bawaan 3, bisa 1-10).
+
 ### 239
 - Cover 3D landscape kebesaran (HP dan tablet): ukurannya sekarang mengikuti area yang terlihat, dibatasi lebar dan tinggi, skala halaman dikunci.
 

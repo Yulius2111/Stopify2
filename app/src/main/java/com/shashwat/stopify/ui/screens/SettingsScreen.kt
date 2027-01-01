@@ -302,6 +302,22 @@ fun SimpSettingsScreen(
                 }
             }
 
+            SettingsSectionHeader("Karaoke")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                val karaokeContext = androidx.compose.ui.platform.LocalContext.current
+                var count by remember { mutableIntStateOf(com.shashwat.stopify.ui.player.KaraokeCount.get(karaokeContext)) }
+                fun setCount(value: Int) {
+                    com.shashwat.stopify.ui.player.KaraokeCount.set(karaokeContext, value)
+                    count = com.shashwat.stopify.ui.player.KaraokeCount.get(karaokeContext)
+                }
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Jumlah pilihan karaoke", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { setCount(count - 1) }, enabled = count > 1) { Text("−") }
+                    Text("$count", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { setCount(count + 1) }, enabled = count < com.shashwat.stopify.ui.player.KaraokeCount.MAX) { Text("+") }
+                }
+            }
+
         }
         // Bayangan tipis supaya jam tetap terbaca, sama seperti tab Home.
         Box(
