@@ -64,6 +64,16 @@ object SpotifyLink {
                 return (bar / res.displayMetrics.density).toInt() + LibraryTabsHeight.value.toInt()
             }
 
+            /** Tinggi mini player + bilah navigasi HP (px CSS); 0 di luar tab Discovery. */
+            @JavascriptInterface
+            fun bottom(): Int {
+                if (web.parent !is DiscoveryHost) return 0
+                val res = web.resources
+                val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
+                val bar = if (id > 0) res.getDimensionPixelSize(id) else 0
+                return (bar / res.displayMetrics.density).toInt() + 84
+            }
+
             @JavascriptInterface
             fun play(context: String, track: String, index: Int, page: String) {
                 main.post { handlePlay(web, context, track, index, page) }
@@ -361,6 +371,8 @@ object SpotifyLink {
             // Halaman sampai ke atas layar; isi awalnya diturunkan agar tidak tertutup tab.
             var topGap = StopifyLink.top();
             if (topGap) style.textContent += '.mainContent{padding-top:' + topGap + 'px !important}';
+            var lowGap = StopifyLink.bottom();
+            if (lowGap) style.textContent += '.mainContent{padding-bottom:' + lowGap + 'px !important}';
             // Saat skrip jalan halaman bisa masih kosong, jadi gaya dipasang begitu elemennya ada.
             function addStyle() {
                 var parent = document.head || document.documentElement;

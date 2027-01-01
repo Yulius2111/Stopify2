@@ -105,6 +105,13 @@ object YtMusicLink {
                 val bar = if (id > 0) res.getDimensionPixelSize(id) else 0
                 return (bar / res.displayMetrics.density).toInt() + LibraryTabsHeight.value.toInt()
             }
+            /** Tinggi mini player + bilah navigasi HP (px CSS). */
+            @JavascriptInterface fun bottom(): Int {
+                val res = context.resources
+                val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
+                val bar = if (id > 0) res.getDimensionPixelSize(id) else 0
+                return (bar / res.displayMetrics.density).toInt() + 84
+            }
             @JavascriptInterface fun play(json: String, start: Int) { main.post { handle(context, json, start) } }
             @JavascriptInterface fun say(text: String) { main.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
             @JavascriptInterface fun swipe(free: Boolean) { main.post { host.free = free } }
@@ -380,6 +387,10 @@ object YtMusicLink {
                 'ytmusic-nav-bar{top:' + gap + 'px !important;background:transparent !important;' +
                 'border:0 !important;box-shadow:none !important}' +
                 '#nav-bar-background,#nav-bar-divider{display:none !important}';
+            // Isi terakhir dan menu bawah tidak tertutup mini player.
+            var low = StopifyYt.bottom();
+            style.textContent += 'ytmusic-app-layout{padding-bottom:' + low + 'px !important}' +
+                'ytmusic-menu-popup-renderer{padding-bottom:' + low + 'px !important}';
             var scroller = null, page = '';
             function follow() {
                 var bar = document.querySelector('ytmusic-nav-bar');
@@ -410,10 +421,8 @@ object YtMusicLink {
 internal fun YtMusicTab(backEnabled: Boolean, onSwipe: (Float) -> Unit, onSwipeEnd: (Float) -> Unit) {
     androidx.activity.compose.BackHandler(enabled = backEnabled && YtMusicLink.canBack()) { YtMusicLink.back() }
     val context = androidx.compose.ui.platform.LocalContext.current
-    Box(
-        Modifier.fillMaxSize().background(Color.Black)
-            .navigationBarsPadding().padding(bottom = 84.dp)
-    ) {
+    // Web sampai ke dasar layar, lewat di belakang mini player; ruang bawahnya diberi di dalam halaman.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { YtMusicLink.host(it) },
@@ -421,7 +430,7 @@ internal fun YtMusicTab(backEnabled: Boolean, onSwipe: (Float) -> Unit, onSwipeE
         )
         if (YtMusicLink.playlistId != null) Button(
             onClick = { YtMusicLink.savePlaylist(context) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = 84.dp).padding(12.dp)
         ) { Text("Simpan ke Home") }
     }
 }

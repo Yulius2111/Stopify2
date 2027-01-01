@@ -1601,11 +1601,8 @@ private fun SpotifyDiscovery(client: SpotifyWebClient, pager: androidx.compose.f
     ) { DiscoveryHost.back() }
     val scope = rememberCoroutineScope()
     val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
-    Box(
-        Modifier.fillMaxSize().background(Color(0xFF121212))
-            .navigationBarsPadding()
-            .padding(bottom = 84.dp)
-    ) {
+    // Web sampai ke dasar layar, lewat di belakang mini player; ruang bawahnya diberi di dalam halaman.
+    Box(Modifier.fillMaxSize().background(Color(0xFF121212))) {
         SpotifyLoginWebView(
             initialCookies = client.cookieHeaderString,
             onCookiesFound = {},
