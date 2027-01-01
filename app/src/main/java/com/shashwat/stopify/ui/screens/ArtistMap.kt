@@ -279,23 +279,24 @@ internal object LibraryScan {
     var running by mutableStateOf(false)
         private set
 
-    /** Permintaan AI yang sedang dibuka: teks dan lampirannya. */
-    var ai by mutableStateOf<Pair<String, Uri>?>(null)
+    /** true selama nama lagu sedang dirapikan lewat AI Mode. */
+    var ai by mutableStateOf(false)
 
-    /** Membuka putaran berikutnya selama masih ada lagu yang belum dirapikan. */
     fun nextAi(context: Context) {
         val app = context.applicationContext
         Peta.scope.launch {
-            ai = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (SongDb.pending(app).isEmpty()) {
-                        listFile(app).delete()
-                        null
-                    }
-                    else SongDb.prompt(app).let { it to saveList(app, it) }
-                }.getOrNull()
-            }
+            ai = withContext(Dispatchers.IO) { runCatching { SongDb.unnamed(app).isNotEmpty() }.getOrDefault(false) }
         }
+    }
+
+    /** Ada nama baru: peta digambar ulang. */
+    fun named(context: Context) = Peta.show(context.applicationContext)
+
+    /** Putaran AI selesai: cari cover untuk artis yang baru dikenali. */
+    fun finishAi(context: Context) {
+        val app = context.applicationContext
+        ai = false
+        Peta.scope.launch { fillCovers(app) }
     }
 
     fun start(context: Context) {
@@ -321,7 +322,7 @@ internal object LibraryScan {
     /** Hanya kalau semua lagu sudah dinamai: cari cover untuk yang belum punya. */
     private suspend fun fillCovers(app: Context) {
         val targets = withContext(Dispatchers.IO) {
-            if (SongDb.pending(app).isEmpty()) SongDb.withoutCover(app) else emptyList()
+            if (SongDb.unnamed(app).isEmpty()) SongDb.withoutCover(app).filter { it.second.optBoolean("parsed") } else emptyList()
         }
         if (targets.isEmpty()) return
         val count = withContext(Dispatchers.IO) {
@@ -335,14 +336,6 @@ internal object LibraryScan {
         }
         Peta.show(app)
     }
-}
-
-/** Daftar lagu untuk lampiran AI: hanya sementara di cache, database tetap jadi sumbernya. */
-private fun listFile(context: Context) = File(context.cacheDir, "lagu-baru.txt")
-
-private fun saveList(context: Context, text: String): Uri {
-    val file = listFile(context).apply { writeText(text) }
-    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 }
 
 /** Versi lama menyimpan lagu-baru.txt di Download; bersihkan sisa buatan app ini. */
@@ -381,69 +374,9 @@ fun ArtistMap(modifier: Modifier = Modifier, onPlay: (List<SpotifyTrack>, Int) -
     )
 }
 
-/** Tampil setelah scan bila ada lagu yang perlu dirapikan. */
+/** Dipasang di layar utama: setelah tombol scan di tab Artists, nama lagu dirapikan di latar belakang. */
 @Composable
-internal fun LibraryAiDialog() {
-    LibraryScan.ai?.let { (prompt, attachment) ->
-        val app = LocalContext.current.applicationContext
-        key(prompt) {
-            AiDialog(prompt, attachment) {
-                LibraryScan.ai = null
-                listFile(app).delete()
-            }
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun AiDialog(prompt: String, attachment: Uri, onClose: () -> Unit) {
+internal fun AiRenameHost() {
     val context = LocalContext.current
-    var web by remember { mutableStateOf<WebView?>(null) }
-
-    fun take() {
-        web?.evaluateJavascript("document.body.innerText") { raw ->
-            val page = runCatching { JSONArray("[$raw]").getString(0) }.getOrDefault("")
-            var count = SongDb.apply(context, page)
-            if (count == 0) {
-                val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
-                count = SongDb.apply(context, clip?.getItemAt(0)?.text?.toString().orEmpty())
-            }
-            if (count > 0) {
-                Peta.show(context.applicationContext)
-                onClose()
-                LibraryScan.nextAi(context)
-            }
-        }
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onClose) { Text("Tutup") }
-                    Button(onClick = { take() }) { Text("Masukkan ke database") }
-                }
-                AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
-                    WebView(c).apply {
-                com.shashwat.stopify.data.WifiGate.guard(this)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = WebViewClient()
-                        webChromeClient = object : WebChromeClient() {
-                            // Tombol lampirkan di halaman langsung memakai daftar txt kita.
-                            override fun onShowFileChooser(
-                                v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams
-                            ): Boolean {
-                                callback.onReceiveValue(arrayOf(attachment))
-                                return true
-                            }
-                        }
-                        loadUrl("https://www.google.com/search?udm=50&q=" + Uri.encode(prompt))
-                        web = this
-                    }
-                })
-            }
-        }
-    }
+    if (LibraryScan.ai) com.shashwat.stopify.ui.player.AiRename { LibraryScan.finishAi(context) }
 }

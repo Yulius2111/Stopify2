@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,11 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONTokener
@@ -150,6 +153,10 @@ object WebBrowse {
             }
         }
 
+        // Saat Search dibuka, kotaknya memudar masuk.
+        val appear = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, tween(350)) }
+
         Box(modifier) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -160,7 +167,7 @@ object WebBrowse {
                 }
             )
             Crossfade(tiles.isEmpty(), animationSpec = tween(350), label = "browse") { empty ->
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }.background(MaterialTheme.colorScheme.background)) {
                     if (empty) fallback() else Grid(tiles)
                 }
             }
@@ -188,7 +195,8 @@ object WebBrowse {
                             .background(Color(t.color)).clickable { open(t.path) }
                     ) {
                         AsyncImage(
-                            model = t.image,
+                            // Gambar memudar masuk begitu selesai dimuat.
+                            model = ImageRequest.Builder(LocalContext.current).data(t.image).crossfade(350).build(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.align(Alignment.BottomEnd)

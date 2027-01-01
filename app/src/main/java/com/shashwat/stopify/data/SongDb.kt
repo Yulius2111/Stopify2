@@ -23,8 +23,6 @@ import java.security.MessageDigest
 
 /** Database pusat peta artis: kunci SHA-256 isi file; berisi artis, judul, dan nama asli. */
 object SongDb {
-    /** Panjang maksimal permintaan AI dalam alamat halaman; sisanya otomatis menyusul di putaran berikutnya. */
-    private const val AI_URL_BUDGET = 7000
     private class Found(val uri: Uri, val name: String, val size: Long, val modified: Long, val excluded: Boolean)
 
     private fun file(context: Context) = File(context.filesDir, "peta_db.json")
@@ -386,20 +384,28 @@ object SongDb {
         return added
     }
 
-    fun prompt(context: Context): String {
-        val text = StringBuilder(
-            "Rapikan nama file lagu berikut menjadi nama artis dan judul asli. Balas HANYA di dalam satu blok kode, " +
-                "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah."
-        )
-        var used = Uri.encode(text.toString()).length
-        for ((index, song) in pending(context).withIndex()) {
-            val (sha, e) = song
-            val line = "\n${sha.take(10)} = ${e.optString("file").replace('|', ' ')}"
-            used += Uri.encode(line).length
-            if (index > 0 && used > AI_URL_BUDGET) break
-            text.append(line)
+    private val DOWNLOADER = Regex("""^YTDown(?:\.com)?_YouTube_(?:(.*?)_)?Media_([\w-]{11})_\d+_\d+k""", RegexOption.IGNORE_CASE)
+    private val NOT_A_NAME = setOf("", "-", "?", "unknown", "tanpa artis", "tidak diketahui", "artis tidak dikenal", "n/a")
+
+    /** Nama file pengunduh dibersihkan: (kata-kata judulnya, id video). Kata kosong = hanya ada id. */
+    fun cleanFileName(file: String): Pair<String, String?> {
+        val hit = DOWNLOADER.find(file) ?: return file.substringBeforeLast('.').replace('_', ' ').trim() to null
+        val words = hit.groupValues[1].replace('-', ' ').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+        return words to hit.groupValues[2]
+    }
+
+    /** Lagu yang masih perlu ditanyakan ke AI; yang sudah dua kali dilewati AI tidak ditanya lagi. */
+    fun unnamed(context: Context) = pending(context).filter { it.second.optInt("asked") < 2 }
+
+    /** Dicatat supaya lagu yang dilewati AI tidak diulang tanpa henti. */
+    @Synchronized
+    fun markAsked(context: Context, shas: List<String>) {
+        val db = read(context)
+        shas.forEach { sha ->
+            val e = db.optJSONObject(sha) ?: return@forEach
+            if (!e.optBoolean("parsed")) e.put("asked", e.optInt("asked") + 1)
         }
-        return text.toString()
+        write(context, db)
     }
 
     /** Membaca baris KODE|Artis|Judul dari teks apa pun. Mengembalikan jumlah lagu yang masuk. */
@@ -411,6 +417,7 @@ object SongDb {
         for (match in line.findAll(text)) {
             val (code, artist, title) = match.destructured
             val key = waiting[code] ?: continue
+            if (artist.trim().lowercase() in NOT_A_NAME || title.trim().lowercase() in NOT_A_NAME) continue
             db.getJSONObject(key).put("artist", artist.trim()).put("title", title.trim()).put("parsed", true)
             count++
         }

@@ -133,7 +133,7 @@ function ring(a){
     g.beginPath();g.moveTo(a.x+Math.cos(v)*r,a.y+Math.sin(v)*r);g.lineTo(a.x+Math.cos(v)*(r+l),a.y+Math.sin(v)*(r+l));g.stroke()}
   g.restore();
 }
-const artOf=(a,s)=>s&&s.art?s:a.l.find(x=>x.art);
+const artOf=(a,s)=>s&&s.art?s:a.n==='Tanpa artis'?undefined:a.l.find(x=>x.art);
 function fade(a,s){
   if(s!==a.cur){a.prev=a.cur;a.cur=s;a.mix=a.prev?0:1}
   const ready=!s||!s.art||(s.img&&s.img.complete);

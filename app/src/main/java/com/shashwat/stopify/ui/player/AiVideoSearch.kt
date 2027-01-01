@@ -428,3 +428,79 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
 
     if (peek) AiPeek(context, web) { peek = false; done(emptyList()) }
 }
+
+/**
+ * Merapikan nama lagu lewat AI Mode tanpa tombol: kirim, tunggu jawaban, masukkan ke database,
+ * lanjut putaran berikutnya. Halamannya hanya ditampilkan kalau ada captcha.
+ */
+@Composable
+internal fun AiRename(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val done by rememberUpdatedState(onDone)
+    var round by remember { mutableStateOf(0) }
+    var peek by remember { mutableStateOf(false) }
+    val web = remember(round) { AiWeb.open(context) }
+
+    DisposableEffect(web) {
+        AiWeb.hide(context, web)
+        onDispose { AiWeb.close(web) }
+    }
+
+    LaunchedEffect(web) {
+        val songs = withContext(Dispatchers.IO) { com.shashwat.stopify.data.SongDb.unnamed(app).take(25) }
+        if (songs.isEmpty()) { done(); return@LaunchedEffect }
+        val lines = songs.map { (sha, e) ->
+            val file = e.optString("file")
+            val (words, id) = com.shashwat.stopify.data.SongDb.cleanFileName(file)
+            // Nama file yang hanya berisi id: judulnya diambil dulu dari YouTube.
+            val name = words.ifBlank {
+                val info = id?.let { videoInfo(it) }
+                if (info != null && info.first.isNotBlank()) "${info.first} (kanal: ${info.second})" else file
+            }
+            "${sha.take(10)} = ${name.replace('|', ' ').replace('\n', ' ')}"
+        }
+        val prompt = "Rapikan nama lagu berikut menjadi nama artis dan judul asli. Balas HANYA di dalam satu blok kode, " +
+            "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah. Kalau tidak yakin, lewati barisnya.\n" +
+            lines.joinToString("\n")
+
+        web.loadUrl("https://www.google.com/search?udm=50")
+        delay(2500)
+        var waited = 0
+        while (true) {
+            delay(1000)
+            // Captcha: ditampilkan, waktunya tidak dihitung.
+            peek = web.read()?.optBoolean("check") == true
+            if (peek) continue
+            if (web.js("(function(){$BOX return box?'ok':'wait'})()") == "ok") break
+            if (++waited > 20) { done(); return@LaunchedEffect }
+        }
+        if (!typeAndSend(web, prompt)) { done(); return@LaunchedEffect }
+        val sentText = web.read()?.optString("text").orEmpty()
+        var text = sentText
+        var still = 0
+        waited = 0
+        while (waited < 90 && !(text != sentText && still >= 6)) {
+            delay(1000)
+            val page = web.read()
+            peek = page?.optBoolean("check") == true
+            if (peek) continue
+            waited++
+            val now = page?.optString("text") ?: continue
+            still = if (now == text) still + 1 else 0
+            text = now
+        }
+        val count = withContext(Dispatchers.IO) {
+            com.shashwat.stopify.data.SongDb.apply(app, text).also { count ->
+                if (count > 0) com.shashwat.stopify.data.SongDb.markAsked(app, songs.map { it.first })
+            }
+        }
+        // Tidak ada yang terbaca: berhenti, dicoba lagi lain waktu.
+        if (count > 0) {
+            com.shashwat.stopify.ui.screens.LibraryScan.named(context)
+            round++
+        } else done()
+    }
+
+    if (peek) AiPeek(context, web) { peek = false; done() }
+}

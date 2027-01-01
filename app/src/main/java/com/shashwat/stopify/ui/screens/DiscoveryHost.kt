@@ -49,6 +49,48 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
         // Pakai lebih banyak RAM: proses web tidak gampang dimatikan.
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        setBackgroundColor(0xFF121212.toInt())
+    }
+
+    private val show = Runnable { web.animate().alpha(1f).setDuration(250L).start() }
+
+    /** Dipasang lagi ke layar: web memudar masuk setelah siap digambar, bukan berkedip. */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (cover != null) return
+        web.animate().cancel()
+        web.alpha = 0f
+        web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) { show.run() }
+        })
+        postDelayed(show, 600L)
+    }
+
+    /** Pindah halaman dari aplikasi: ditutup warna latar sampai halaman baru siap, lalu memudar. */
+    fun load(url: String) {
+        veil()
+        web.evaluateJavascript("window.__veil=1") { web.loadUrl(url) }
+    }
+
+    private fun veil() {
+        if (cover != null) return
+        val layer = FrameLayout(context).apply { setBackgroundColor(0xFF121212.toInt()) }
+        cover = layer
+        addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        postDelayed(timeout, 8_000L)
+        watch(layer, 0)
+    }
+
+    private fun watch(layer: FrameLayout, tries: Int) {
+        postDelayed({
+            if (cover !== layer) return@postDelayed
+            web.evaluateJavascript(
+                "!window.__veil && document.readyState === 'complete' && Array.prototype.filter.call(" +
+                    "document.images, function(i) { return i.complete && i.naturalWidth > 0; }).length >= 3"
+            ) { ready ->
+                if (ready == "true" || tries >= 40) uncover() else watch(layer, tries + 1)
+            }
+        }, 150L)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -138,7 +180,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
     fun uncover() {
         val layer = cover ?: return
         removeCallbacks(timeout)
-        layer.animate().alpha(0f).setDuration(220L).withEndAction {
+        layer.animate().alpha(0f).setDuration(350L).withEndAction {
             removeView(layer)
             if (cover === layer) cover = null
         }.start()
@@ -195,7 +237,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
             val web = kept?.web
             if (web == null) pending = url
             else if (web.url?.substringBefore('?')?.endsWith(opened) == true) entry = web.copyBackForwardList().currentIndex
-            else web.loadUrl(url)
+            else kept?.load(url)
         }
 
         private fun leave() {
@@ -219,7 +261,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
             val old = kept
             if (keep && old != null && old.context === context && keptSession == session) {
                 (old.parent as? ViewGroup)?.removeView(old)
-                pending?.let { old.web.loadUrl(it) }
+                pending?.let { old.load(it) }
                 pending = null
                 return old
             }
@@ -233,7 +275,8 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
                 kept = host
                 deep = false
                 keptSession = session
-                pending?.let { host.web.loadUrl(it) }
+                host.veil()
+                pending?.let { host.load(it) }
                 pending = null
             }
             return host

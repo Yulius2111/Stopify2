@@ -1005,7 +1005,6 @@ fun SimpLibraryScreen(
                 else Icon(Icons.Rounded.Refresh, contentDescription = "Refresh peta", tint = Color.White)
             }
         }
-        LibraryAiDialog()
 
         // ── TRACK OPTIONS SHEET ──────────────────────────────────────
         if (selectedOptionTrack != null) {

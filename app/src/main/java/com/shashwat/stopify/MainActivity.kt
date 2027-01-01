@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     com.shashwat.stopify.ui.player.AiLinkHost()
+                    com.shashwat.stopify.ui.screens.AiRenameHost()
                     SimpMusicApp(
                         client = spotifyClient,
                         player = audioPlayer,
