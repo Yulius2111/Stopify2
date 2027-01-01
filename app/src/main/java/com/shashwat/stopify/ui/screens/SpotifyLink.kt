@@ -58,7 +58,7 @@ object SpotifyLink {
             /** Keterangan singkat saat kotak diketuk, untuk memastikan versi dan yang terbaca. */
             @JavascriptInterface
             fun note(text: String) {
-                main.post { Toast.makeText(web.context, "v326 " + text, Toast.LENGTH_LONG).show() }
+                // toast dimatikan
             }
 
             @JavascriptInterface
