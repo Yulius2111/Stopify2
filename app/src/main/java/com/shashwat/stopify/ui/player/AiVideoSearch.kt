@@ -461,7 +461,7 @@ internal fun AiRename(onDone: () -> Unit) {
             "${sha.take(10)} = ${name.replace('|', ' ').replace('\n', ' ')}"
         }
         val prompt = "Rapikan nama lagu berikut menjadi nama artis dan judul asli. Balas HANYA di dalam satu blok kode, " +
-            "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah. Kalau tidak yakin, lewati barisnya.\n" +
+            "satu lagu per baris, format KODE|Artis|Judul. Kode jangan diubah. Semua kode harus dijawab; kalau artisnya tidak diketahui, tulis Tanpa artis.\n" +
             lines.joinToString("\n")
 
         web.loadUrl("https://www.google.com/search?udm=50")
@@ -492,7 +492,11 @@ internal fun AiRename(onDone: () -> Unit) {
         }
         val count = withContext(Dispatchers.IO) {
             com.shashwat.stopify.data.SongDb.apply(app, text).also { count ->
-                if (count > 0) com.shashwat.stopify.data.SongDb.markAsked(app, songs.map { it.first })
+                if (count > 0) {
+                    val shas = songs.map { it.first }
+                    com.shashwat.stopify.data.SongDb.fallback(app, shas)
+                    com.shashwat.stopify.data.SongDb.markAsked(app, shas)
+                }
             }
         }
         // Tidak ada yang terbaca: berhenti, dicoba lagi lain waktu.

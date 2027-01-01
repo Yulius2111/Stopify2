@@ -172,12 +172,15 @@ object SongDb {
         val media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.DATA
+            MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION
         )
         val excluded = LocalMusic.excluded(context)
+        val shortest = LocalMusic.minSeconds(context) * 1000L
         context.contentResolver.query(media, columns, null, null, null)!!.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
+                // Lebih pendek dari batas di Pengaturan > Local: dilewati (0 = durasi tidak diketahui).
+                if (shortest > 0 && c.getLong(5) in 1..shortest) continue
                 val path = c.getString(4)
                 val folder = path?.substringBeforeLast('/')
                 out.add(Found(ContentUris.withAppendedId(media, c.getLong(0)), name, c.getLong(2), c.getLong(3), folder in excluded))
@@ -303,7 +306,15 @@ object SongDb {
             .map { it.split("|") }.filter { it.size == 3 }.associateBy { norm(it[2]) }
         val found = list(context)
         val present = mutableSetOf<String>()
-        db.keys().forEach { db.getJSONObject(it).put("here", false) }
+        db.keys().forEach { db.getJSONObject(it).apply { put("here", false); remove("asked") } }
+        // Nama file yang sudah dikenal tiap lagu, untuk mengetahui file yang diganti namanya.
+        val before = db.keys().asSequence().associateWith { key ->
+            val e = db.getJSONObject(key)
+            val all = e.optJSONArray("names")
+            if (all == null) setOf(e.optString("file")) else List(all.length()) { all.getString(it) }.toSet()
+        }
+        val names = mutableMapOf<String, MutableSet<String>>()
+        val renamed = mutableSetOf<String>()
         var added = 0
 
         val copies = mutableMapOf<String, MutableList<String>>()
@@ -315,9 +326,12 @@ object SongDb {
             present.add(key)
             if (f.excluded) continue
             copies.getOrPut(key) { mutableListOf() }.add(f.uri.toString())
+            names.getOrPut(key) { mutableSetOf() }.add(f.name)
+            if (before[key]?.contains(f.name) == false) renamed.add(key)
             val old = db.optJSONObject(key)
-            val entry = old ?: JSONObject().also { e ->
-                added++
+            // Lagu baru atau namanya diganti: dibaca ulang. Link video yang tersimpan dipertahankan.
+            val entry = if (old != null && (before[key]?.contains(f.name) != false)) old else (old ?: JSONObject()).also { e ->
+                if (old == null) added++
                 val base = f.name.substringBeforeLast('.')
                 val tags = MediaMetadataRetriever()
                 var artist: String? = null
@@ -337,6 +351,7 @@ object SongDb {
                 e.put("title", hit?.get(1) ?: title?.takeIf { it.isNotBlank() } ?: base)
                 e.put("file", f.name).put("art", art).put("parsed", hit != null)
             }
+            entry.put("names", JSONArray(names.getValue(key).toList()))
             entry.put("uri", f.uri.toString()).put("size", f.size).put("modified", f.modified).put("here", true).put("uris", JSONArray(copies.getValue(key)))
             db.put(key, entry)
             if (entry.optBoolean("art")) cacheCover(context, key, f.uri)
@@ -376,7 +391,7 @@ object SongDb {
             val now = latest.optJSONObject(key)
             // Link video yang dicatat selama scan juga tidak boleh tertimpa.
             if (now != null && now.has("video")) db.getJSONObject(key).put("video", now.getString("video")).put("videoValid", true)
-            if (now != null && now.optBoolean("parsed")) {
+            if (now != null && now.optBoolean("parsed") && key !in renamed) {
                 db.getJSONObject(key).put("artist", now.getString("artist")).put("title", now.getString("title")).put("parsed", true)
             }
         }
@@ -394,8 +409,8 @@ object SongDb {
         return words to hit.groupValues[2]
     }
 
-    /** Lagu yang masih perlu ditanyakan ke AI; yang sudah dua kali dilewati AI tidak ditanya lagi. */
-    fun unnamed(context: Context) = pending(context).filter { it.second.optInt("asked") < 2 }
+    /** Lagu yang masih perlu ditanyakan ke AI pada scan ini. */
+    fun unnamed(context: Context) = pending(context).filter { it.second.optInt("asked") < 1 }
 
     /** Dicatat supaya lagu yang dilewati AI tidak diulang tanpa henti. */
     @Synchronized
@@ -408,7 +423,27 @@ object SongDb {
         write(context, db)
     }
 
-    /** Membaca baris KODE|Artis|Judul dari teks apa pun. Mengembalikan jumlah lagu yang masuk. */
+    /**
+     * Lapis kedua untuk lagu yang AI-nya menjawab tanpa artis: nama file "Artis - Judul",
+     * lalu tag di dalam file. Yang tetap tidak punya artis menunggu scan berikutnya.
+     */
+    @Synchronized
+    fun fallback(context: Context, shas: List<String>) {
+        val db = read(context)
+        shas.forEach { sha ->
+            val e = db.optJSONObject(sha) ?: return@forEach
+            if (e.optBoolean("parsed")) return@forEach
+            val parts = cleanFileName(e.optString("file")).first.split(" - ", limit = 2).map { it.trim() }
+            if (parts.size == 2 && parts.all { it.lowercase() !in NOT_A_NAME } && !parts[0].all { it.isDigit() }) {
+                e.put("artist", parts[0]).put("title", parts[1]).put("parsed", true)
+            } else if (e.optString("artist").trim().lowercase() !in NOT_A_NAME) {
+                e.put("parsed", true) // artis dan judul dari tag file
+            }
+        }
+        write(context, db)
+    }
+
+    /** Membaca baris KODE|Artis|Judul dari teks apa pun. Mengembalikan jumlah lagu yang dijawab. */
     fun apply(context: Context, text: String): Int {
         val db = read(context)
         val waiting = pending(context).associate { it.first.take(10) to it.first }
@@ -417,9 +452,9 @@ object SongDb {
         for (match in line.findAll(text)) {
             val (code, artist, title) = match.destructured
             val key = waiting[code] ?: continue
+            count++
             if (artist.trim().lowercase() in NOT_A_NAME || title.trim().lowercase() in NOT_A_NAME) continue
             db.getJSONObject(key).put("artist", artist.trim()).put("title", title.trim()).put("parsed", true)
-            count++
         }
         if (count > 0) write(context, db)
         return count

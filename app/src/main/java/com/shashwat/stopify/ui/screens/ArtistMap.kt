@@ -179,7 +179,8 @@ private object Peta {
             val list = withContext(Dispatchers.IO) {
                 val list = JSONArray()
                 val scores = MostPlayed.mapScores(context)
-                SongDb.songs(context).forEach { (sha, e) ->
+                // Peta hanya berisi lagu yang sudah punya artis dan judul.
+                SongDb.songs(context).filter { it.second.optBoolean("parsed") }.forEach { (sha, e) ->
                     list.put(JSONObject(e.toString()).put("sha", sha).put("score", scores.optInt(e.optString("uri"))))
                 }
                 list
