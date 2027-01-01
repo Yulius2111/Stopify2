@@ -240,6 +240,15 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
             else kept?.load(url)
         }
 
+        /** Dari Browse all: dibuka sebagai halaman Discovery biasa, back tidak pulang ke Home. */
+        fun openInDiscovery(path: String) {
+            fromHome = false
+            val url = "https://open.spotify.com/$path"
+            val host = kept
+            if (host == null) pending = url
+            else if (host.web.url?.substringBefore('?')?.endsWith(path) != true) host.load(url)
+        }
+
         private fun leave() {
             fromHome = false
             goHome = true

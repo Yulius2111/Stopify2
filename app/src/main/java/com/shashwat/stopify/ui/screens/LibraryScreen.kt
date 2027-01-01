@@ -324,11 +324,11 @@ fun SimpLibraryScreen(
         closeSearch()
     }
 
-    // Kotak "Browse all" membuka halaman webnya di Discovery; back pulang ke Home.
+    // Kotak "Browse all" membuka halaman webnya di Discovery; back tetap di Discovery.
     SideEffect {
         WebBrowse.open = { path ->
             closeSearch()
-            DiscoveryHost.openPathFromHome(path)
+            DiscoveryHost.openInDiscovery(path)
             coroutineScope.launch { pager.scrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
         }
     }
