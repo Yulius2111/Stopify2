@@ -313,11 +313,24 @@ object SpotifyLink {
                 var m = (href || '').match(/\/(track|artist|album|playlist)\/([A-Za-z0-9]+)/);
                 return m ? 'spotify:' + m[1] + ':' + m[2] : '';
             }
+            function byArtist(lines, artist) {
+                var first = (artist || '').split(',')[0].trim().toLowerCase();
+                if (!first) return false;
+                return lines.some(function(line) {
+                    return line.split(/[•·,]/).some(function(x) { return x.trim().toLowerCase() === first; });
+                });
+            }
             function rowTrack(el, list) {
                 for (var i = 0; el && el !== document.body && i < 6; i++, el = el.parentElement) {
                     var lines = (el.innerText || '').split('\n').map(function(x) { return x.trim(); });
                     var found = list.filter(function(t) { return lines.indexOf(t.name) >= 0; });
-                    if (found.length) return found.length === 1 ? found[0].uri : '';
+                    if (found.length === 1) return found[0].uri;
+                    // Judul kembar: dibedakan lewat nama artis di baris yang sama ("Song • Via Vallen").
+                    // Hanya selama kotaknya masih setinggi satu baris, supaya artis baris lain tidak ikut terbaca.
+                    if (found.length > 1 && el.offsetHeight <= 120) {
+                        var same = found.filter(function(t) { return byArtist(lines, t.artist); });
+                        if (same.length) return same[0].uri;
+                    }
                 }
                 return '';
             }
