@@ -282,14 +282,14 @@ fun SimpLibraryScreen(
         }
     }
 
-    // Playlist Discovery dibuka lewat link-nya di web; back pulang ke Home.
+    // Playlist Discovery dibuka dari daftar lagu yang disimpan.
     fun openPlaylist(playlist: SpotifyPlaylistSummary) {
         if (playlist.ownerName == com.shashwat.stopify.ui.screens.YtMusicLink.OWNER) {
             YtMusicLink.open(playlist.id)
             coroutineScope.launch { pager.scrollToPage(LibraryFilter.YTMUSIC.ordinal) }
-        } else if (playlist.ownerName == PlaylistStore.DISCOVERY && !com.shashwat.stopify.data.Offline.active) {
-            DiscoveryHost.openFromHome(playlist.id)
-            coroutineScope.launch { pager.scrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
+        } else if (playlist.ownerName == PlaylistStore.DISCOVERY) {
+            // Dibuka sebagai daftar lagu aplikasi (dari cache), termasuk yang berasal dari halaman artis.
+            onPlayCollection("spotify:playlist:${playlist.id}", playlist.name)
         } else onPlayCollection(playlist.uri, playlist.name)
     }
     LaunchedEffect(DiscoveryHost.goHome) {
@@ -695,9 +695,6 @@ fun SimpLibraryScreen(
                                         )
                                     }
                                 }
-                            item {
-                                androidx.compose.material3.TextButton(onClick = { showCreatePlaylistDialog = true }) { Text("+ Create Playlist") }
-                            }
                         }
                         if (recentTracks.isNotEmpty()) {
                             item {
@@ -743,7 +740,7 @@ fun SimpLibraryScreen(
                                 EmptyLibraryState(
                                     title = if (searchQuery.isNotEmpty()) "No results found" else "Nothing here yet",
                                     subtitle = if (searchQuery.isNotEmpty()) "Try searching with a different keyword" else "Save ${selectedFilter.label.lowercase()} on Spotify and they will appear here",
-                                    actionLabel = if (searchQuery.isNotEmpty() || selectedFilter != LibraryFilter.PLAYLISTS) null else "Create Playlist",
+                                    actionLabel = null,
                                     onAction = { showCreatePlaylistDialog = true }
                                 )
                             }

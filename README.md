@@ -21,6 +21,24 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 297
+- Discovery: "Add playlist" di tengah antara share dan acak; jarak acak ke tombol play dilebarkan.
+- ZIP berisi file yang berubah dari 291 (termasuk 292-296).
+
+### 296
+- Tulisan "online/offline" di piringan dan layar video diganti sumber lagu: YouTube 1, YouTube 2, Local, atau Spotify.
+- ZIP berisi file yang berubah dari 291 (termasuk 292-295).
+
+### 295
+- Mini player: warnanya sama di semua tab, mengikuti warna main player (dari cover), agak tembus pandang.
+- ZIP berisi file yang berubah dari 291 (termasuk 292-294).
+
+### 294
+- Discovery: titik tiga disembunyikan; Follow dan love diganti tombol "Add playlist" (hijau = sudah ditambah).
+- Playlist dari Discovery dibuka sebagai daftar lagu aplikasi, disimpan di HP, diperbarui saat dibuka bila sudah lewat 7 hari.
+- Tombol "+ Create Playlist" di Home dihapus.
+- ZIP berisi file yang berubah dari 291 (termasuk 292-293).
+
 ### 293
 - Prioritas karaoke: video klip, lalu teks berjalan, lalu sisanya; yang paling cocok di urutan pertama.
 - Pilihan pertama (otomatis) diberi bingkai putih.

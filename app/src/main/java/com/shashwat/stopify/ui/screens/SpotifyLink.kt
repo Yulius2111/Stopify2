@@ -97,11 +97,15 @@ object SpotifyLink {
                 main.post { handleLike(uri, liked) }
             }
 
-            /** Love di halaman playlist: hanya link, judul, dan cover yang disimpan. */
+            /** Add playlist: link, judul, cover, dan daftar yang tampil. */
             @JavascriptInterface
-            fun keep(uri: String, name: String, cover: String, on: Boolean) {
-                main.post { keepPlaylist(web.context, uri, name, cover, on) }
+            fun keep(uri: String, name: String, cover: String, on: Boolean, page: String) {
+                main.post { keepPlaylist(web.context, uri, name, cover, on, page) }
             }
+
+            @JavascriptInterface
+            fun kept(uri: String): Boolean = com.shashwat.stopify.data.DiscoveryCache.find(
+                web.context.getSharedPreferences("stopify_prefs", android.content.Context.MODE_PRIVATE), uri) != null
 
             @JavascriptInterface
             fun swipe(free: Boolean) {
@@ -121,15 +125,24 @@ object SpotifyLink {
         WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, setOf("https://open.spotify.com"))
     }
 
-    private fun keepPlaylist(context: android.content.Context, uri: String, name: String, cover: String, on: Boolean) {
-        if (!uri.startsWith("spotify:playlist:")) return
+    private fun keepPlaylist(context: android.content.Context, uri: String, name: String, cover: String, on: Boolean, page: String) {
+        if (!uri.startsWith("spotify:playlist:") && !uri.startsWith("spotify:artist:")) return
         val prefs = context.getSharedPreferences("stopify_prefs", android.content.Context.MODE_PRIVATE)
         val id = uri.substringAfterLast(':')
-        val mine = PlaylistStore.saved(prefs).any { it.id == id && it.ownerName == PlaylistStore.DISCOVERY }
+        val mine = com.shashwat.stopify.data.DiscoveryCache.find(prefs, uri) != null
         if (on == mine) return
-        if (on) PlaylistStore.save(prefs, SpotifyPlaylistSummary(id, uri, name.ifBlank { "Playlist" },
-            PlaylistStore.DISCOVERY, cover.ifBlank { null }, 0))
-        else PlaylistStore.hide(prefs, id)
+        if (on) {
+            val playlist = SpotifyPlaylistSummary(id, uri, name.ifBlank { "Playlist" },
+                PlaylistStore.DISCOVERY, cover.ifBlank { null }, 0)
+            PlaylistStore.save(prefs, playlist)
+            val client = client
+            if (client != null) scope.launch {
+                com.shashwat.stopify.data.DiscoveryCache.tracks(client, prefs, playlist, fromPage(page))
+            }
+        } else {
+            PlaylistStore.hide(prefs, id)
+            com.shashwat.stopify.data.DiscoveryCache.delete(id)
+        }
         Toast.makeText(context, if (on) "Masuk ke playlist di Home" else "Dihapus dari playlist di Home",
             Toast.LENGTH_SHORT).show()
     }
@@ -338,7 +351,7 @@ object SpotifyLink {
                 button.id = 'stopify-shuffle';
                 button.type = 'button';
                 button.setAttribute('aria-label', 'Shuffle');
-                button.style.cssText = 'position:absolute;right:100%;top:50%;width:48px;height:48px;margin:-24px 12px 0 0;' +
+                button.style.cssText = 'position:absolute;right:100%;top:50%;width:48px;height:48px;margin:-24px 28px 0 0;' +
                     'padding:10px;border:0;border-radius:50%;background:transparent;color:#1ed760;' +
                     'transition:transform .12s ease,background-color .12s ease';
                 button.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" ' +
@@ -365,7 +378,7 @@ object SpotifyLink {
             }
             var adding = 0;
             new MutationObserver(function() {
-                if (!adding) adding = setTimeout(function() { adding = 0; addShuffle(); }, 250);
+                if (!adding) adding = setTimeout(function() { adding = 0; addShuffle(); addKeep(); }, 250);
             }).observe(document, { childList: true, subtree: true });
 
             // Perintah putar: diteruskan ke aplikasi, tidak pernah sampai ke Spotify (HP atau tablet lain).
@@ -442,7 +455,10 @@ object SpotifyLink {
                 '[data-testid="now-playing-bar"]', '[data-testid="now-playing-widget"]',
                 '[data-testid="home-banner"]', '[data-testid="premium-banner"]',
                 '[data-testid="download-button"]', '[data-testid="masthead-footer"]',
-                '#onetrust-consent-sdk'
+                '#onetrust-consent-sdk',
+                // Titik tiga di halaman Discovery.
+                '.mainContent [data-testid="more-button"]', '.mainContent button[aria-label^="More options"]',
+                '.mainContent button[aria-label^="Opsi lainnya"]'
             ].join(',') + '{display:none !important}' +
                 '.mainContent{--bottomMargin:0px !important}' +
                 'a,button,[role="button"]{touch-action:manipulation}' +
@@ -629,7 +645,83 @@ object SpotifyLink {
                     function(i) { return i.offsetWidth >= 150; })[0];
                 var meta = document.querySelector('meta[property="og:image"]');
                 StopifyLink.keep(uri, title ? title.textContent.trim() : '',
-                    image ? (image.currentSrc || image.src) : (meta ? meta.content : ''), on);
+                    image ? (image.currentSrc || image.src) : (meta ? meta.content : ''), on, JSON.stringify(shown(uri)));
+            }
+
+            // Tombol "Add playlist" menggantikan Follow dan love.
+            function addKeep() {
+                var here = pageUri();
+                if (here.indexOf('spotify:playlist:') !== 0 && here.indexOf('spotify:artist:') !== 0) here = '';
+                var old = document.getElementById('stopify-keep');
+                var main = document.querySelector('.mainContent');
+                if (!here || !main) { if (old) old.remove(); return; }
+                var bar = main.querySelector('[data-testid="action-bar-row"]');
+                var root = bar || main;
+                var buttons = Array.prototype.filter.call(root.querySelectorAll('button'), function(b) {
+                    return b.id !== 'stopify-keep';
+                });
+                var target = buttons.filter(function(b) {
+                    return /^(follow|following|ikuti|mengikuti|diikuti)$/i.test(b.textContent.trim());
+                })[0] || root.querySelector('[data-testid="add-button"]') || buttons.filter(function(b) {
+                    return /(save|add|remove).*library|(simpan|tambah|hapus).*(koleksi|pustaka)/i
+                        .test(b.getAttribute('aria-label') || '');
+                })[0];
+                if (target) target.style.setProperty('display', 'none', 'important');
+                var play = mainPlay();
+                var host = play ? play.parentElement : (target ? target.parentElement : bar);
+                if (old && old.getAttribute('data-uri') === here && old.parentElement === host) {
+                    place(old, main);
+                    return;
+                }
+                if (old) old.remove();
+                if (!host) return;
+                var button = document.createElement('button');
+                button.id = 'stopify-keep';
+                button.type = 'button';
+                button.setAttribute('data-uri', here);
+                button.style.cssText = 'flex:none;height:32px;margin-right:16px;padding:0 16px;border-radius:16px;' +
+                    'border:1px solid #7c7c7c;font:inherit;font-size:13px;font-weight:700;white-space:nowrap;' +
+                    'transition:background-color .35s ease,color .35s ease,border-color .35s ease';
+                var on = StopifyLink.kept(here);
+                function paint() {
+                    button.textContent = on ? 'Added' : 'Add playlist';
+                    button.setAttribute('aria-label', button.textContent);
+                    button.style.backgroundColor = on ? '#1ed760' : 'transparent';
+                    button.style.borderColor = on ? '#1ed760' : '#7c7c7c';
+                    button.style.color = on ? '#000' : '#fff';
+                }
+                paint();
+                button.addEventListener('click', function(event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    on = !on;
+                    paint();
+                    place(button, main);
+                    if (button.animate) button.animate([{ transform: 'scale(.94)' }, { transform: 'scale(1)' }],
+                        { duration: 220, easing: 'ease-out' });
+                    keepList(here, on);
+                });
+                if (play) {
+                    host.style.position = 'relative';
+                    host.appendChild(button);
+                    place(button, main);
+                } else if (target) host.insertBefore(button, target);
+                else host.insertBefore(button, host.firstChild);
+            }
+
+            // Di tengah-tengah antara tombol share dan tombol acak.
+            function place(button, main) {
+                var shuffle = document.getElementById('stopify-shuffle');
+                if (!shuffle || button.parentElement !== shuffle.parentElement) return;
+                var share = main.querySelector('button[data-testid="share-button"],' +
+                    'button[aria-label^="Share"],button[aria-label^="Bagikan"]');
+                var from = share && share.offsetWidth ? share.getBoundingClientRect().right : 16;
+                var to = shuffle.offsetLeft + button.parentElement.getBoundingClientRect().left;
+                button.style.position = 'absolute';
+                button.style.margin = '-16px 0 0 0';
+                button.style.top = '50%';
+                button.style.left = ((from + to) / 2 - button.parentElement.getBoundingClientRect().left -
+                    button.offsetWidth / 2) + 'px';
             }
 
             function read(url, text) {

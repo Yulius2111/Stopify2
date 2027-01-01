@@ -855,8 +855,8 @@ internal fun YtVideoLayer(
                         fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        if (info.offline) " • offline" else " • online",
-                        color = if (info.offline) Color.White.copy(alpha = 0.6f) else Color(0xFF2ECC71),
+                        if (info.from.isEmpty()) "" else " • ${info.from}",
+                        color = sourceColor(info.from),
                         fontSize = 15.sp, maxLines = 1
                     )
                 }

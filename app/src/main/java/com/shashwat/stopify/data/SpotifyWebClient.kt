@@ -4098,6 +4098,16 @@ class SpotifyWebClient {
                 )
             )
         }
+        val discovery = DiscoveryCache.find(prefs, playlistUri)
+        if (discovery != null && prefs != null) {
+            val tracks = DiscoveryCache.tracks(this@SpotifyWebClient, prefs, discovery)
+            return@withContext Result.success(
+                SpotifyPlaylistDetails(
+                    uri = playlistUri, id = discovery.id, name = discovery.name, ownerName = discovery.ownerName,
+                    description = null, coverUrl = discovery.coverUrl, trackCount = tracks.size, tracks = tracks
+                )
+            )
+        }
         if (prefs != null && playlistUri.contains("local_")) {
             try {
                 val localJson = prefs.getString("local_user_playlists_json", null)

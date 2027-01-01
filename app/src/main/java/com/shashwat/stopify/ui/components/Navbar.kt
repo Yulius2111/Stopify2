@@ -66,25 +66,33 @@ fun SimpDock(
     onTabSelect: (NavigationTab) -> Unit,
     modifier: Modifier = Modifier,
     hasPlayer: Boolean = false,
+    coverUrl: String? = null,
     player: @Composable () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (hasPlayer) {
             val cardShape = RoundedCornerShape(22.dp)
+            val palette = com.shashwat.stopify.ui.look.rememberArtworkColors(coverUrl)
+            val tint by animateColorAsState(
+                com.shashwat.stopify.ui.player.playerLookOf(palette).background, tween(500), label = "miniBg"
+            )
             Box(
                 Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 8.dp)
                     .fillMaxWidth()
-                    .then(
-                        // Di atas peta: transparan biasa, tanpa kaca (kaca membuat peta berkedip).
-                        if (com.shashwat.stopify.ui.screens.MapOnScreen.active) Modifier
-                            .clip(cardShape)
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(0.8.dp, glassEdge(), cardShape)
-                        else Modifier.glassSurface(cardShape, 12.dp)
+                    // Sama di semua tab: warna main player (dari cover), agak tembus pandang.
+                    .clip(cardShape)
+                    .background(tint.copy(alpha = 0.85f))
+                    .border(0.8.dp, glassEdge(), cardShape)
+            ) {
+                // Latarnya selalu gelap, jadi tulisan dan tombol selalu terang.
+                MaterialTheme(
+                    colorScheme = MaterialTheme.colorScheme.copy(
+                        onSurface = Color.White, onSurfaceVariant = Color.White.copy(alpha = 0.7f), surface = tint
                     )
-            ) { player() }
+                ) { player() }
+            }
         }
         if (com.shashwat.stopify.ui.screens.DiscoveryHost.nav) DiscoveryNav()
         else Spacer(Modifier.navigationBarsPadding().height(2.dp))

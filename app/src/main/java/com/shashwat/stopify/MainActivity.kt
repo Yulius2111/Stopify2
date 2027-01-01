@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.shashwat.stopify.data.DiscoveryCache.dir = java.io.File(filesDir, "discovery_playlists")
         enableEdgeToEdge()
         com.shashwat.stopify.player.PlayLog.init(this)
         audioPlayer = SpotifyAudioPlayer.getInstance(this)
@@ -2017,6 +2018,7 @@ fun SimpMusicApp(
             currentTab = tab
         },
         hasPlayer = uiTrack != null,
+        coverUrl = uiTrack?.coverUrl,
         player = {
             uiTrack?.let { currentTrack ->
                 SimpBottomMiniPlayer(

@@ -209,7 +209,7 @@ fun SimpFullPlayer(
 
     // Tulisan di piringan: nama dari database kalau cocok. Ada di database atau sudah diunduh = offline.
     val dbRevision = com.shashwat.stopify.data.SongDb.revision
-    val discText = remember(track.id, track.name, track.artist, dbRevision) {
+    val discBase = remember(track.id, track.name, track.artist, dbRevision) {
         val saved = com.shashwat.stopify.data.SongDb.find(lyricsContext, track)
         val downloaded = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(lyricsContext.applicationContext)
             .getDownloadedAudioFile(track.id)?.exists() == true ||
@@ -220,6 +220,18 @@ fun SimpFullPlayer(
             saved != null || downloaded
         )
     }
+
+    // Sumber suara yang sedang diputar, ditulis di piringan.
+    val from = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
+        when (com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)) {
+            "YouTube1" -> "YouTube 1"
+            "YouTube2" -> "YouTube 2"
+            "Spotitfy" -> "Spotify"
+            else -> if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
+                com.shashwat.stopify.data.Offline.active) "Local" else ""
+        }
+    }
+    val discText = discBase.copy(from = from)
 
     // Bitrate untuk tulisan di piringan; dicek lagi sampai pemutar mengetahuinya.
     val kbps by produceState<Int?>(null, track.id, playbackState.isBuffering) {
@@ -538,7 +550,7 @@ fun SimpFullPlayer(
             "riak:${hex(androidx.compose.ui.graphics.lerp(look.accent, Color.White, 0.25f))}," +
             "judul:${hex(Color(android.graphics.Color.HSVToColor(hsv)))}," +
             "nama:${q(track.name)},artis:${q(discText.artist)}," +
-            "status:'${if (discText.offline) "offline" else "online"}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
+            "status:'${discText.from}',kbps:${q(kbps?.let { " • ${it}kbps" }.orEmpty())}}"
     }
     // selagi diam cukup jarang; selagi rak terbuka ikut irama lagu
     LaunchedEffect(shelfStyle) { shelf.style(shelfStyle) }

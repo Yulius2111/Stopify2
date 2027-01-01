@@ -37,6 +37,9 @@ object PlaylistStore {
         write(prefs, listOf(playlist) + saved(prefs).filter { it.id != playlist.id })
     }
 
+    fun setCount(prefs: SharedPreferences, id: String, count: Int) =
+        write(prefs, saved(prefs).map { if (it.id == id) it.copy(trackCount = count) else it })
+
     fun remove(prefs: SharedPreferences, id: String) = write(prefs, saved(prefs).filter { it.id != id })
 
     fun hide(prefs: SharedPreferences, id: String) {

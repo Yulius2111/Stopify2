@@ -10,7 +10,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 
-internal data class DiscText(val title: String, val artist: String, val offline: Boolean, val kbps: Int? = null)
+internal data class DiscText(val title: String, val artist: String, val offline: Boolean, val kbps: Int? = null, val from: String = "")
+
+/** Warna tulisan sumber: merah YouTube, hijau Spotify, abu-abu lokal. */
+internal fun sourceColor(from: String): Color = when {
+    from.startsWith("YouTube") -> Color(0xFFFF5252)
+    from == "Spotify" -> Color(0xFF2ECC71)
+    else -> Color(0xFFA89BA3)
+}
 
 /** "JUDUL • Artis • online/offline" melengkung di busur kiri-bawah piringan, ikut berputar. */
 internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: DiscText, accent: Color, alpha: Float = 1f) {
@@ -23,14 +30,14 @@ internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: Disc
     if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceIn(0.22f, 0.38f)
     hsv[2] = 0.86f
     val bright = android.graphics.Color.HSVToColor((225 * alpha).toInt(), hsv)
-    val green = android.graphics.Color.argb((230 * alpha).toInt(), 46, 204, 113)
+    val tone = sourceColor(text.from).copy(alpha = 0.9f * alpha).toArgb()
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = r * 0.068f
         typeface = Typeface.DEFAULT_BOLD
     }
     val base = r * 0.84f
     val longest = base * Math.toRadians(250.0).toFloat()
-    val status = if (text.offline) "offline" else "online"
+    val status = text.from
     val rate = text.kbps?.let { " • ${it}kbps" }.orEmpty()
     var title = text.title.uppercase()
     var artist = text.artist
@@ -55,7 +62,7 @@ internal fun DrawScope.drawDiscText(c: Offset, r: Float, spin: Float, text: Disc
         paint.color = muted
         canvas.nativeCanvas.drawTextOnPath(" • $artist • ", path, paint.measureText(title), 0f, paint)
         val start = paint.measureText(head())
-        paint.color = if (text.offline) muted else green
+        paint.color = tone
         canvas.nativeCanvas.drawTextOnPath(status, path, start, 0f, paint)
         paint.color = muted
         canvas.nativeCanvas.drawTextOnPath(rate, path, start + paint.measureText(status), 0f, paint)
