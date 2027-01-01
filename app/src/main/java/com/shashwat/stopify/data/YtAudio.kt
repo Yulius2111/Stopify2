@@ -40,6 +40,9 @@ object YtAudio {
         })
     }
 
+    /** Dipakai juga oleh RandomMix untuk membaca playlist. */
+    fun ready() { init }
+
     data class Found(val url: String, val video: YtDefault.Saved, val suffix: String, val mime: String)
 
     /**

@@ -677,8 +677,8 @@ fun SimpFullPlayer(
                     if (wasClosed && sheet.value == 0f && pulled > 100f) collapseNow()
                     else {
                         val velocity = tracker.calculateVelocity().y
-                        // Dari tertutup, tarikan sangat pendek (3% layar) sudah cukup untuk membuka.
-                        settleSheet(velocity, if (wasClosed && sheet.value > 0.03f && velocity < 250f) 1f else null)
+                        // Dari tertutup, sedikit tarikan (di bawah 1% layar) sudah cukup untuk membuka.
+                        settleSheet(velocity, if (wasClosed && sheet.value > 0.008f && velocity < 250f) 1f else null)
                     }
                 },
                 onDragCancel = { settleSheet(0f) },
@@ -687,7 +687,7 @@ fun SimpFullPlayer(
                     pulled += dy
                     tracker.addPosition(change.uptimeMillis, Offset(0f, pulled))
                     // Saat membuka, lembar bergerak lebih jauh daripada jari supaya terasa peka
-                    dragSheet(if (wasClosed && dy < 0f) dy * 1.8f else dy)
+                    dragSheet(if (wasClosed && dy < 0f) dy * 3f else dy)
                 }
             )
         }

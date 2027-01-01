@@ -900,39 +900,33 @@ fun SimpMusicApp(
         return (group.drop(at + 1) + group.take(at)).take(20)
     }
 
-    /** Tombol "Acak" di Queue: campur bebas offline dan online dari mana saja, tanpa lagu kembar. */
+    /** Tombol "Acak" di Queue: satu sumber dengan lagu yang diputar, dari semua albumnya. */
+    var mixing by remember { mutableStateOf(false) }
     suspend fun mixFree() {
-        val cur = player.playbackState.value.currentTrack
-        val local = com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
-            runCatching { com.shashwat.stopify.data.LocalMusic.load(appContext) }.getOrDefault(emptyList())
-        }
-        val downloads = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).downloadedTracks.value
-        val offline = com.shashwat.stopify.data.Offline.active
-        val liked = if (offline) emptyList() else
-            kotlinx.coroutines.withTimeoutOrNull(8_000L) { client.fetchLikedSongs(prefs).getOrNull() }.orEmpty()
-        val suggested = if (offline || cur == null || com.shashwat.stopify.data.LocalMusic.isLocal(cur.uri)) emptyList() else
-            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                client.fetchAutoplayQueue(cur, emptySet())
-            }.orEmpty()
-        val curKey = cur?.let { songKey(it) }
-        val mixed = (local + downloads + playbackHistory + com.shashwat.stopify.data.MostPlayed.top(appContext) + liked + suggested)
-            .filter {
-                it.isPlayable && (!offline || com.shashwat.stopify.data.Offline.hasFile(appContext, it) ||
-                    com.shashwat.stopify.data.LocalMusic.isLocal(it.uri))
+        if (mixing) return
+        mixing = true
+        try {
+            val cur = player.playbackState.value.currentTrack
+            val mixed = com.shashwat.stopify.data.RandomMix.pick(
+                appContext, client, prefs, cur, playbackHistory.toList()
+            )
+            // Lagu diganti selagi mengambil daftar: hasil lama dibuang.
+            if (player.playbackState.value.currentTrack?.uri != cur?.uri) return
+            if (mixed.isEmpty()) {
+                android.widget.Toast.makeText(appContext, "Tidak ada lagu untuk diacak", android.widget.Toast.LENGTH_SHORT).show()
+                return
             }
-            .shuffled()
-            .distinctBy { songKey(it) }
-            .filter { songKey(it) != curKey }
-            .take(20)
-        if (mixed.isEmpty()) return
-        player.clearPreloadedNext()
-        playbackQueue.clear()
-        autoAdded.clear()
-        group.clear()
-        freeMix = true
-        QueueMix.sourceOn = false
-        isShuffle = false
-        playbackQueue.addAll(mixed)
+            player.clearPreloadedNext()
+            playbackQueue.clear()
+            autoAdded.clear()
+            group.clear()
+            freeMix = true
+            QueueMix.sourceOn = false
+            isShuffle = false
+            playbackQueue.addAll(mixed)
+        } finally {
+            mixing = false
+        }
     }
 
     /**
@@ -945,8 +939,13 @@ fun SimpMusicApp(
         val curKey = songKey(cur)
         var source: List<SpotifyTrack> =
             if (group.size > 1 && group.any { songKey(it) == curKey }) group.toList() else emptyList()
-        if (source.isEmpty() && local) source = com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
-            runCatching { com.shashwat.stopify.data.LocalMusic.load(appContext) }.getOrDefault(emptyList())
+        if (source.isEmpty() && local) {
+            val all = com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
+                runCatching { com.shashwat.stopify.data.LocalMusic.load(appContext) }.getOrDefault(emptyList())
+            }
+            // Daftar asal terakhir (tab All atau folder); kalau lagu ini bukan dari sana, pakai semua.
+            val kept = prefs?.getStringSet("local_group", null).orEmpty()
+            source = if (cur.uri in kept) all.filter { it.uri in kept } else all
         }
         // Aplikasi sempat ditutup: ambil lagi isi playlist asalnya.
         if (source.isEmpty() && !local && prefs != null) {
@@ -1011,6 +1010,13 @@ fun SimpMusicApp(
                 takeOffline(current)?.let { playTrackInternal(it, userChosen = false) }
                 return
             }
+            if (current != null && isAutoQueueEnabled && current.uri.startsWith("youtube:")) {
+                coroutineScope.launch {
+                    mixFree()
+                    if (playbackQueue.isNotEmpty()) playNextTrack()
+                }
+                return
+            }
             if (current != null && isAutoQueueEnabled && !com.shashwat.stopify.data.LocalMusic.isLocal(current.uri)) {
                 statusLog = "Autoqueue fetching next tracks for '${current.artist}'..."
                 coroutineScope.launch {
@@ -1073,7 +1079,8 @@ fun SimpMusicApp(
                     client.reportPlaybackToApi(completedTrack, completedTrack.durationMs, prefs, isFinished = true)
                 }
                 if (playbackQueue.isEmpty() && !freeMix && fromGroup(completedTrack).isEmpty() && isAutoQueueEnabled &&
-                    !com.shashwat.stopify.data.Offline.active && !completedTrack.uri.startsWith("spotify:episode:")
+                    !com.shashwat.stopify.data.Offline.active && !completedTrack.uri.startsWith("spotify:episode:") &&
+                    !completedTrack.uri.startsWith("youtube:")
                 ) {
                     // Playlist habis: berhenti dulu, siapkan 20 lagu berikutnya.
                     player.pause()
@@ -1153,7 +1160,8 @@ fun SimpMusicApp(
         val recent = previousTracks.takeLast(40).map { it.uri }.toSet()
         val usedKeys = (playbackQueue + cur).map { songKey(it) }.toSet()
         fun mixed(list: List<SpotifyTrack>) = list.filter {
-            it.uri !in used && songKey(it) !in usedKeys && com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) == curLocal
+            it.uri !in used && songKey(it) !in usedKeys && com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) == curLocal &&
+                it.uri.startsWith("youtube:") == cur.uri.startsWith("youtube:")
         }.distinctBy { songKey(it) }
             .shuffled().sortedBy { it.uri in recent }
         val local = mixed(com.shashwat.stopify.data.LocalMusic.cached.ifEmpty {
@@ -1190,6 +1198,7 @@ fun SimpMusicApp(
         val rest = if (shuffle) playable.filter { it != first }.shuffled() else playable.drop(at + 1) + playable.take(at)
         freeMix = false
         QueueMix.sourceOn = false
+        if (local) prefs?.edit()?.putStringSet("local_group", playable.map { it.uri }.toSet())?.apply()
         group.clear()
         // Saat diacak, sambungan antrean setelah 20 lagu juga mengikuti urutan acak yang sama.
         group.addAll(if (shuffle) listOf(first) + rest else playable)
