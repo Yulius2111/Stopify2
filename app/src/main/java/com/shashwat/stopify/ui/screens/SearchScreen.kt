@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,26 +38,6 @@ import com.shashwat.stopify.ui.components.SimpArtistCircleCard
 import com.shashwat.stopify.ui.components.SimpSquareCard
 import com.shashwat.stopify.ui.components.SimpTrackItem
 import com.shashwat.stopify.ui.components.TrackOptionsMenu
-
-/** Kotak seperti di web: warna dari Spotify dan gambar miring di pojok kanan bawah. */
-@Composable
-private fun BrowseTile(tile: WebBrowse.Tile, modifier: Modifier) {
-    Box(
-        modifier.height(96.dp).clip(RoundedCornerShape(10.dp)).background(Color(tile.color))
-            .clickable { WebBrowse.open(tile.path) }
-    ) {
-        if (tile.image.isNotEmpty()) coil.compose.AsyncImage(
-            tile.image, null,
-            Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 6.dp).rotate(25f)
-                .size(62.dp).clip(RoundedCornerShape(4.dp)),
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-        )
-        Text(
-            tile.name, style = MaterialTheme.typography.titleSmall, color = Color.White,
-            fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp).fillMaxWidth(0.7f)
-        )
-    }
-}
 
 enum class SearchFilter(val label: String) {
     ALL("All"),
@@ -103,7 +84,6 @@ fun SimpSearchScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { WebBrowse.load(context) }
     var selectedOptionTrack by remember { mutableStateOf<SpotifyTrack?>(null) }
     var selectedFilter by remember { mutableStateOf(SearchFilter.ALL) }
 
@@ -214,8 +194,20 @@ fun SimpSearchScreen(
                         M3ExpressiveShimmerTrack()
                     }
                 }
+            } else if (searchResults.isEmpty() && com.shashwat.stopify.data.WifiGate.allowed &&
+                !com.shashwat.stopify.data.Offline.active
+            ) {
+                // Halaman web Spotify punya jarak tepi sendiri, jadi dilebarkan sampai tepi layar.
+                val gutter = PrismTokens.Space.gutter
+                WebBrowse.View(Modifier.layout { measurable, constraints ->
+                    val extra = gutter.roundToPx()
+                    val placed = measurable.measure(constraints.copy(
+                        minWidth = constraints.maxWidth + extra * 2, maxWidth = constraints.maxWidth + extra * 2
+                    ))
+                    layout(constraints.maxWidth, placed.height) { placed.place(-extra, 0) }
+                }.fillMaxSize())
             } else if (searchResults.isEmpty()) {
-                // Spotify "Browse all" Categories
+                // Tanpa jaringan: daftar bawaan
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 180.dp),
@@ -230,13 +222,7 @@ fun SimpSearchScreen(
                         )
                     }
 
-                    val live = WebBrowse.tiles
-                    if (live.isNotEmpty()) items(live.chunked(2)) { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            pair.forEach { BrowseTile(it, Modifier.weight(1f)) }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-                        }
-                    } else item {
+                    item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             for (i in BrowseCategories.indices step 2) {
                                 Row(
