@@ -285,20 +285,20 @@ object SpotifyLink {
                 }
                 return '';
             }
+            // ID lagu yang menempel di baris yang diketuk; berhenti kalau kotaknya sudah memuat lagu lain.
+            function idIn(el) {
+                for (var i = 0; el && el !== document.body && i < 6; i++, el = el.parentElement) {
+                    var found = (el.outerHTML.match(/(spotify:track:|\/track\/)[A-Za-z0-9]{22}/g) || [])
+                        .map(function(x) { return 'spotify:track:' + x.slice(-22); });
+                    if (found.length) {
+                        return found.every(function(u) { return u === found[0]; }) ? found[0] : '';
+                    }
+                }
+                return '';
+            }
             window.addEventListener('click', function(event) {
                 var el = event.target;
                 if (!el || !el.closest) return;
-                var saver = el.closest('button,[role="button"],[role="menuitem"]');
-                var here = pageUri();
-                if (saver && here.indexOf('spotify:playlist:') === 0) {
-                    var label = (saver.getAttribute('aria-label') || saver.textContent || '').trim();
-                    if (saver.getAttribute('data-testid') === 'add-button' ||
-                        /(save|add|remove).*library|(simpan|tambah|hapus).*(koleksi|pustaka)/i.test(label)) {
-                        // Tidak dicegah: web tetap menjalankan love-nya sendiri.
-                        keepList(here, !/remove|hapus/i.test(label));
-                        return;
-                    }
-                }
                 var button = el.closest('button,[role="button"]');
                 var isPlay = !!button && (/^(play|putar)(\s|$)/i.test(button.getAttribute('aria-label') || '') ||
                     /play-button/.test(button.getAttribute('data-testid') || ''));
@@ -324,15 +324,18 @@ object SpotifyLink {
                             break;
                         }
                     }
-                } else if (!link && context) {
-                    track = rowTrack(el, shown(context));
+                } else if (!link) {
+                    // Baris lagu tanpa tautan, termasuk hasil pencarian (tidak punya playlist/artis).
+                    track = (context ? rowTrack(el, shown(context)) : '') || idIn(el) ||
+                        (context ? '' : rowTrack(el, lists.search || []));
                     if (!track) return;
                 } else return;
                 if (!context && !track) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 directAt = Date.now();
-                StopifyLink.play(context, track, -1, JSON.stringify(context ? shown(context) : []));
+                StopifyLink.play(context, track, -1, JSON.stringify(context ? shown(context) :
+                    (lists.search || []).filter(function(t) { return t.uri === track; })));
             }, true);
             // Tombol shuffle di sebelah kiri tombol play hijau.
             function mainPlay() {
@@ -437,6 +440,37 @@ object SpotifyLink {
                 if (!scanning) scanning = setTimeout(function() { scanning = 0; autoContinue(); }, 200);
             }).observe(document, { childList: true, subtree: true });
 
+            // Menu titik tiga Spotify tidak dipakai (bisa nyangkut, back dan ketuk luar tidak menutup):
+            // tombolnya disembunyikan, dan kalau menunya tetap terbuka langsung ditutup.
+            window.addEventListener('contextmenu', function(e) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }, true);
+            function dropMenu() {
+                var buttons = document.querySelectorAll('button');
+                for (var n = 0; n < buttons.length; n++) {
+                    var b = buttons[n];
+                    if (/^(close|tutup)$/i.test(b.textContent.trim())) {
+                        var box = b.parentElement;
+                        for (var i = 0; box && box !== document.body && i < 5; i++, box = box.parentElement) {
+                            if (/view (artist|album|track)|lihat (artis|album|lagu)/i.test(box.textContent)) {
+                                b.click();
+                                return;
+                            }
+                        }
+                    }
+                    var label = b.getAttribute('aria-label') || '';
+                    if (/^more |options|lainnya|opsi/i.test(label) || /more-button|context-menu/.test(
+                        b.getAttribute('data-testid') || '') || b.getAttribute('aria-haspopup') === 'menu') {
+                        if (b.style.display !== 'none') b.style.setProperty('display', 'none', 'important');
+                    }
+                }
+            }
+            var dropping = 0;
+            new MutationObserver(function() {
+                if (!dropping) dropping = setTimeout(function() { dropping = 0; dropMenu(); }, 60);
+            }).observe(document, { childList: true, subtree: true });
+
             // Geser di judul atau area kosong memindahkan tab; daftar yang bisa digeser tetap milik web.
             document.addEventListener('touchstart', function(event) {
                 var free = true;
@@ -458,7 +492,10 @@ object SpotifyLink {
                 '#onetrust-consent-sdk',
                 // Titik tiga di halaman Discovery.
                 '.mainContent [data-testid="more-button"]', '.mainContent button[aria-label^="More options"]',
-                '.mainContent button[aria-label^="Opsi lainnya"]'
+                '.mainContent button[aria-label^="Opsi lainnya"]',
+                // Tombol share.
+                '.mainContent [data-testid="share-button"]', '.mainContent button[aria-label^="Share"]',
+                '.mainContent button[aria-label^="Bagikan"]'
             ].join(',') + '{display:none !important}' +
                 '.mainContent{--bottomMargin:0px !important}' +
                 'a,button,[role="button"]{touch-action:manipulation}' +
@@ -605,6 +642,12 @@ object SpotifyLink {
             function collect(text) {
                 try {
                     var d = (typeof text === 'string' ? JSON.parse(text) : text).data;
+                    if (d.searchV2) {
+                        var out = [], seen = {};
+                        gather(d.searchV2, out, seen, { artist: '', album: '', cover: '' }, 0);
+                        lists.search = out.concat((lists.search || []).filter(function(t) { return !seen[t.uri]; }))
+                            .slice(0, 200);
+                    }
                     var root = d.artistUnion || d.albumUnion || d.playlistV2 ||
                         (d.me && d.me.library && d.me.library.tracks);
                     if (root) keep(root.uri && root.uri.indexOf('spotify:') === 0 ? root.uri : pageUri(), root);
@@ -670,7 +713,7 @@ object SpotifyLink {
                 var play = mainPlay();
                 var host = play ? play.parentElement : (target ? target.parentElement : bar);
                 if (old && old.getAttribute('data-uri') === here && old.parentElement === host) {
-                    place(old, main);
+                    place(old);
                     return;
                 }
                 if (old) old.remove();
@@ -696,7 +739,7 @@ object SpotifyLink {
                     event.stopPropagation();
                     on = !on;
                     paint();
-                    place(button, main);
+                    place(button);
                     if (button.animate) button.animate([{ transform: 'scale(.94)' }, { transform: 'scale(1)' }],
                         { duration: 220, easing: 'ease-out' });
                     keepList(here, on);
@@ -704,38 +747,26 @@ object SpotifyLink {
                 if (play) {
                     host.style.position = 'relative';
                     host.appendChild(button);
-                    place(button, main);
+                    place(button);
                 } else if (target) host.insertBefore(button, target);
                 else host.insertBefore(button, host.firstChild);
             }
 
-            // Di tengah-tengah antara tombol share dan tombol acak.
-            function place(button, main) {
-                var shuffle = document.getElementById('stopify-shuffle');
-                if (!shuffle || button.parentElement !== shuffle.parentElement) return;
-                var share = main.querySelector('button[data-testid="share-button"],' +
-                    'button[aria-label^="Share"],button[aria-label^="Bagikan"]');
-                var from = share && share.offsetWidth ? share.getBoundingClientRect().right : 16;
-                var to = shuffle.offsetLeft + button.parentElement.getBoundingClientRect().left;
+            // Di ujung kiri, sejajar tombol acak dan play.
+            function place(button) {
+                var host = button.parentElement;
+                if (!document.getElementById('stopify-shuffle') || !host) return;
                 button.style.position = 'absolute';
                 button.style.margin = '-16px 0 0 0';
                 button.style.top = '50%';
-                button.style.left = ((from + to) / 2 - button.parentElement.getBoundingClientRect().left -
-                    button.offsetWidth / 2) + 'px';
+                button.style.left = (16 - host.getBoundingClientRect().left) + 'px';
             }
 
             function read(url, text) {
                 try {
                     var j = JSON.parse(text);
                     var here = pageUri();
-                    if (url.indexOf('/rootlist/changes') >= 0) {
-                        (j.deltas || []).forEach(function(d) {
-                            (d.ops || []).forEach(function(op) {
-                                var change = op.add || op.rem;
-                                if (change && here && JSON.stringify(change).indexOf('"' + here + '"') >= 0) keepList(here, !!op.add);
-                            });
-                        });
-                    } else if (url.indexOf('/connect-state/v1/player/command') >= 0) {
+                    if (url.indexOf('/connect-state/v1/player/command') >= 0) {
                         var c = j.command;
                         if (c && (c.endpoint === 'play' || c.endpoint === 'resume')) {
                             var s = (c.options && c.options.skip_to) || {};
@@ -745,15 +776,13 @@ object SpotifyLink {
                                 s.track_index == null ? -1 : s.track_index, JSON.stringify(shown(context)));
                         }
                     } else if (j.operationName === 'addToLibrary' || j.operationName === 'removeFromLibrary') {
-                        if (here && JSON.stringify(j.variables).indexOf('"' + here + '"') >= 0)
-                            keepList(here, j.operationName === 'addToLibrary');
                         var found = JSON.stringify(j.variables).match(/spotify:track:[A-Za-z0-9]+/g) || [];
                         found.forEach(function(u) { StopifyLink.like(u, j.operationName === 'addToLibrary'); });
                     }
                 } catch (e) {}
             }
             function send(url, body) {
-                if (url.indexOf('/player/command') < 0 && url.indexOf('pathfinder') < 0 && url.indexOf('/rootlist/changes') < 0) return;
+                if (url.indexOf('/player/command') < 0 && url.indexOf('pathfinder') < 0) return;
                 if (typeof body === 'string') return read(url, body);
                 new Response(body).arrayBuffer().then(function(buffer) {
                     var bytes = new Uint8Array(buffer);

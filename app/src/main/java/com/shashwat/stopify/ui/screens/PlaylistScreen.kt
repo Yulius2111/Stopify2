@@ -342,29 +342,15 @@ fun SimpPlaylistScreen(
                                 Text("Shuffle", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
                             }
 
-                            // Add Songs to playlist button
-                            Box(
+                            if (isCustomPlaylist) Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                    .clickable {
-                                        if (isCustomPlaylist) showAddSongsDialog = true
-                                        else {
-                                            if (isSaved) PlaylistStore.remove(prefs, savedId)
-                                            else PlaylistStore.save(prefs, SpotifyPlaylistSummary(savedId, "spotify:playlist:$savedId",
-                                                playlist.name, playlist.ownerName, playlist.coverUrl, playlist.tracks.size))
-                                            isSaved = !isSaved
-                                        }
-                                    },
+                                    .clickable { showAddSongsDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (isSaved) Icons.Rounded.Check else Icons.Rounded.Add,
-                                    contentDescription = if (isCustomPlaylist) "Add Songs" else "Simpan playlist",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Rounded.Add, "Add Songs", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                             }
                         }
 

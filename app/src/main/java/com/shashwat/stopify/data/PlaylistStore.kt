@@ -40,6 +40,13 @@ object PlaylistStore {
     fun setCount(prefs: SharedPreferences, id: String, count: Int) =
         write(prefs, saved(prefs).map { if (it.id == id) it.copy(trackCount = count) else it })
 
+    fun setCover(prefs: SharedPreferences, id: String, cover: String) {
+        val list = saved(prefs)
+        if (list.any { it.id == id && it.coverUrl != cover }) {
+            write(prefs, list.map { if (it.id == id) it.copy(coverUrl = cover) else it })
+        }
+    }
+
     fun remove(prefs: SharedPreferences, id: String) = write(prefs, saved(prefs).filter { it.id != id })
 
     fun hide(prefs: SharedPreferences, id: String) {
@@ -51,7 +58,12 @@ object PlaylistStore {
         val gone = hidden(prefs)
         val mine = saved(prefs)
         val discovery = mine.filter { it.ownerName == DISCOVERY }.associateBy { it.id }
-        return (online + mine).distinctBy { it.id }.filter { it.id !in gone }.map { discovery[it.id] ?: it }
+        // Hanya playlist buatan aplikasi; dari akun Spotify cuma Discover Weekly.
+        val own = online.filter {
+            it.kind != LibraryKind.PLAYLIST || it.id.startsWith("local_") || it.uri.contains("local_") ||
+                it.name.equals("Discover Weekly", true)
+        }
+        return (own + mine).distinctBy { it.id }.filter { it.id !in gone }.map { discovery[it.id] ?: it }
     }
 
     fun order(prefs: SharedPreferences): List<String> = runCatching {

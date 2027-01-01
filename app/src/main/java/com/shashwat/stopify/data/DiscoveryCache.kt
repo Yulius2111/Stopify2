@@ -51,7 +51,10 @@ object DiscoveryCache {
     ): List<SpotifyTrack> {
         val old = read(playlist.id)
         val now = System.currentTimeMillis()
-        if (old != null && old.second.isNotEmpty() && now - old.first < WEEK) return old.second
+        if (old != null && old.second.isNotEmpty() && now - old.first < WEEK) {
+            old.second.firstNotNullOfOrNull { it.coverUrl }?.let { PlaylistStore.setCover(prefs, playlist.id, it) }
+            return old.second
+        }
         val fresh = if (playlist.uri.contains(":artist:")) {
             client.fetchArtistTopTracks(playlist.uri, playlist.name).getOrDefault(emptyList())
         } else client.fetchPlaylistTracks(playlist.uri).getOrDefault(emptyList())
@@ -60,6 +63,7 @@ object DiscoveryCache {
             // Hanya hasil lengkap yang dianggap baru; yang lain dicoba lagi saat dibuka berikutnya.
             write(playlist.id, if (fresh.isNotEmpty()) now else 0L, result)
             PlaylistStore.setCount(prefs, playlist.id, result.size)
+            result.firstNotNullOfOrNull { it.coverUrl }?.let { PlaylistStore.setCover(prefs, playlist.id, it) }
         }
         return result
     }

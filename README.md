@@ -21,6 +21,20 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 300
+- Discovery: menu titik tiga Spotify tidak lagi muncul (tombol disembunyikan, menu yang terbuka langsung ditutup, tekan lama dimatikan).
+- ZIP berisi file yang berubah dari 291 (termasuk 292-299).
+
+### 299
+- Discovery: lagu satuan di hasil pencarian bisa diputar.
+- ZIP berisi file yang berubah dari 291 (termasuk 292-298).
+
+### 298
+- Playlist sepenuhnya milik aplikasi: tambah, hapus, dan buat playlist tidak mengubah akun Spotify. Playlist akun Spotify tidak ditampilkan (kecuali Discover Weekly).
+- Discovery: tombol share dihapus; "Add playlist" di ujung kiri.
+- Layar playlist: tombol centang dihapus. Foto playlist = cover album lagu pertama.
+- ZIP berisi file yang berubah dari 291 (termasuk 292-297).
+
 ### 297
 - Discovery: "Add playlist" di tengah antara share dan acak; jarak acak ke tombol play dilebarkan.
 - ZIP berisi file yang berubah dari 291 (termasuk 292-296).

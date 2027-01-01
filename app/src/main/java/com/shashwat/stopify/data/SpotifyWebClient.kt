@@ -1742,154 +1742,8 @@ class SpotifyWebClient {
         isPublic: Boolean = true,
         prefs: android.content.SharedPreferences? = null
     ): Result<SpotifyPlaylistSummary> = withContext(Dispatchers.IO) {
-        val token = getAccessToken().getOrElse { customAccessToken ?: cachedAccessToken ?: FALLBACK_BEARER_TOKEN }
-        val clientToken = customClientToken ?: CLIENT_TOKEN
-        var createdOnline: SpotifyPlaylistSummary? = null
-
-        // 1. Primary Spotify Web Player method: POST to spclient.wg.spotify.com/playlist/v2/playlist
-        //    followed by POST to /rootlist/changes to add it to user's Spotify account
-        try {
-            val plUrl = URL("https://spclient.wg.spotify.com/playlist/v2/playlist")
-            val plConn = (plUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 8000
-                readTimeout = 8000
-                setRequestProperty("authorization", "Bearer $token")
-                setRequestProperty("client-token", clientToken)
-                setRequestProperty("accept", "application/json")
-                setRequestProperty("content-type", "application/json;charset=UTF-8")
-                setRequestProperty("app-platform", APP_PLATFORM)
-                setRequestProperty("spotify-app-version", SPOTIFY_APP_VERSION)
-                setRequestProperty("origin", "https://open.spotify.com")
-                setRequestProperty("referer", "https://open.spotify.com/")
-                setRequestProperty("user-agent", USER_AGENT)
-            }
-
-            val plBody = JSONObject().apply {
-                put("ops", JSONArray().apply {
-                    put(JSONObject().apply {
-                        put("kind", "UPDATE_LIST_ATTRIBUTES")
-                        put("updateListAttributes", JSONObject().apply {
-                            put("newAttributes", JSONObject().apply {
-                                put("values", JSONObject().apply {
-                                    put("name", name)
-                                    if (description.isNotEmpty()) {
-                                        put("description", description)
-                                    }
-                                })
-                            })
-                        })
-                    })
-                })
-            }
-
-            OutputStreamWriter(plConn.outputStream).use { it.write(plBody.toString()) }
-            val plCode = plConn.responseCode
-            if (plCode in 200..299) {
-                val resText = BufferedReader(InputStreamReader(plConn.inputStream)).readText()
-                val resJson = JSONObject(resText)
-                val playlistUri = resJson.optString("uri")
-                val cleanId = playlistUri.substringAfterLast(":")
-                createdOnline = SpotifyPlaylistSummary(cleanId, playlistUri, name, "You", null, 0)
-                Log.d(TAG, "Created playlist on Spotify: $playlistUri")
-
-                // Add to rootlist changes so it appears in the user's Spotify account
-                try {
-                    val userProfile = fetchCurrentUserProfile(prefs).getOrNull()
-                    val username = userProfile?.id?.ifEmpty { null } ?: prefs?.getString("user_profile_id", null) ?: "31dgtnegwnonpz7pbb62523oc5ny"
-                    val rootChangesUrl = URL("https://spclient.wg.spotify.com/playlist/v2/user/$username/rootlist/changes")
-                    val rcConn = (rootChangesUrl.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        doOutput = true
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                        setRequestProperty("authorization", "Bearer $token")
-                        setRequestProperty("client-token", clientToken)
-                        setRequestProperty("accept", "application/json")
-                        setRequestProperty("content-type", "application/json;charset=UTF-8")
-                        setRequestProperty("app-platform", APP_PLATFORM)
-                        setRequestProperty("spotify-app-version", SPOTIFY_APP_VERSION)
-                        setRequestProperty("origin", "https://open.spotify.com")
-                        setRequestProperty("referer", "https://open.spotify.com/")
-                        setRequestProperty("user-agent", USER_AGENT)
-                    }
-
-                    val rcBody = JSONObject().apply {
-                        put("deltas", JSONArray().apply {
-                            put(JSONObject().apply {
-                                put("ops", JSONArray().apply {
-                                    put(JSONObject().apply {
-                                        put("kind", "ADD")
-                                        put("add", JSONObject().apply {
-                                            put("items", JSONArray().apply {
-                                                put(JSONObject().apply {
-                                                    put("uri", playlistUri)
-                                                    put("attributes", JSONObject().apply {
-                                                        put("timestamp", System.currentTimeMillis().toString())
-                                                        put("public", isPublic)
-                                                    })
-                                                })
-                                            })
-                                            put("addFirst", true)
-                                        })
-                                    })
-                                })
-                                put("info", JSONObject().apply {
-                                    put("source", JSONObject().apply {
-                                        put("client", "WEBPLAYER")
-                                    })
-                                })
-                            })
-                        })
-                    }
-
-                    OutputStreamWriter(rcConn.outputStream).use { it.write(rcBody.toString()) }
-                    val rcCode = rcConn.responseCode
-                    rcConn.disconnect()
-                    Log.d(TAG, "Added playlist to rootlist changes: $rcCode")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error adding to rootlist changes", e)
-                }
-            }
-            plConn.disconnect()
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed creating playlist via spclient", e)
-        }
-
-        // 2. Fallback to Web API POST https://api.spotify.com/v1/me/playlists
-        if (createdOnline == null) {
-            try {
-                val url = URL("https://api.spotify.com/v1/me/playlists")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                val body = JSONObject().apply {
-                    put("name", name)
-                    put("description", description.ifEmpty { "Created with Stopitfy" })
-                    put("public", isPublic)
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val resText = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                    val json = JSONObject(resText)
-                    val id = json.optString("id")
-                    val uri = json.optString("uri", "spotify:playlist:$id")
-                    createdOnline = SpotifyPlaylistSummary(id, uri, name, "You", null, 0)
-                }
-                conn.disconnect()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed creating online playlist via Web API", e)
-            }
-        }
-
-        val summary = createdOnline ?: SpotifyPlaylistSummary(
+        // Playlist dibuat di HP saja, tidak di akun Spotify.
+        val summary = SpotifyPlaylistSummary(
             id = "local_" + System.currentTimeMillis(),
             uri = "spotify:playlist:local_" + System.currentTimeMillis(),
             name = name,
@@ -1921,88 +1775,9 @@ class SpotifyWebClient {
 
     suspend fun addTrackToPlaylist(playlistId: String, track: SpotifyTrack, prefs: android.content.SharedPreferences? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         prefs?.let { PlaylistRemoval.unhide(it, playlistId, track.uri) }
-        val token = getAccessToken().getOrElse { customAccessToken ?: cachedAccessToken ?: FALLBACK_BEARER_TOKEN }
-        val clientToken = customClientToken ?: CLIENT_TOKEN
-
+        // Playlist milik aplikasi: Spotify tidak disentuh.
         val canonicalPlaylistUri = if (playlistId.startsWith("spotify:playlist:")) playlistId else "spotify:playlist:${playlistId.substringAfterLast(":")}"
         val cleanId = playlistId.substringAfterLast(":")
-
-        // 1. Try Pathfinder v2 addToPlaylist GraphQL query (matches web client network flow)
-        var onlineSuccess = false
-        if (!playlistId.startsWith("local_")) {
-            try {
-                val pfUrl = URL("https://api-partner.spotify.com/pathfinder/v2/query")
-                val pfConn = (pfUrl.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("authorization", "Bearer $token")
-                    setRequestProperty("client-token", clientToken)
-                    setRequestProperty("content-type", "application/json;charset=UTF-8")
-                    setRequestProperty("app-platform", APP_PLATFORM)
-                    setRequestProperty("origin", "https://open.spotify.com")
-                    setRequestProperty("referer", "https://open.spotify.com/")
-                    setRequestProperty("accept", "application/json")
-                    setRequestProperty("user-agent", USER_AGENT)
-                }
-                val pfBody = JSONObject().apply {
-                    put("variables", JSONObject().apply {
-                        put("playlistItemUris", JSONArray().apply { put(track.uri) })
-                        put("playlistUri", canonicalPlaylistUri)
-                        put("newPosition", JSONObject().apply {
-                            put("moveType", "BOTTOM_OF_PLAYLIST")
-                            put("fromUid", JSONObject.NULL)
-                        })
-                    })
-                    put("operationName", "addToPlaylist")
-                    put("extensions", JSONObject().apply {
-                        put("persistedQuery", JSONObject().apply {
-                            put("version", 1)
-                            put("sha256Hash", ADD_TO_PLAYLIST_HASH)
-                        })
-                    })
-                }
-                OutputStreamWriter(pfConn.outputStream).use { it.write(pfBody.toString()) }
-                val pfCode = pfConn.responseCode
-                if (pfCode in 200..299) {
-                    val pfRes = BufferedReader(InputStreamReader(pfConn.inputStream)).readText()
-                    if (!pfRes.contains("errors") || pfRes.contains("AddItemsToPlaylistPayload")) {
-                        onlineSuccess = true
-                        Log.d(TAG, "Successfully added '${track.name}' to Spotify playlist $canonicalPlaylistUri via Pathfinder")
-                    }
-                }
-                pfConn.disconnect()
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not add track via Pathfinder query", e)
-            }
-
-            // 2. Fallback to Web API: POST https://api.spotify.com/v1/playlists/{playlist_id}/tracks
-            if (!onlineSuccess) {
-                try {
-                    val url = URL("https://api.spotify.com/v1/playlists/$cleanId/tracks")
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        doOutput = true
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                        setRequestProperty("Authorization", "Bearer $token")
-                        setRequestProperty("Content-Type", "application/json")
-                    }
-                    val body = JSONObject().apply {
-                        put("uris", JSONArray().apply { put(track.uri) })
-                    }
-                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                    val code = conn.responseCode
-                    conn.disconnect()
-                    if (code in 200..299) {
-                        onlineSuccess = true
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Could not add track online via Web API: $playlistId", e)
-                }
-            }
-        }
 
         // 3. Mirror in local preferences cache
         if (prefs != null) {
@@ -2064,30 +1839,6 @@ class SpotifyWebClient {
 
     suspend fun removeTrackFromPlaylist(playlistId: String, trackUri: String, prefs: android.content.SharedPreferences? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         val token = getAccessToken().getOrElse { customAccessToken ?: cachedAccessToken ?: FALLBACK_BEARER_TOKEN }
-        if (!playlistId.startsWith("local_")) {
-            try {
-                val cleanId = playlistId.substringAfterLast(":")
-                val url = URL("https://api.spotify.com/v1/playlists/$cleanId/tracks")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "DELETE"
-                    doOutput = true
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                val body = JSONObject().apply {
-                    put("tracks", JSONArray().apply {
-                        put(JSONObject().apply { put("uri", trackUri) })
-                    })
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                conn.responseCode
-                conn.disconnect()
-            } catch (e: Exception) {
-                Log.w(TAG, "Error removing track from online playlist", e)
-            }
-        }
         if (prefs != null) {
             try {
                 val localJson = prefs.getString("local_user_playlists_json", "[]") ?: "[]"
@@ -2117,24 +1868,8 @@ class SpotifyWebClient {
 
     suspend fun deletePlaylist(playlistId: String, prefs: android.content.SharedPreferences? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         val token = getAccessToken().getOrElse { customAccessToken ?: cachedAccessToken ?: FALLBACK_BEARER_TOKEN }
-        if (!playlistId.startsWith("local_")) {
-            try {
-                val cleanId = playlistId.substringAfterLast(":")
-                val url = URL("https://api.spotify.com/v1/playlists/$cleanId/followers")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "DELETE"
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Authorization", "Bearer $token")
-                }
-                conn.responseCode
-                conn.disconnect()
-                removeFromLibrary("spotify:playlist:$cleanId", token)
-            } catch (e: Exception) {
-                Log.w(TAG, "Error unfollowing/deleting online playlist", e)
-            }
-        }
         if (prefs != null) {
+            DiscoveryCache.delete(playlistId.substringAfterLast(":"))
             PlaylistStore.hide(prefs, playlistId.substringAfterLast(":"))
             try {
                 val localJson = prefs.getString("local_user_playlists_json", "[]") ?: "[]"
@@ -4104,7 +3839,7 @@ class SpotifyWebClient {
             return@withContext Result.success(
                 SpotifyPlaylistDetails(
                     uri = playlistUri, id = discovery.id, name = discovery.name, ownerName = discovery.ownerName,
-                    description = null, coverUrl = discovery.coverUrl, trackCount = tracks.size, tracks = tracks
+                    description = null, coverUrl = tracks.firstNotNullOfOrNull { it.coverUrl } ?: discovery.coverUrl, trackCount = tracks.size, tracks = tracks
                 )
             )
         }

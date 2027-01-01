@@ -192,7 +192,7 @@ fun AddToPlaylistDialog(
         isLoading = true
         val res = client.fetchUserPlaylists(prefs)
         if (res.isSuccess) {
-            playlists = res.getOrThrow()
+            playlists = res.getOrThrow().filter { it.id.startsWith("local_") || it.uri.contains("local_") }
         }
         isLoading = false
     }
