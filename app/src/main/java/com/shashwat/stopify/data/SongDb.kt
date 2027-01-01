@@ -177,11 +177,10 @@ object SongDb {
             MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.DATA
         )
         val excluded = LocalMusic.excluded(context)
-        context.contentResolver.query(media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)!!.use { c ->
+        context.contentResolver.query(media, columns, null, null, null)!!.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
                 val path = c.getString(4)
-                if (!LocalMusic.isMusicFile(path ?: name)) continue
                 val folder = path?.substringBeforeLast('/')
                 out.add(Found(ContentUris.withAppendedId(media, c.getLong(0)), name, c.getLong(2), c.getLong(3), folder in excluded))
             }
