@@ -98,6 +98,13 @@ object YtMusicLink {
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
         val host = DiscoveryHost(context, view)
         view.addJavascriptInterface(object {
+            /** Tinggi status bar + tab melayang (px CSS). */
+            @JavascriptInterface fun top(): Int {
+                val res = context.resources
+                val id = res.getIdentifier("status_bar_height", "dimen", "android")
+                val bar = if (id > 0) res.getDimensionPixelSize(id) else 0
+                return (bar / res.displayMetrics.density).toInt() + LibraryTabsHeight.value.toInt()
+            }
             @JavascriptInterface fun play(json: String, start: Int) { main.post { handle(context, json, start) } }
             @JavascriptInterface fun say(text: String) { main.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
             @JavascriptInterface fun swipe(free: Boolean) { main.post { host.free = free } }
@@ -365,6 +372,33 @@ object YtMusicLink {
                 });
             }
             setInterval(clean, 700);
+
+            // Halaman sampai ke atas layar, lewat di belakang tab aplikasi. Baris logo dan cari
+            // ikut naik bersama isi lalu hilang; muncul lagi saat digulir mentok ke atas.
+            var gap = StopifyYt.top();
+            style.textContent += 'ytmusic-app-layout{display:block !important;margin-top:' + gap + 'px !important}' +
+                'ytmusic-nav-bar{top:' + gap + 'px !important;background:transparent !important;' +
+                'border:0 !important;box-shadow:none !important}' +
+                '#nav-bar-background,#nav-bar-divider{display:none !important}';
+            var scroller = null, page = '';
+            function follow() {
+                var bar = document.querySelector('ytmusic-nav-bar');
+                if (!bar) return;
+                if (page !== location.href) { page = location.href; scroller = null; }
+                var y = scroller && scroller.isConnected ? scroller.scrollTop : window.scrollY;
+                var away = Math.max(0, Math.min(y, gap + bar.offsetHeight));
+                var move = 'translateY(' + -away + 'px)';
+                if (bar.style.transform !== move) bar.style.transform = move;
+            }
+            document.addEventListener('scroll', function(e) {
+                var t = e.target;
+                if (t === document) scroller = null;
+                // Hanya gulungan halaman; daftar kecil atau geser samping diabaikan.
+                else if (t.scrollHeight > t.clientHeight + 8 && t.clientHeight > window.innerHeight * 0.6) scroller = t;
+                else return;
+                follow();
+            }, { capture: true, passive: true });
+            setInterval(follow, 500);
             function add() { var p = document.head || document.documentElement; if (p) p.appendChild(style); }
             add();
             document.addEventListener('DOMContentLoaded', add);
@@ -378,7 +412,6 @@ internal fun YtMusicTab(backEnabled: Boolean, onSwipe: (Float) -> Unit, onSwipeE
     val context = androidx.compose.ui.platform.LocalContext.current
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .statusBarsPadding().padding(top = LibraryTabsHeight)
             .navigationBarsPadding().padding(bottom = 84.dp)
     ) {
         AndroidView(

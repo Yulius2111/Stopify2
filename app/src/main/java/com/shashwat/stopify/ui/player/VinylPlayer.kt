@@ -309,12 +309,22 @@ internal fun VinylLandscapePlayer(
         Glyph(if (isFavorite) "Remove from favourites" else "Add to favourites", place(0.53f), onToggleFavorite) {
             drawHeart(isFavorite)
         }
-        Glyph("Previous", place(0.708f), onPrevious) { drawSkip(forward = false) }
-        val playAlpha = if (loading) blinkAlpha(true) else 1f
-        Glyph(if (isPlaying) "Pause" else "Play", place(0.809f).graphicsLayer { alpha = playAlpha }, onTogglePlayPause) {
-            if (isPlaying) drawPause() else drawTriangle(0.28f, 0.2f, 0.52f, 0.6f, Idle)
+        // Previous, play, next: ikon dan efek tekan yang sama dengan tampilan tegak.
+        Box(place(0.708f), contentAlignment = Alignment.Center) {
+            Box(Modifier.requiredSize(button * 1.2f)) { ImmBare(PlayerIcons.Rewind, "Previous", button * 1.05f, button * 1.2f, onPrevious) }
         }
-        Glyph("Next", place(0.911f), onNext) { drawSkip(forward = true) }
+        val playAlpha = if (loading) blinkAlpha(true) else 1f
+        Box(place(0.809f).graphicsLayer { alpha = playAlpha }, contentAlignment = Alignment.Center) {
+            Box(Modifier.requiredSize(button * 1.45f)) {
+                ImmBare(
+                    if (isPlaying) PlayerIcons.Pause else PlayerIcons.Play, if (isPlaying) "Pause" else "Play",
+                    button * 1.26f, button * 1.45f, onTogglePlayPause
+                )
+            }
+        }
+        Box(place(0.911f), contentAlignment = Alignment.Center) {
+            Box(Modifier.requiredSize(button * 1.2f)) { ImmBare(PlayerIcons.Forward, "Next", button * 1.05f, button * 1.2f, onNext) }
+        }
     }
 }
 

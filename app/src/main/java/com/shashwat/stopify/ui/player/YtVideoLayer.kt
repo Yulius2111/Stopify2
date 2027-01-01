@@ -114,7 +114,9 @@ if(v.tagName!=='VIDEO'||!m||!m.getVolume)return;var w=m.getVolume()/100;if(Math.
 addEventListener('volumechange',fix,true);addEventListener('playing',fix,true)})();"""
 
 // Boost suara video, diatur di layar video per 0,5 dB (disimpan sebagai jumlah langkah; 0 = 100%, tanpa boost).
-private const val VIDEO_BOOST_KEY = "video_boost_half_db"
+// Nama baru supaya semua mulai dari default +2 dB, termasuk yang pernah tersimpan 0.
+private const val VIDEO_BOOST_KEY = "video_boost_v2"
+private const val VIDEO_BOOST_DEFAULT = 4 // +2 dB
 private const val VIDEO_BOOST_MAX = 12 // +6 dB
 
 private fun videoGain(steps: Int): Double = Math.pow(10.0, steps * 0.5 / 20.0)
@@ -194,7 +196,7 @@ internal fun YtVideoLayer(
         candidate++
     }
     val boostPrefs = remember { context.getSharedPreferences("stopify_prefs", 0) }
-    var boost by remember { androidx.compose.runtime.mutableIntStateOf(boostPrefs.getInt(VIDEO_BOOST_KEY, 0).coerceIn(0, VIDEO_BOOST_MAX)) }
+    var boost by remember { androidx.compose.runtime.mutableIntStateOf(boostPrefs.getInt(VIDEO_BOOST_KEY, VIDEO_BOOST_DEFAULT).coerceIn(0, VIDEO_BOOST_MAX)) }
     val web = remember {
         WebView(context).apply {
                 com.shashwat.stopify.data.WifiGate.guard(this)
@@ -726,15 +728,16 @@ internal fun YtVideoLayer(
             }
         }
         // Boost suara video, tengah atas.
-        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopCenter).padding(top = 60.dp), fadeIn(), fadeOut()) {
+        AnimatedVisibility(showControls && clips == null, Modifier.align(Alignment.TopCenter).padding(top = 20.dp), fadeIn(), fadeOut()) {
+            // Tinggi sama dengan tombol bulat di kanan, supaya sejajar.
             Row(
-                Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                Modifier.height(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.material3.TextButton(onClick = { setBoost(boost - 1) }, enabled = boost > 0) {
                     Text("−", color = Color.White.copy(alpha = if (boost > 0) 1f else 0.35f), fontSize = 22.sp)
                 }
-                Text(if (boost == 0) "0 dB" else "+${boost * 0.5f} dB", color = Color.White, fontSize = 15.sp)
+                Text("Boost " + (if (boost == 0) "0" else "+" + (boost * 0.5f).toString().removeSuffix(".0")) + " dB", color = Color.White, fontSize = 15.sp)
                 androidx.compose.material3.TextButton(onClick = { setBoost(boost + 1) }, enabled = boost < VIDEO_BOOST_MAX) {
                     Text("+", color = Color.White.copy(alpha = if (boost < VIDEO_BOOST_MAX) 1f else 0.35f), fontSize = 22.sp)
                 }

@@ -933,7 +933,7 @@ internal fun SourceBadge(label: String, onClick: () -> Unit, onLongClick: () -> 
 }
 
 @Composable
-private fun ImmBare(icon: ImageVector, description: String, iconSize: Dp, touch: Dp, onClick: () -> Unit, tint: Color = Color.White) {
+internal fun ImmBare(icon: ImageVector, description: String, iconSize: Dp, touch: Dp, onClick: () -> Unit, tint: Color = Color.White) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val color by animateColorAsState(tint, tween(250), label = "buttonTint")
     Box(
