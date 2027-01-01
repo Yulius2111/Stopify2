@@ -21,6 +21,14 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 321
+- Tombol ganti suara (panah melingkar) hanya muncul kalau YouTube dipakai sebagai cadangan karena Spotify gagal atau kelamaan.
+- ZIP berisi update 320 dan 321.
+
+### 320
+- Tab Local: dari tab mana pun, baris tab bergeser ke posisi yang sama dengan di Artists (profil mengintip sedikit).
+- ZIP hanya berisi file update ini, dipasang di atas source 319.
+
 ### 315
 - Mode video dan karaoke: satu halaman AI Mode disiagakan sejak tombol video ditekan; tiap pencarian mendapat halaman baru, lalu cadangannya disiapkan lagi. Ditutup saat mode video ditutup.
 - Jeda tetap sebelum mengirim pertanyaan dipangkas.

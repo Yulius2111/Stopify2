@@ -617,7 +617,7 @@ fun SimpFullPlayer(
                 onFindLyrics = { if (!isLyricsLoading) searchWeb() },
                 // Label sumber sama seperti tegak: Spotitfy / YouTube1 / YouTube2.
                 badge = if (landscapeSource != null) ({
-                    SourceControls(landscapeSource, { onToggleSource(track, landscapeSource) }) { showYouTube = true }
+                    SourceControls(landscapeSource, com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).isBackup(track.id), { onToggleSource(track, landscapeSource) }) { showYouTube = true }
                 }) else if (ytDefault != null) ({ YouTubeBadge { showYouTube = true } }) else null,
                 modifier = Modifier,
                 shelf = shelf,
@@ -814,7 +814,7 @@ fun SimpFullPlayer(
             if (ownLyrics || ytDefault != null || source != null) {
                 // Digeser 8dp supaya tepi label sejajar dengan waktu di atasnya (area ketuknya lebih lebar).
                 Row(Modifier.fillMaxWidth().offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (source != null) SourceControls(source, { onToggleSource(track, source) }) { showYouTube = true }
+                    if (source != null) SourceControls(source, com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).isBackup(track.id), { onToggleSource(track, source) }) { showYouTube = true }
                     else if (ytDefault != null) YouTubeBadge { showYouTube = true }
                     if (ownLyrics) Box(Modifier.padding(start = 8.dp).size(8.dp).background(accent, CircleShape))
                 }
@@ -938,12 +938,12 @@ fun SimpFullPlayer(
     }
 }
 
-/** Label sumber audio; kalau dari YouTube, di sebelahnya ada tombol ganti suara. */
+/** Label sumber audio; kalau YouTube-nya cadangan, di sebelahnya ada tombol ganti suara (jaga-jaga salah lagu). */
 @Composable
-internal fun SourceControls(label: String, onToggle: () -> Unit, onOptions: () -> Unit) {
+internal fun SourceControls(label: String, backup: Boolean, onToggle: () -> Unit, onOptions: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SourceBadge(label, onToggle)
-        if (label.startsWith("YouTube")) SwapSoundButton(onOptions)
+        if (backup && label.startsWith("YouTube")) SwapSoundButton(onOptions)
     }
 }
 

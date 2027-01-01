@@ -160,6 +160,11 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     private val stallFallback = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun setFallback(trackId: String, on: Boolean) { if (on) stallFallback.add(trackId) else stallFallback.remove(trackId) }
 
+    // YouTube dipakai sebagai cadangan (Spotify gagal / kelamaan): hanya ini yang dapat tombol ganti suara.
+    private val backup = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun setBackup(trackId: String, on: Boolean) { if (on) backup.add(trackId) else backup.remove(trackId) }
+    fun isBackup(trackId: String): Boolean = trackId in backup
+
     /** "YouTube1" = streaming YouTube, "YouTube2" = hasil Download YT, "Spotitfy" = Spotify; null = file sendiri. */
     fun sourceLabel(track: SpotifyTrack): String? {
         val uri = audioUsed[track.id] ?: return null

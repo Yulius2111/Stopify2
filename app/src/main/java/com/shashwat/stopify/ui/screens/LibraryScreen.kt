@@ -830,7 +830,8 @@ fun SimpLibraryScreen(
 
         val tabScroll = rememberScrollState()
         // Posisi baris tab mengikuti tab yang dibuka. Profil tidak pernah ditampilkan sendiri (geser manual):
-        // di Artists berhenti pas tab Artists di tepi kanan, di Local diam, tab lain kembali ke awal.
+        // Local dan Artists selalu di posisi yang sama dari mana pun (Artists yang melebar pas di tepi kanan),
+        // tab lain kembali ke awal.
         var openedProfile by remember { mutableStateOf(false) }
         val tabRow = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
         val artistsTab = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -846,8 +847,12 @@ fun SimpLibraryScreen(
             }
             val target = when (LibraryFilter.values()[pager.currentPage]) {
                 LibraryFilter.ARTISTS -> artistsEnd
-                // Di Local baris diam, kecuali tadi digeser sampai profil.
-                LibraryFilter.DEVICE -> if (tabScroll.value > artistsEnd + with(density) { 40.dp.roundToPx() }) artistsEnd else tabScroll.value
+                // Di Local tab Artists belum melebar (tanpa ikon shuffle): sisakan 30dp itu di kanan,
+                // supaya posisinya sama dengan di Artists dan profil mengintip sedikit.
+                LibraryFilter.DEVICE -> if (row == null || artists == null) tabScroll.value else {
+                    val right = row.localPositionOf(artists, androidx.compose.ui.geometry.Offset.Zero).x + artists.size.width
+                    (right + tabScroll.value + with(density) { 32.dp.toPx() } - row.size.width).toInt().coerceIn(0, tabScroll.maxValue)
+                }
                 else -> 0
             }
             if (target != tabScroll.value) tabScroll.animateScrollTo(target, androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing))

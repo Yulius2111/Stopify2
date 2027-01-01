@@ -537,6 +537,7 @@ fun SimpMusicApp(
         }
         val audio = found ?: return false
         player.setFallback(track.id, second)
+        player.setBackup(track.id, true)
         statusLog = "Memutar '${track.name}' dari YouTube ${if (second) 2 else 1}"
         player.playTrack(track, audio.url, "", null)
         return true
@@ -544,6 +545,7 @@ fun SimpMusicApp(
 
     suspend fun startStream(track: SpotifyTrack, forceFreshToken: Boolean): Boolean {
         player.setFallback(track.id, false)
+        player.setBackup(track.id, false)
         if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri)) {
             statusLog = "Playing '${track.name}'"
             player.playTrack(track, track.uri, "", null)
@@ -775,6 +777,8 @@ fun SimpMusicApp(
             }
             statusLog = "Memutar '${track.name}' dari YouTube"
             player.setFallback(track.id, fallback)
+            // Suara yang dipilih lewat tombol ganti tetap boleh diganti lagi.
+            player.setBackup(track.id, fallback || (videoId != null && player.isBackup(track.id)))
             player.playTrack(track, found.url, "", null)
             if (resumeAt > 0) player.seekTo(resumeAt)
             // Baru dijadikan default kalau suaranya benar-benar bisa dimuat.
@@ -1132,6 +1136,7 @@ fun SimpMusicApp(
                 val n = next ?: return@launch
                 val local = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(n.id)
                 player.setFallback(n.id, false)
+                player.setBackup(n.id, false)
                 var url: String? = if (com.shashwat.stopify.data.LocalMusic.isLocal(n.uri)) n.uri
                 else if (local != null) android.net.Uri.fromFile(local).toString()
                 else com.shashwat.stopify.data.YtFiles.uriFor(appContext, n.id)?.toString()
@@ -1157,7 +1162,10 @@ fun SimpMusicApp(
                         }
                     }
                     url = found?.url
-                    if (url != null) player.setFallback(n.id, second)
+                    if (url != null) {
+                        player.setFallback(n.id, second)
+                        player.setBackup(n.id, true)
+                    }
                 }
                 val ready = url ?: return@launch
                 // Selagi dicari, lagu sudah ganti atau lagu ini dikeluarkan dari antrean: batal.

@@ -12,8 +12,8 @@ android {
         applicationId = "com.shashwat.stopify"
         minSdk = 24
         targetSdk = 36
-        versionCode = 319
-        versionName = "319"
+        versionCode = 321
+        versionName = "321"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
