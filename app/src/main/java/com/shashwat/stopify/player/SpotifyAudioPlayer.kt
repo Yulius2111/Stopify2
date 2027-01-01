@@ -198,6 +198,9 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         val drmConfiguration = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
             .setLicenseUri(Uri.parse(WIDEVINE_LICENSE_URL))
             .setLicenseRequestHeaders(drmHeaders)
+            // Tiap lagu punya kunci sendiri. Tanpa ini sesi DRM lagu sebelumnya dipakai ulang,
+            // lalu macet begitu bagian awal yang tidak terenkripsi (sekitar 10 detik) habis.
+            .setMultiSession(true)
             .build()
         // Diputar dari internet (bukan file di HP): beri tanda di notifikasi.
         val isOnline = effectiveAudioUri.scheme.equals("http", true) || effectiveAudioUri.scheme.equals("https", true)

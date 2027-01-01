@@ -65,6 +65,8 @@ fun TrackOptionsMenu(
     val downloadManager = remember { StopifyDownloadManager.getInstance(context) }
     val downloadedSet by downloadManager.downloadedTrackIds.collectAsState()
     val effectivelyDownloaded = isDownloaded ?: downloadedSet.contains(track.id)
+    val downloadJobs by downloadManager.jobs.collectAsState()
+    val activeJob = downloadJobs.firstOrNull { it.track.id == track.id && it.state != com.shashwat.stopify.data.DownloadState.FAILED }
     val coroutineScope = rememberCoroutineScope()
 
     PrismSheet(onDismiss = onDismissRequest) {
@@ -130,13 +132,22 @@ fun TrackOptionsMenu(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
 
+            // 5. Download / Remove Download
             TrackOptionRow(
-                title = "Download Spotify",
-                icon = Icons.Rounded.Download,
-                iconTint = androidx.compose.ui.graphics.Color(0xFF1DB954),
+                title = when {
+                    effectivelyDownloaded -> "Remove Download"
+                    activeJob != null -> "Cancel Download (${(activeJob.progress * 100).toInt()}%)"
+                    else -> "Download Spotify"
+                },
+                icon = if (effectivelyDownloaded) Icons.Rounded.FileDownloadDone else Icons.Rounded.Download,
+                iconTint = if (effectivelyDownloaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = {
                     onDismissRequest()
-                    com.shashwat.stopify.data.SpotifyDownload.start(context, track)
+                    if (onToggleDownload != null) {
+                        onToggleDownload()
+                    } else {
+                        downloadManager.toggleDownload(track)
+                    }
                 }
             )
 
