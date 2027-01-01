@@ -50,6 +50,19 @@ object Liked {
         return if (named.name.isBlank()) null else ListenBrainz.key(named.name, named.artist)
     }
 
+    /** Entri tanpa ID Spotify diganti ID yang ketemu. Nama dan waktu love tetap. */
+    fun upgrade(context: Context, old: SpotifyTrack, found: SpotifyTrack) {
+        val all = ids(context)
+        if (old.id !in all) return
+        val meta = json(context, META)
+        val entry = meta.optJSONObject(old.id) ?: JSONObject().put("name", old.name)
+            .put("artist", old.artist).put("at", System.currentTimeMillis())
+        entry.put("id", found.id).put("uri", found.uri).put("album", found.album)
+            .put("coverUrl", found.coverUrl ?: old.coverUrl.orEmpty()).put("durationMs", found.durationMs)
+        meta.put(found.id, entry)
+        prefs(context).edit().putString(META, meta.toString()).putStringSet(SET, all - old.id + found.id).apply()
+    }
+
     /** Sekali saja: salin lagu dari Spotify ke catatan aplikasi. */
     fun adopt(context: android.content.SharedPreferences, tracks: List<SpotifyTrack>) {
         val meta = runCatching { JSONObject(context.getString(META, "{}").orEmpty()) }.getOrDefault(JSONObject())

@@ -21,6 +21,26 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 333
+- Ketuk label ke Spotify tetapi tidak ketemu: lewati YouTube pilihan, cari YouTube 2 lalu YouTube 1. Pilihan tidak dihapus; putar otomatis tidak berubah.
+- ZIP berisi file update 328 sampai 333.
+
+### 332
+- Ketuk label YouTube ke Spotify: YouTube tetap bunyi selama dicari. Tidak ketemu = tidak dimuat ulang dan tidak di-skip.
+- ZIP berisi file update 328 sampai 332.
+
+### 331
+- Lagu berikutnya: token Spotify diperbarui dan dicoba lagi sebelum pindah ke cadangan.
+- Baris Recently played di Library ikut mencari di Spotify untuk lagu tanpa ID.
+- Tanda Liked/Recent/Most disimpan, tetap ada sesudah aplikasi ditutup.
+- Saat ID Spotify ketemu, YouTube pilihan dan link sementara ikut pindah ke ID itu.
+- ZIP berisi file update 328 sampai 331.
+
+### 330
+- Urutan putar: file HP, Spotify, link sementara, YouTube pilihanmu, YouTube 2, YouTube 1.
+- Liked, Recent, Most Played tanpa ID Spotify: cek Liked/Recent, lalu cari di Spotify (selisih durasi maks. 30 detik, pilih terdekat). Di Liked, ID yang ketemu disimpan.
+- ZIP berisi file update 328 sampai 330.
+
 ### 322
 - Batas loading Spotify sebelum pindah ke cadangan YouTube: 10 detik menjadi 15 detik.
 - ZIP berisi update 320 sampai 322.

@@ -80,6 +80,13 @@ object YtDownload {
             ?: VideoPick.proven(context, track)
             ?: com.shashwat.stopify.ui.player.AiLinks.find(track)
 
+    /** Sama seperti [linkFor], tetapi video [skip] (pilihanmu) tidak dipakai. */
+    suspend fun linkWithout(context: Context, track: SpotifyTrack, skip: String?): String? =
+        VideoPick.saved(context, track)?.takeIf { it != skip }
+            ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(track)?.id?.takeIf { it != skip }
+            ?: VideoPick.proven(context, track)?.takeIf { it != skip }
+            ?: com.shashwat.stopify.ui.player.AiLinks.find(track)?.takeIf { it != skip }
+
     fun start(context: Context, track: SpotifyTrack) {
         val app = context.applicationContext
         val client = StopifyDownloadManager.getInstance(app).client

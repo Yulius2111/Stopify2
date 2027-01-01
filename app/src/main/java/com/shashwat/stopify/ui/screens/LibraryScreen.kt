@@ -154,6 +154,7 @@ fun SimpLibraryScreen(
     homeData: com.shashwat.stopify.data.SpotifyHomeData? = null,
     onRefresh: () -> Unit = {},
     onOpenRecents: () -> Unit = {},
+    onPlayRecentRow: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> },
     onOpenMostPlayed: () -> Unit = {},
     onPlayLocal: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> },
     onOnlineSearch: (String) -> Unit = {},
@@ -714,7 +715,7 @@ fun SimpLibraryScreen(
                                     track = t,
                                     isPlaying = isCurrent && playbackState.isPlaying,
                                     isCurrentTrack = isCurrent,
-                                    onClick = { onPlayLocal(recentTracks, recentTracks.indexOf(t)) },
+                                    onClick = { onPlayRecentRow(recentTracks, recentTracks.indexOf(t)) },
                                     onMoreClick = { selectedOptionTrack = t },
                                     showCover = true
                                 )
