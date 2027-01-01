@@ -1,5 +1,8 @@
 package com.shashwat.stopify.ui.player
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.tween
@@ -98,9 +101,11 @@ function onYouTubeIframeAPIReady(){
 p=make('a',function(){ready=true;fit();if(want)load(want[0],want[1],want[2])});
 q=make('b',function(){spare=true;fit();if(later)prepare(later)});
 setInterval(function(){if(ready&&p.getVideoData)open();if(ready&&p.getVideoData)app.tick(p.getVideoData().video_id||'',p.getPlayerState(),p.getCurrentTime(),p.getDuration())},250)}
-function fit(){var d=window.devicePixelRatio||1,w=1280/d,h=720/d,s=Math.max(innerWidth/w,innerHeight/h);
-Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){f.style.width=w+'px';f.style.height=(h+240)+'px';f.style.transform='translate(-50%,-50%) scale('+s+')'});
-if(ready&&spare)stack()}
+var filled=true;
+function zoom(v){if(v===filled)return;filled=v;Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){f.style.transition='transform .2s ease,clip-path .2s ease'});fit()}
+function fit(){var d=window.devicePixelRatio||1,w=1280/d,h=720/d,s=(filled?Math.max:Math.min)(innerWidth/w,innerHeight/h);
+Array.prototype.forEach.call(document.querySelectorAll('iframe'),function(f){f.style.width=w+'px';f.style.height=(h+240)+'px';f.style.transform='translate(-50%,-50%) scale('+s+')';f.style.clipPath=filled?'none':'inset(120px 0px)'});
+if(ready&&spare&&!mixer&&!cross)stack()}
 onresize=fit;document.body.style.height='100vh'</script></body>"""
 
 // Disuntikkan ke dalam iframe YouTube: kartu / grid rekomendasi tidak pernah digambar.
@@ -192,6 +197,9 @@ internal fun YtVideoLayer(
     var paused by remember(track.id) { mutableStateOf(false) }
     var ended by remember(track.id) { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(false) }
+    // true = penuh, false = utuh. Bawaan video klip penuh, karaoke utuh.
+    var clipFill by remember { mutableStateOf(true) }
+    var karaokeFill by remember { mutableStateOf(false) }
     // Lagu pindah selagi video tampil dan linknya sudah siap: video langsung main dengan suaranya.
     var fresh by remember(track.id) { mutableStateOf(ready != null || (revealed && !karaokeOn && !preferred.isNullOrEmpty())) }
     // Sudah siap di pemutar cadangan: langsung video ke video, tanpa cover berputar.
@@ -657,6 +665,9 @@ internal fun YtVideoLayer(
     }
     // Dikirim ulang tiap ganti video, supaya kedua pemutar memakai nilai yang sama.
     LaunchedEffect(boost, tick.id) { js("gain(${videoGain(boost)})") }
+    val karaokeShown = karaokeOn && karaokeId != null
+    LaunchedEffect(karaokeShown, clipFill, karaokeFill, tick.id) { js("zoom(${if (karaokeShown) karaokeFill else clipFill})") }
+    LaunchedEffect(karaokeOn) { if (!karaokeOn) karaokeFill = false }
 
     var scrub by remember(track.id) { mutableStateOf<Float?>(null) }
     LaunchedEffect(showControls, scrub == null, boost, isFavorite) {
@@ -699,6 +710,22 @@ internal fun YtVideoLayer(
                     else player.seekTo((player.playbackState.value.currentPositionMs + jump * 1000).coerceAtLeast(0L))
                 }
             )
+        }.pointerInput(karaokeShown) {
+            // Dua jari: renggangkan = penuh, cubit = utuh. Terpasang terakhir supaya didahulukan.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                var scale = 1f
+                do {
+                    val event = awaitPointerEvent()
+                    if (event.changes.count { it.pressed } > 1) {
+                        scale *= event.calculateZoom()
+                        if (scale > 1.08f || scale < 0.92f) {
+                            if (karaokeShown) karaokeFill = scale > 1f else clipFill = scale > 1f
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
+                } while (event.changes.any { it.pressed })
+            }
         })
         AnimatedVisibility(dimming, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), fadeIn(), fadeOut()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

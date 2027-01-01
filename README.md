@@ -21,6 +21,14 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 257
+- Video klip dan karaoke sama-sama bisa dicubit: renggangkan = penuh, cubit = utuh. Bawaan video klip penuh, karaoke utuh.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-257).
+
+### 256
+- Video karaoke bawaan tampil utuh (tidak dipotong). Renggangkan dua jari = penuh, cubit = utuh lagi. Video biasa tetap penuh.
+- ZIP berisi file update sejak source versi 250 (kumulatif 251-256).
+
 ### 255
 - Mode karaoke: tombol di kiri toggle mencari ulang karaoke (bukan video), menampilkan pilihan, dan video yang dipilih mulai dari awal.
 - ZIP berisi file update sejak source versi 250 (kumulatif 251-255).
