@@ -33,6 +33,8 @@ button svg{width:1em;height:1em;fill:currentColor;display:block;margin:auto}
 let album=[],kotak=[],hidup=false,N=0;
 let L=null; // null = tegak; landscape: {w,h,cx,cy,rd} dalam dp
 let kotor=true,jejak='',warna='';
+// tegak di layar lebar (tablet): kotak diperkecil mengikuti tinggi layar; landscape punya ukuran sendiri
+const Z=()=>L?1:Math.min(1,(innerHeight||800)*360/(innerWidth||360)/800);
 const simpanan=new Map(),BATAS=30; // kotak yang sudah jadi, dipakai ulang antar buka
 const $=s=>document.querySelector(s),app=$('#app'),TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),ease=k=>k*k*(3-2*k),lerp=(a,b,k)=>a+(b-a)*k;
@@ -283,8 +285,8 @@ if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
 }
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 function render(){
-  const u=clamp(t,0,1),k=ease(clamp(u/.85,0,1)),a=ease(clamp((u-.08)/.92,0,1));
-  const HT=(innerHeight||800)*360/(innerWidth||360),cy=HT*.165,r=lerp(L?L.rd/L.s:207,RP,k),skala=r/RP;
+  const z_=Z(),u=clamp(t,0,1),k=ease(clamp(u/.85,0,1)),a=ease(clamp((u-.08)/.92,0,1));
+  const HT=(innerHeight||800)*360/(innerWidth||360),cy=HT*.165,r=lerp(L?L.rd/L.s:207,RP*z_,k),skala=r/RP;
   // landscape: titik 0,0 = pusat piringan asli; kotak aktif berhenti di X1,Y1
   const X1=L?(LK*L.s/2+24-L.cx)/L.s:0,Y1=L?(L.cy-L.h/2)/L.s:0;
   const poros=cy+143.64;
@@ -296,8 +298,9 @@ function render(){
     const d=f-j,ad=Math.abs(d),m=Math.min(ad,1),s=Math.sign(d);
     let x=-s*(m*178+Math.max(ad-1,0)*34),y=-20,z=-ease(m)*170,sc=1-ease(m)*.12,op=1,miring=1,buka=0;
     if(L){x=X1-s*(m*250+Math.max(ad-1,0)*170);y=Y1}
+    else{x*=z_;y=155-175*z_;sc*=z_}
     if(j===aktif){
-      if(u<1){x=lerp(L?0:46.8,x,k);y=lerp(L?0:155-cy,L?Y1:-20,k);sc=skala*lerp(1,sc,k);miring=k;buka=1-a;op=clamp(u*4,0,1)}
+      if(u<1){x=lerp(L?0:46.8,x,k);y=lerp(L?0:155-cy,y,k);sc=skala*lerp(1,sc/z_,k);miring=k;buka=1-a;op=clamp(u*4,0,1)}
       o.g.visible=true;o.badan.visible=u>.005;
     }else{o.badan.visible=true;sc*=ease(clamp((u-.6)/.4,0,1));o.g.visible=sc>.01&&ad<(L?3.5:2.5)}
     const goyang=j===Math.round(f)?Math.max(0,1-2*ad)*ease(u):0;
@@ -349,13 +352,13 @@ function geser(dx){
   if(!drag)return;
   if(!drag.moved){drag.moved=true;vt=vf=0}
   if(drag.tutup)t=clamp(drag.t+(drag.t<.001?Math.abs(dx):L?dx:-dx)/(L?260:300),0,1); // tutup mengikuti jari
-  else{let n=drag.f-dx/(L?250*L.s:155);if(n<0)n*=.3;if(n>N-1)n=N-1+(n-N+1)*.3;f=n}
+  else{let n=drag.f-dx/(L?250*L.s:155*Z());if(n<0)n*=.3;if(n>N-1)n=N-1+(n-N+1)*.3;f=n}
 }
 function lepas(v){
   if(!drag)return;const g=drag;drag=null;
   if(g.tutup){vt=clamp((g.t<.001?Math.abs(v):L?v:-v)/600,-.9,.9);ke(t+vt*.2>.45?1:0,true)}
   else{
-    const laju=clamp(-v/(L?250*L.s:155),-11,11);
+    const laju=clamp(-v/(L?250*L.s:155*Z()),-11,11);
     const tuju=clamp(Math.round(f+laju*.6),0,N-1),jarak=tuju-f;
     ke(tuju);vf=0;
     const tau=jarak*laju>0?clamp(jarak/laju,.25,1.1):.25;
@@ -365,7 +368,7 @@ function lepas(v){
 function ketuk(x,y){
   if(t<.9)return;
   if(L){if(x>LK*L.s+24)ke(tf+1);else putar(Math.round(f));return}
-  if(y<340){if(Math.abs(x-180)>110)ke(tf+(x>180?1:-1));else putar(Math.round(f))}
+  if(y<340*Z()){if(Math.abs(x-180)>110*Z())ke(tf+(x>180?1:-1));else putar(Math.round(f))}
   else luruskan();
 }
 const tutup=()=>{roda=null;drag=null;tf=f=aktif;vf=0;tt=0};

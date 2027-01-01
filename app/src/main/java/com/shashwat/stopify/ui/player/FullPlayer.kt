@@ -539,6 +539,13 @@ fun SimpFullPlayer(
         } while (true)
     }
 
+    // Layar tetap menyala hanya di pemutar utama, tegak maupun landscape (tablet).
+    val screen = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(screen, videoMode) {
+        if (!videoMode) screen.keepScreenOn = true
+        onDispose { if (!videoMode) screen.keepScreenOn = false }
+    }
+
     // Landscape gets the record-player layout; portrait keeps the layout below.
     if (sideways) {
         Box(modifier) {
@@ -584,13 +591,6 @@ fun SimpFullPlayer(
             LyricsSheets()
         }
         return
-    }
-
-    // Layar tetap menyala selama pemutar tegak ini tampil saja.
-    val screen = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(screen) {
-        screen.keepScreenOn = true
-        onDispose { screen.keepScreenOn = false }
     }
 
     // 0 = antrian tertutup, 1 = terbuka penuh; di antaranya mengikuti jari

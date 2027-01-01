@@ -8,7 +8,32 @@
 5. `.github/workflows/build.yml` selalu disertakan dalam ZIP.
 6. README ini diperbarui di setiap update; catatan lama tidak dihapus.
 
+## Catatan abadi: perangkat (jangan dihapus)
+Aplikasi dipakai di **dua perangkat**, dan setiap perubahan harus cocok di keduanya:
+1. **Tecno Spark 30C** (HP, layar memanjang, dipakai tegak maupun landscape).
+2. **Tecno MegaPad 11** (tablet, layar jauh lebih lebar, dipakai tegak maupun landscape).
+
+Yang wajib dicek setiap mengubah tampilan atau pemutar:
+- Ukuran mengikuti lebar **dan** tinggi layar, jangan hanya lebar.
+- Tegak dan landscape dua-duanya, termasuk cover 3D.
+- Layar selalu menyala hanya di pemutar utama (tegak dan landscape).
+- Tetap ringan di Spark 30C.
+
 ## Catatan update (kumulatif)
+
+### 238
+- Layar tidak lagi tidur sendiri di pemutar utama landscape (tablet). Berlaku hanya di pemutar utama.
+- Catatan abadi dua perangkat ditambahkan.
+
+### 237
+- Prioritas Download Spotify di scan peta artis dibatalkan.
+
+### 236
+- Kode Download YT kembali seperti semula; Download Spotify punya jalur sendiri.
+
+### 232-235
+- Menu titik tiga pemutar: Download Spotify dan Download YT. Tab Local punya daftar Download Spotify.
+- Cover 3D disesuaikan untuk tablet.
 
 ### 225
 - Rak CD disiapkan saat aplikasi dibuka, dan cover kecil disimpan di HP supaya pembukaan pertama lebih cepat.

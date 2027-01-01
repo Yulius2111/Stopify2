@@ -221,6 +221,7 @@ private fun TrackMenu(track: SpotifyTrack, onAddToPlaylist: () -> Unit) {
             entry("Add to Queue") { enqueue(false) }
             entry("Add to Playlist", onAddToPlaylist)
             entry(if (favorite) "Remove from Favourite" else "Add to Favourite") { SpotifyLink.onLike(track, !favorite) }
+            entry("Download Spotify") { com.shashwat.stopify.data.SpotifyDownload.start(context, track) }
             entry("Download YT") { YtDownload.choose(context, track) }
             if (track.id in downloaded) entry("Remove Download") { downloads.toggleDownload(track) }
         }

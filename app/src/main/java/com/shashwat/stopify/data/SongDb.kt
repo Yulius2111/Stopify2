@@ -155,6 +155,15 @@ object SongDb {
         return db.keys().asSequence().map { it to db.getJSONObject(it) }.filter { it.second.optBoolean("here") }.toList()
     }
 
+    /** Unduhan Spotify dihapus: buang juga dari database. */
+    fun forget(context: Context, uri: String) {
+        val db = read(context)
+        val gone = db.keys().asSequence().toList().filter { db.getJSONObject(it).optString("uri") == uri }
+        if (gone.isEmpty()) return
+        gone.forEach { db.remove(it); cover(context, it).delete() }
+        write(context, db)
+    }
+
     fun pending(context: Context) = songs(context).filter { !it.second.optBoolean("parsed") }
 
     private fun norm(text: String) = text.lowercase().replace(Regex("[^a-z0-9]"), "")
@@ -297,6 +306,7 @@ object SongDb {
         val present = mutableSetOf<String>()
         db.keys().forEach { db.getJSONObject(it).put("here", false) }
         var added = 0
+
         val copies = mutableMapOf<String, MutableList<String>>()
         for (f in found) {
             var key = known["${f.uri}|${f.size}|${f.modified}"]
@@ -331,6 +341,31 @@ object SongDb {
             entry.put("uri", f.uri.toString()).put("size", f.size).put("modified", f.modified).put("here", true).put("uris", JSONArray(copies.getValue(key)))
             db.put(key, entry)
             if (entry.optBoolean("art")) cacheCover(context, key, f.uri)
+        }
+        // Folder Download Spotify ikut discan, tanpa prioritas atas lagu dari HP.
+        val downloads = StopifyDownloadManager.getInstance(context)
+        downloads.loadDownloadedTracks()
+        for (track in downloads.downloadedTracks.value) {
+            val audio = downloads.getDownloadedAudioFile(track.id) ?: continue
+            val size = audio.length()
+            val modified = audio.lastModified() / 1000
+            val key = known["${track.uri}|$size|$modified"]
+                ?: runCatching { sha(context, Uri.fromFile(audio)) }.getOrNull() ?: continue
+            present.add(key)
+            val entry = db.optJSONObject(key) ?: JSONObject().also {
+                added++
+                it.put("artist", track.artist).put("title", track.name)
+                    .put("file", "${track.artist} - ${track.name}").put("parsed", true)
+            }
+            val saved = File(audio.parentFile, "cover.jpg")
+            val target = cover(context, key)
+            if (!target.exists() && saved.exists()) runCatching {
+                target.parentFile!!.mkdirs()
+                saved.copyTo(target)
+            }
+            entry.put("uri", track.uri).put("size", size).put("modified", modified).put("here", true)
+                .put("art", target.exists()).put("uris", JSONArray().put(track.uri))
+            db.put(key, entry)
         }
         db.keys().asSequence().toList().filter { it !in present }.forEach {
             db.remove(it)

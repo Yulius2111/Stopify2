@@ -35,6 +35,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
@@ -68,6 +71,8 @@ import com.shashwat.stopify.ui.components.SimpArtistCircleCard
 import com.shashwat.stopify.ui.components.SimpSquareCard
 import java.util.Calendar
 
+private const val SPOTIFY_TAB = "spotify:downloads"
+
 /** Lagu di HP beserta tab foldernya; [header] adalah judul dan chip milik Library. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -88,20 +93,30 @@ fun DeviceMusicList(
         if (!allowed) askPermission.launch(LocalMusic.permission) else localSongs = LocalMusic.load(context)
     }
 
-    // "" = All (selalu ada); selain itu path folder.
+    val downloads = remember { com.shashwat.stopify.data.StopifyDownloadManager.getInstance(context) }
+    val spotifySongs by downloads.downloadedTracks.collectAsState()
+    // Buang dari daftar yang filenya sudah tidak ada.
+    LaunchedEffect(rescan, LibraryScan.running) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { downloads.loadDownloadedTracks() }
+    }
+
+    // "" = All (selalu ada); SPOTIFY_TAB = unduhan Spotify; selain itu path folder.
     var folder by rememberSaveable { mutableStateOf("") }
     val folders = remember(localSongs) {
         localSongs.mapNotNull { LocalMusic.folders[it.uri] }.distinct()
             .sortedBy { it.substringAfterLast('/').lowercase() }
     }
-    val selected = folder.takeIf { it in folders }.orEmpty()
-    val shown = remember(localSongs, selected, query) {
+    val selected = folder.takeIf { it == SPOTIFY_TAB || it in folders }.orEmpty()
+    val spotifyTab = selected == SPOTIFY_TAB && query.isBlank()
+    val shown = remember(localSongs, spotifySongs, selected, query) {
         // Saat mencari: semua folder, dan "-" atau "_" di nama file dianggap spasi.
         fun plain(text: String) = text.lowercase().replace(Regex("[_\\-.\\s]+"), " ")
         val words = plain(query).split(" ").filter { it.isNotEmpty() }
-        localSongs.filter { song ->
-            if (words.isEmpty()) selected.isEmpty() || LocalMusic.folders[song.uri] == selected
-            else plain("${song.name} ${song.artist}").let { text -> words.all { it in text } }
+        fun matches(song: SpotifyTrack) = plain("${song.name} ${song.artist}").let { text -> words.all { it in text } }
+        when {
+            words.isNotEmpty() -> spotifySongs.filter(::matches) + localSongs.filter(::matches)
+            selected == SPOTIFY_TAB -> spotifySongs.sortedBy { it.name.lowercase() }
+            else -> localSongs.filter { selected.isEmpty() || LocalMusic.folders[it.uri] == selected }
         }
     }
     val listState = rememberLazyListState()
@@ -115,9 +130,14 @@ fun DeviceMusicList(
             Modifier.fillMaxWidth().horizontalScroll(folderScroll).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            (listOf("") + folders).forEach { path ->
+            (listOf(SPOTIFY_TAB, "") + folders).forEach { path ->
                 FolderTab(
-                    label = if (path.isEmpty()) "All" else path.substringAfterLast('/'),
+                    label = when (path) {
+                        SPOTIFY_TAB -> "Download Spotify"
+                        "" -> "All"
+                        else -> path.substringAfterLast('/')
+                    },
+                    color = if (path == SPOTIFY_TAB) Color(0xFF1DB954) else null,
                     selected = path == selected,
                     onClick = {
                         folder = path
@@ -138,25 +158,32 @@ fun DeviceMusicList(
         ) {
             item(key = "info") {
                 Column(Modifier.padding(top = 16.dp)) {
-                    if (!allowed) {
+                    if (!allowed && !spotifyTab) {
                         Button(onClick = { askPermission.launch(LocalMusic.permission) }) { Text("Izinkan akses musik") }
                     } else {
                         Text(
-                            if (localSongs.isEmpty()) "Belum ada file musik." else "${shown.size} lagu",
+                            if (shown.isEmpty() && query.isBlank()) {
+                                if (spotifyTab) "Belum ada unduhan Spotify." else "Belum ada file musik."
+                            } else "${shown.size} lagu",
                             style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant
                         )
                     }
                 }
             }
-            if (allowed && localSongs.isNotEmpty()) {
-                itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
-                    SongRow(track = t, onClick = { onPlayLocal(shown, i) })
-                }
+            itemsIndexed(shown, key = { _, t -> t.uri }) { i, t ->
+                SongRow(
+                    track = t,
+                    onClick = { onPlayLocal(shown, i) },
+                    onDelete = if (!spotifyTab) null else { {
+                        downloads.deleteDownload(t.id)
+                        com.shashwat.stopify.data.SongDb.forget(context, t.uri)
+                    } }
+                )
             }
         }
         Column(Modifier.onSizeChanged { headerHeight = it.height }.padding(horizontal = PrismTokens.Space.gutter)) {
             header()
-            if (query.isBlank() && allowed && localSongs.isNotEmpty()) folderRow()
+            if (query.isBlank()) folderRow()
         }
         DragScroller(listState, Modifier.align(Alignment.TopEnd).padding(top = topInset + 60.dp, bottom = 180.dp))
     }
@@ -165,7 +192,7 @@ fun DeviceMusicList(
 /** Baris lagu polos tanpa nomor: cover, judul, artis. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
+private fun SongRow(track: SpotifyTrack, onClick: () -> Unit, onDelete: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -215,27 +242,51 @@ private fun SongRow(track: SpotifyTrack, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (onDelete != null) {
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "Opsi", tint = scheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Play Next") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                        onClick = { enqueue(true) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Hapus") },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
     }
-        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Putar selanjutnya") }, onClick = { enqueue(true) })
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Masukkan ke antrean akhir") }, onClick = { enqueue(false) })
+        if (onDelete == null) {
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Putar selanjutnya") }, onClick = { enqueue(true) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Masukkan ke antrean akhir") }, onClick = { enqueue(false) })
+            }
         }
     }
 }
 
 @Composable
-private fun FolderTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun FolderTab(label: String, selected: Boolean, color: Color? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(
         Modifier
             .height(36.dp)
             .clip(CircleShape)
-            .background(if (selected) Color(0xFF2493FF) else scheme.surfaceContainerHigh.copy(alpha = 0.85f))
+            .background(if (selected) color ?: Color(0xFF2493FF) else scheme.surfaceContainerHigh.copy(alpha = 0.85f))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) Color.White else scheme.onSurfaceVariant, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) Color.White else color ?: scheme.onSurfaceVariant, maxLines = 1)
     }
 }
 

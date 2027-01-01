@@ -144,7 +144,9 @@ internal fun VinylLandscapePlayer(
         // Rak CD mendatar: halaman 3D yang sama, baru diatur untuk landscape saat layar ini dipakai.
         val layout = "{w:${maxWidth.value},h:${maxHeight.value},cx:${cx.value},cy:${cy.value},rd:${(u * 0.572f).value}}"
         LaunchedEffect(layout, shelfKey, shelf.visible) {
-            if (!shelf.visible) { kotlinx.coroutines.delay(300); shelf.layout(layout); shelf.prepare() }
+            kotlinx.coroutines.delay(300)
+            shelf.layout(layout)
+            if (!shelf.visible) shelf.prepare()
         }
         LaunchedEffect(shelf.visible, trackId) {
             do {

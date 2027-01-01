@@ -69,13 +69,20 @@ private object Peta {
     /** uri lagu -> sha, untuk menandai lagu yang sedang diputar di peta. */
     private var shaByUri: Map<String, String> = emptyMap()
 
+    /** uri -> lagu yang filenya ada: lagu HP dan unduhan Spotify. */
+    private suspend fun onPhone(context: Context, uris: List<String>): Map<String, SpotifyTrack> {
+        val local = LocalMusic.recent(context, uris.filter { LocalMusic.isLocal(it) })
+        val saved = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(context).downloadedTracks.value
+        return (local + saved).associateBy { it.uri }
+    }
+
     /** Memutar daftar lagu artis di player utama. */
     fun play(context: Context, shas: String, index: Int) {
         scope.launch {
             val wanted = JSONArray(shas)
             val db = withContext(Dispatchers.IO) { SongDb.read(context) }
             val uris = (0 until wanted.length()).map { db.optJSONObject(wanted.getString(it))?.optString("uri") }
-            val local = LocalMusic.recent(context, uris.filterNotNull()).associateBy { it.uri }
+            val local = onPhone(context, uris.filterNotNull())
             val picked = uris.map { uri -> uri?.let { local[it] } }
             val tracks = picked.filterNotNull()
             val start = tracks.indexOf(picked.getOrNull(index))
@@ -110,14 +117,14 @@ private object Peta {
         val shas = runCatching { JSONArray(answer.await()) }.getOrElse { return emptyList() }
         val db = withContext(Dispatchers.IO) { SongDb.read(context) }
         val uris = (0 until shas.length()).mapNotNull { db.optJSONObject(shas.getString(it))?.optString("uri") }
-        val local = LocalMusic.recent(context, uris).associateBy { it.uri }
+        val local = onPhone(context, uris)
         return uris.mapNotNull { local[it] }.also { found -> session.addAll(found.map { it.uri }) }
     }
 
     fun playAround(context: Context, sha: String) {
         scope.launch {
             val uri = withContext(Dispatchers.IO) { SongDb.read(context).optJSONObject(sha)?.optString("uri") }
-            val first = LocalMusic.recent(context, listOfNotNull(uri)).firstOrNull { it.uri == uri }
+            val first = uri?.let { onPhone(context, listOf(it))[it] }
             if (first != null) {
                 newSession()
                 session.add(first.uri)

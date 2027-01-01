@@ -130,50 +130,17 @@ fun TrackOptionsMenu(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
 
-            // 1. Play Next
             TrackOptionRow(
-                title = "Play Next",
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                title = "Download Spotify",
+                icon = Icons.Rounded.Download,
+                iconTint = androidx.compose.ui.graphics.Color(0xFF1DB954),
                 onClick = {
                     onDismissRequest()
-                    onPlayNext()
+                    com.shashwat.stopify.data.SpotifyDownload.start(context, track)
                 }
             )
 
-            // 2. Add to Queue
-            TrackOptionRow(
-                title = "Add to Queue",
-                icon = Icons.Rounded.Queue,
-                onClick = {
-                    onDismissRequest()
-                    onAddToQueue()
-                }
-            )
-
-            // 3. Add to Playlist
-            TrackOptionRow(
-                title = "Add to Playlist",
-                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                onClick = {
-                    onDismissRequest()
-                    onAddToPlaylist()
-                }
-            )
-
-            // 4. Add to Favourite / Remove from Favourite
-            if (onToggleFavorite != null) {
-                TrackOptionRow(
-                    title = if (isFavorite) "Remove from Favourite" else "Add to Favourite",
-                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    iconTint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = {
-                        onDismissRequest()
-                        onToggleFavorite()
-                    }
-                )
-            }
-
-            // 5. Download YT: unduh di sini atau lewat Maglev, sesuai Pengaturan
+            // Unduh di sini atau lewat Maglev, sesuai Pengaturan
             TrackOptionRow(
                 title = "Download YT",
                 icon = Icons.Rounded.Download,
@@ -182,46 +149,6 @@ fun TrackOptionsMenu(
                     YtDownload.choose(context, track)
                 }
             )
-
-            // Unduhan lama di dalam aplikasi tetap bisa dihapus
-            if (effectivelyDownloaded) {
-                TrackOptionRow(
-                    title = "Remove Download",
-                    icon = Icons.Rounded.FileDownloadDone,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    onClick = {
-                        onDismissRequest()
-                        if (onToggleDownload != null) onToggleDownload() else downloadManager.toggleDownload(track)
-                    }
-                )
-            }
-
-            if (onFindLyrics != null) {
-                TrackOptionRow(
-                    title = "Find lyrics",
-                    icon = Icons.Rounded.Lyrics,
-                    onClick = {
-                        onDismissRequest()
-                        onFindLyrics()
-                    }
-                )
-            }
-
-            if (onOpenDevices != null) {
-                TrackOptionRow(
-                    title = "Play on another device",
-                    icon = Icons.Rounded.Devices,
-                    onClick = {
-                        onDismissRequest()
-                        onOpenDevices()
-                    }
-                )
-            }
-
-            // Hapus file dari HP, hanya untuk lagu lokal
-            if (LocalMusic.isLocal(track.uri)) {
-                DeleteFileRow(uri = track.uri, onDeleted = onDismissRequest)
-            }
         }
     }
 }

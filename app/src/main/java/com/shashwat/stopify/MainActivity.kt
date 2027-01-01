@@ -1179,8 +1179,10 @@ fun SimpMusicApp(
         val local = com.shashwat.stopify.data.LocalMusic.isLocal(start.uri)
         val startKey = songKey(start)
         // Satu jenis saja (offline atau online), tanpa lagu kembar.
+        val saved = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext)
+        val allOnPhone = tracks.all { com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) || saved.isDownloaded(it.id) }
         val playable = tracks.filter {
-            it.isPlayable && com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) == local &&
+            it.isPlayable && (allOnPhone || com.shashwat.stopify.data.LocalMusic.isLocal(it.uri) == local) &&
                 (it.uri == start.uri || songKey(it) != startKey)
         }.distinctBy { songKey(it) }
         val first = if (shuffle) playable.random() else playable.first { songKey(it) == startKey }

@@ -111,7 +111,7 @@ internal class ShelfState {
         js("ketuk($x,$y)")
     }
     fun close() {
-        if (!drawn) { visible = false; pending.clear() } // HTML belum tampil: kembali ke piringan asli
+        if (!drawn) { visible = false; pending.removeAll { it.startsWith("buka(") || it == "tekan()" } } // HTML belum tampil: kembali ke piringan asli
         js("tutup()")
     }
 
