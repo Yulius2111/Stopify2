@@ -94,7 +94,7 @@ fun FullScreenLyricsViewer(
     onStamp: (Int) -> Unit = {},
     startSync: Boolean = false
 ) {
-    val apple = lyrics?.let { l -> l.providerDisplayName == "Lyrics+" || l.providerDisplayName == "Unison" || l.lines.any { it.parts.isNotEmpty() } } == true
+    val apple = lyrics?.isTimed() == true
     val scheme = MaterialTheme.colorScheme
     val themePrimary = scheme.primary
     val isDark = apple || LocalIsDark.current

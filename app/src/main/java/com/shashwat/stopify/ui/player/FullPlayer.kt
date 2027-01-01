@@ -440,7 +440,9 @@ fun SimpFullPlayer(
         choice == "color" -> colorLyrics
         else -> plusLyrics ?: colorLyrics
     }
-    val plusActive = shown != null && shown !== colorLyrics
+    val fromPlus = shown != null && shown !== colorLyrics
+    // Tampilan Lyrics+ jadi default untuk lirik berwaktu (per kata atau per kalimat) dari sumber mana pun.
+    val plusActive = shown?.isTimed() == true
     val lyricsOffset = offsetFor(shown)
     if (videoMode) {
         Box(Modifier.zIndex(10f)) {
@@ -521,7 +523,7 @@ fun SimpFullPlayer(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
-                onStamp = { if (plusActive) takeOwn() else stampLine(it) }
+                onStamp = { if (fromPlus) takeOwn() else stampLine(it) }
             )
         }
     }
@@ -595,7 +597,7 @@ fun SimpFullPlayer(
                 onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = { onSeekTo((it - lyricsOffset).coerceAtLeast(0L)) },
-                onStamp = { if (plusActive) takeOwn() else stampLine(it) },
+                onStamp = { if (fromPlus) takeOwn() else stampLine(it) },
                 offsetMs = lyricsOffset,
                 onOffset = { setOffset(it) },
                 onCollapse = onCollapse,

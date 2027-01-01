@@ -40,3 +40,9 @@ internal fun AppleBackdrop(coverUrl: String?, modifier: Modifier = Modifier) {
     }
 }
 
+
+/** Lirik berwaktu lengkap; teks biasa atau yang baru sebagian disinkron tetap mode biasa. */
+internal fun com.shashwat.stopify.data.SpotifyColorLyrics.isTimed(): Boolean {
+    val sung = lines.filter { it.words.isNotBlank() }
+    return syncType != "UNSYNCED" && sung.none { it.startTimeMs == Long.MAX_VALUE } && sung.any { it.startTimeMs > 0L }
+}

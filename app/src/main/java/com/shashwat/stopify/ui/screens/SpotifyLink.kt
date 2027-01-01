@@ -285,10 +285,11 @@ object SpotifyLink {
                 }
                 return '';
             }
-            // ID lagu yang menempel di baris yang diketuk; berhenti kalau kotaknya sudah memuat lagu lain.
+            // ID lagu yang menempel di baris yang diketuk; berhenti kalau kotaknya sudah memuat lagu lain
+            // atau sudah lebih besar dari satu baris/kartu.
             function idIn(el) {
-                for (var i = 0; el && el !== document.body && i < 6; i++, el = el.parentElement) {
-                    var found = (el.outerHTML.match(/(spotify:track:|\/track\/)[A-Za-z0-9]{22}/g) || [])
+                for (var i = 0; el && el !== document.body && i < 10 && el.offsetHeight <= 320; i++, el = el.parentElement) {
+                    var found = (el.outerHTML.match(/(spotify(:|%3A)track(:|%3A)|\/track\/)[A-Za-z0-9]{22}/gi) || [])
                         .map(function(x) { return 'spotify:track:' + x.slice(-22); });
                     if (found.length) {
                         return found.every(function(u) { return u === found[0]; }) ? found[0] : '';
@@ -296,13 +297,29 @@ object SpotifyLink {
                 }
                 return '';
             }
+            // Data lagu untuk ID yang diketuk; kalau web belum menyimpannya, dibaca dari barisnya.
+            function info(track, el) {
+                var known = (lists.search || []).filter(function(t) { return t.uri === track; });
+                if (known.length) return known;
+                for (var i = 0; el && el !== document.body && i < 10; i++, el = el.parentElement) {
+                    var lines = (el.innerText || '').split('\n').map(function(x) { return x.trim(); })
+                        .filter(function(x) { return x && x !== 'E'; });
+                    var img = el.querySelector('img');
+                    if (lines.length >= 2 && img) {
+                        return [{ uri: track, name: lines[0], artist: lines[1].replace(/^(song|lagu)\s*[•·]\s*/i, ''),
+                            album: '', cover: img.src, duration: 0 }];
+                    }
+                }
+                return [];
+            }
             window.addEventListener('click', function(event) {
                 var el = event.target;
                 if (!el || !el.closest) return;
                 var button = el.closest('button,[role="button"]');
                 var isPlay = !!button && (/^(play|putar)(\s|$)/i.test(button.getAttribute('aria-label') || '') ||
                     /play-button/.test(button.getAttribute('data-testid') || ''));
-                if (button && !isPlay && button.getAttribute('aria-label')) return;
+                // Tombol kecil berlabel (love, tambah, dan lainnya) tetap milik web; baris lebar bukan.
+                if (button && !isPlay && button.getAttribute('aria-label') && button.offsetWidth < 120) return;
                 var link = el.closest('a[href]');
                 var uri = link ? linked(link.getAttribute('href')) : '';
                 var context = pageUri(), track = '';
@@ -315,12 +332,13 @@ object SpotifyLink {
                 }
                 if (uri.indexOf(':track:') >= 0) track = uri;
                 else if (isPlay) {
+                    if (!context) track = idIn(el);
                     // Tombol play di kartu: pakai tautan milik kartunya.
                     for (var box = button, i = 0; box && i < 3; i++, box = box.parentElement) {
                         var a = box.querySelectorAll('a[href]');
                         if (a.length === 1 && linked(a[0].getAttribute('href'))) {
                             uri = linked(a[0].getAttribute('href'));
-                            if (uri.indexOf(':track:') >= 0) track = uri; else context = uri;
+                            if (uri.indexOf(':track:') >= 0) track = uri; else { context = uri; track = ''; }
                             break;
                         }
                     }
@@ -334,8 +352,9 @@ object SpotifyLink {
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 directAt = Date.now();
-                StopifyLink.play(context, track, -1, JSON.stringify(context ? shown(context) :
-                    (lists.search || []).filter(function(t) { return t.uri === track; })));
+                var page = context ? shown(context) : [];
+                if (track && !page.some(function(t) { return t.uri === track; })) page = info(track, el);
+                StopifyLink.play(context, track, -1, JSON.stringify(page));
             }, true);
             // Tombol shuffle di sebelah kiri tombol play hijau.
             function mainPlay() {
@@ -642,9 +661,10 @@ object SpotifyLink {
             function collect(text) {
                 try {
                     var d = (typeof text === 'string' ? JSON.parse(text) : text).data;
-                    if (d.searchV2) {
-                        var out = [], seen = {};
-                        gather(d.searchV2, out, seen, { artist: '', album: '', cover: '' }, 0);
+                    // Semua data yang memuat lagu disimpan (pencarian, beranda, genre, section).
+                    var out = [], seen = {};
+                    gather(d, out, seen, { artist: '', album: '', cover: '' }, 0);
+                    if (out.length) {
                         lists.search = out.concat((lists.search || []).filter(function(t) { return !seen[t.uri]; }))
                             .slice(0, 200);
                     }

@@ -80,6 +80,7 @@ fun SimpPlaylistScreen(
     var coverTint by remember(playlistUri) { mutableStateOf<Color?>(null) }
 
     val isCustomPlaylist = remember(playlistUri) { playlistUri.contains("local_") }
+    val isLikedList = playlistUri == "spotify:user:library:tracks"
     val savedId = playlistUri.substringAfterLast(":")
     var isSaved by remember(playlistUri) { mutableStateOf(PlaylistStore.saved(prefs).any { it.id == savedId }) }
 
@@ -154,7 +155,7 @@ fun SimpPlaylistScreen(
                 RoundAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
                 Box(
                     modifier = Modifier
-                        .size(240.dp)
+                        .size(if (isLikedList) 62.dp else 240.dp)
                         .clip(ArtworkShape)
                         .align(Alignment.CenterHorizontally)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
@@ -226,8 +227,17 @@ fun SimpPlaylistScreen(
                             .padding(horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Hero Cover
-                        Box(
+                        // Hero Cover. Liked Songs: kotak hati kecil, sama dengan sampulnya di Home.
+                        if (isLikedList) Box(
+                            modifier = Modifier
+                                .padding(vertical = 12.dp)
+                                .size(62.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFF8E8EE5), Color(0xFFC4EFD9)))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                        } else Box(
                             modifier = Modifier
                                 .padding(vertical = 12.dp)
                                 .fillMaxWidth(0.76f)

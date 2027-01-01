@@ -21,6 +21,22 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 304
+- Lirik per kata dan per kalimat dari sumber mana pun memakai tampilan Lyrics+ sebagai default. Teks tanpa waktu memakai mode biasa.
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
+### 303
+- Liked Songs: sampul diganti kotak hati kecil seperti di Home; tampilan lain kembali seperti sebelum 302 (perubahan 302 dibatalkan). Tombol plus/centang tidak ada.
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
+### 302
+- Liked Songs (dibuka dari Home): tanpa cover besar, tampil ringkas seperti Most played dengan judul berikon hati dan cover kecil di tiap lagu.
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
+### 301
+- Discovery: setiap baris/kartu yang punya ID lagu bisa diputar (hasil pencarian, beranda, genre, section).
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+
 ### 300
 - Discovery: menu titik tiga Spotify tidak lagi muncul (tombol disembunyikan, menu yang terbuka langsung ditutup, tekan lama dimatikan).
 - ZIP berisi file yang berubah dari 291 (termasuk 292-299).
