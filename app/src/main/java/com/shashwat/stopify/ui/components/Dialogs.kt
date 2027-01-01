@@ -1,6 +1,5 @@
 package com.shashwat.stopify.ui.components
 
-import com.shashwat.stopify.data.mobileWeb
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -809,7 +808,7 @@ fun SpotifyWebView(
                 com.shashwat.stopify.data.WifiGate.guard(this)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.mobileWeb()
+                settings.userAgentString = SpotifyWebClient.USER_AGENT
                 val cookieManager = CookieManager.getInstance()
                 cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, true)

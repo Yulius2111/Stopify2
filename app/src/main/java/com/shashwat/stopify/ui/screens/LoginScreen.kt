@@ -1,6 +1,5 @@
 package com.shashwat.stopify.ui.screens
 
-import com.shashwat.stopify.data.mobileWeb
 import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.CookieManager
@@ -561,7 +560,24 @@ fun SpotifyLoginWebView(
                 )
                 setBackgroundColor(android.graphics.Color.parseColor("#121212"))
 
-                settings.mobileWeb()
+                val defaultUa = settings.userAgentString ?: ""
+                settings.userAgentString = if (defaultUa.contains("Android")) {
+                    defaultUa.replace("; wv", "").replace(Regex("""Version/\d+\.\d+\s*"""), "")
+                } else {
+                    "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                }
+
+                // UA tablet tidak memuat kata "Mobile", lalu Spotify menolaknya: samakan dengan HP.
+                val ua = settings.userAgentString
+                if (ua.contains("Android") && !ua.contains("Mobile")) {
+                    settings.userAgentString = ua.replace(" Safari/", " Mobile Safari/")
+                }
+                if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.USER_AGENT_METADATA)) {
+                    androidx.webkit.WebSettingsCompat.setUserAgentMetadata(
+                        settings,
+                        androidx.webkit.UserAgentMetadata.Builder().setMobile(true).setPlatform("Android").build()
+                    )
+                }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true

@@ -550,6 +550,7 @@ fun SimpMusicApp(
             statusLog = "Tidak ada Wi-Fi (mode hanya Wi-Fi aktif)"
             return false
         }
+        player.setFallback(track.id, false)
         // Lagu yang sudah punya default YouTube langsung diputar dari sana; gagal = lanjut cara biasa.
         (com.shashwat.stopify.data.YtDefault.get(appContext, track.id) ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(track))?.let { saved ->
             val found = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
@@ -766,7 +767,8 @@ fun SimpMusicApp(
             val state = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
                 player.playbackState.first { it.currentTrack?.id == track.id && (it.error != null || (!it.isBuffering && it.durationMs > 0)) }
             }
-            if (state != null && state.error == null) {
+            // Pindah otomatis karena macet tidak disimpan: putaran berikutnya coba Spotify lagi.
+            if (!fallback && state != null && state.error == null) {
                 com.shashwat.stopify.data.YtDefault.save(appContext, track.id, found.video)
                 com.shashwat.stopify.data.VideoPick.setLast(appContext, track, found.video.id)
             }
