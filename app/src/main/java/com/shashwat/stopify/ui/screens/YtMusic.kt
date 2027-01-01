@@ -381,7 +381,7 @@ object YtMusicLink {
             setInterval(clean, 700);
 
             // Halaman sampai ke atas layar, lewat di belakang tab aplikasi. Baris logo dan cari
-            // ikut naik bersama isi lalu hilang; muncul lagi saat digulir mentok ke atas.
+            // diam di bawah tab; latarnya tembus, isi lewat di belakangnya.
             var gap = StopifyYt.top();
             style.textContent += 'ytmusic-app-layout{display:block !important;margin-top:' + gap + 'px !important}' +
                 'ytmusic-nav-bar{top:' + gap + 'px !important;background:transparent !important;' +
@@ -391,25 +391,6 @@ object YtMusicLink {
             var low = StopifyYt.bottom();
             style.textContent += 'ytmusic-app-layout{padding-bottom:' + low + 'px !important}' +
                 'ytmusic-menu-popup-renderer{padding-bottom:' + low + 'px !important}';
-            var scroller = null, page = '';
-            function follow() {
-                var bar = document.querySelector('ytmusic-nav-bar');
-                if (!bar) return;
-                if (page !== location.href) { page = location.href; scroller = null; }
-                var y = scroller && scroller.isConnected ? scroller.scrollTop : window.scrollY;
-                var away = Math.max(0, Math.min(y, gap + bar.offsetHeight));
-                var move = 'translateY(' + -away + 'px)';
-                if (bar.style.transform !== move) bar.style.transform = move;
-            }
-            document.addEventListener('scroll', function(e) {
-                var t = e.target;
-                if (t === document) scroller = null;
-                // Hanya gulungan halaman; daftar kecil atau geser samping diabaikan.
-                else if (t.scrollHeight > t.clientHeight + 8 && t.clientHeight > window.innerHeight * 0.6) scroller = t;
-                else return;
-                follow();
-            }, { capture: true, passive: true });
-            setInterval(follow, 500);
             function add() { var p = document.head || document.documentElement; if (p) p.appendChild(style); }
             add();
             document.addEventListener('DOMContentLoaded', add);
