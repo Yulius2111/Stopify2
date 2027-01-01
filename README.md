@@ -21,6 +21,9 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 239
+- Cover 3D landscape kebesaran (HP dan tablet): ukurannya sekarang mengikuti area yang terlihat, dibatasi lebar dan tinggi, skala halaman dikunci.
+
 ### 238
 - Layar tidak lagi tidur sendiri di pemutar utama landscape (tablet). Berlaku hanya di pemutar utama.
 - Catatan abadi dua perangkat ditambahkan.

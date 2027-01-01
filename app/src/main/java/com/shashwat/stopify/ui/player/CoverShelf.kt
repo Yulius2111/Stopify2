@@ -196,6 +196,7 @@ private fun createShelfWeb(context: Context, state: ShelfState): WebView =
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
+                settings.setSupportZoom(false)
                 addJavascriptInterface(state, "Android")
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =

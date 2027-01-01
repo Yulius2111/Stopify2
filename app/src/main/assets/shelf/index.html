@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Rak CD Geser</title>
 <meta name="claude:search" content="A 3D music player mockup. Swiping left hinges a disc case lid closed over the CD, then the cases swipe like a carousel. Real 3D lighting, invented sample albums.">
 <style>
@@ -34,7 +34,10 @@ let album=[],kotak=[],hidup=false,N=0;
 let L=null; // null = tegak; landscape: {w,h,cx,cy,rd} dalam dp
 let kotor=true,jejak='',warna='';
 // tegak di layar lebar (tablet): kotak diperkecil mengikuti tinggi layar; landscape punya ukuran sendiri
-const Z=()=>L?1:Math.min(1,(innerHeight||800)*360/(innerWidth||360)/800);
+// ukuran yang benar-benar terlihat; innerWidth bisa tertinggal skala lama setelah layar diputar
+const lebar=()=>(window.visualViewport&&visualViewport.width)||innerWidth||screen.width;
+const tinggi=()=>(window.visualViewport&&visualViewport.height)||innerHeight||screen.height;
+const Z=()=>L?1:Math.min(1,tinggi()*360/lebar()/800);
 const simpanan=new Map(),BATAS=30; // kotak yang sudah jadi, dipakai ulang antar buka
 const $=s=>document.querySelector(s),app=$('#app'),TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),ease=k=>k*k*(3-2*k),lerp=(a,b,k)=>a+(b-a)*k;
@@ -286,7 +289,7 @@ if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 function render(){
   const z_=Z(),u=clamp(t,0,1),k=ease(clamp(u/.85,0,1)),a=ease(clamp((u-.08)/.92,0,1));
-  const HT=(innerHeight||800)*360/(innerWidth||360),cy=HT*.165,r=lerp(L?L.rd/L.s:207,RP*z_,k),skala=r/RP;
+  const HT=tinggi()*360/lebar(),cy=HT*.165,r=lerp(L?L.rd/L.s:207,RP*z_,k),skala=r/RP;
   // landscape: titik 0,0 = pusat piringan asli; kotak aktif berhenti di X1,Y1
   const X1=L?(LK*L.s/2+24-L.cx)/L.s:0,Y1=L?(L.cy-L.h/2)/L.s:0;
   const poros=cy+143.64;
@@ -377,8 +380,9 @@ function putar(n){
   if(n!==aktif){aktif=n;pastikan(n);kotak[n].g.add(piring);putaran=0;teksPiring.lukis();main=true;Android.play(n)}
   roda=null;tf=f=n;vf=0;tt=0;
 }
-function pas(){app.style.zoom=(innerWidth||screen.width)/(L?L.w:360);kotor=true}
-addEventListener('resize',pas);pas();
+// landscape dibatasi lebar DAN tinggi, jadi kotak tidak bisa lebih besar dari layar
+function pas(){app.style.zoom=L?Math.min(lebar()/L.w,tinggi()/L.h):lebar()/360;kotor=true}
+addEventListener('resize',pas);if(window.visualViewport)visualViewport.addEventListener('resize',pas);pas();
 document.fonts.load('700 20px Outfit').finally(()=>{teksPiring.lukis();simpanan.forEach(c=>c.o.tx.lukis())});
 </script>
 </body>
