@@ -194,20 +194,9 @@ fun SimpSearchScreen(
                         M3ExpressiveShimmerTrack()
                     }
                 }
-            } else if (searchResults.isEmpty() && com.shashwat.stopify.data.WifiGate.allowed &&
-                !com.shashwat.stopify.data.Offline.active
-            ) {
-                // Halaman web Spotify punya jarak tepi sendiri, jadi dilebarkan sampai tepi layar.
-                val gutter = PrismTokens.Space.gutter
-                WebBrowse.View(Modifier.layout { measurable, constraints ->
-                    val extra = gutter.roundToPx()
-                    val placed = measurable.measure(constraints.copy(
-                        minWidth = constraints.maxWidth + extra * 2, maxWidth = constraints.maxWidth + extra * 2
-                    ))
-                    layout(constraints.maxWidth, placed.height) { placed.place(-extra, 0) }
-                }.fillMaxSize())
             } else if (searchResults.isEmpty()) {
-                // Tanpa jaringan: daftar bawaan
+                // Daftar bawaan: tanpa jaringan, atau sebelum ada cache.
+                val builtIn: @Composable () -> Unit = {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 180.dp),
@@ -279,6 +268,10 @@ fun SimpSearchScreen(
                         }
                     }
                 }
+                }
+                if (com.shashwat.stopify.data.WifiGate.allowed && !com.shashwat.stopify.data.Offline.active) {
+                    WebBrowse.View(Modifier.fillMaxSize(), builtIn)
+                } else builtIn()
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
