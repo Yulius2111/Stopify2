@@ -305,7 +305,8 @@ fun SimpLibraryScreen(
     androidx.compose.runtime.DisposableEffect(pager.currentPage) {
         MapOnScreen.web = pager.currentPage == LibraryFilter.PLAYLISTS.ordinal ||
             pager.currentPage == LibraryFilter.YTMUSIC.ordinal
-        onDispose { MapOnScreen.web = false }
+        YtmNav.visible = pager.currentPage == LibraryFilter.YTMUSIC.ordinal
+        onDispose { MapOnScreen.web = false; YtmNav.visible = false }
     }
     LaunchedEffect(pager.settledPage) {
         if (pager.settledPage != LibraryFilter.PLAYLISTS.ordinal) DiscoveryHost.fromHome = false
@@ -434,16 +435,9 @@ fun SimpLibraryScreen(
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.YTMUSIC) {
-                    val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
-                    YtmNativeTab(
-                        backEnabled && !isSearchExpanded && pager.settledPage == LibraryFilter.YTMUSIC.ordinal,
-                        onSwipe = { pager.dispatchRawDelta(it) },
-                        onSwipeEnd = { velocity ->
-                            val moved = pager.currentPage + pager.currentPageOffsetFraction
-                            val next = if (velocity < -edge || (moved > 0.35f && velocity <= edge)) 1 else 0
-                            coroutineScope.launch { pager.animateScrollToPage(next) }
-                        }
-                    ) { top(selectedFilter) }
+                    YtmNativeTab(backEnabled && !isSearchExpanded && pager.settledPage == LibraryFilter.YTMUSIC.ordinal) {
+                        coroutineScope.launch { pager.animateScrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
+                    }
                 } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
                     SpotifyDiscovery(client, pager, backEnabled && !isSearchExpanded)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {

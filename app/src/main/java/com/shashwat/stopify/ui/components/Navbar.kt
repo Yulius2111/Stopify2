@@ -95,6 +95,7 @@ fun SimpDock(
             }
         }
         if (com.shashwat.stopify.ui.screens.DiscoveryHost.nav) DiscoveryNav()
+        else if (com.shashwat.stopify.ui.screens.YtmNav.visible) com.shashwat.stopify.ui.screens.YtmBar()
         else Spacer(Modifier.navigationBarsPadding().height(2.dp))
     }
 }
