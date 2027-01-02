@@ -32,7 +32,11 @@ import app.bloodytube.ui.*
 @Composable
 internal fun ShelfList(feed: Feed<Shelf>, state: LazyListState, pad: PaddingValues, menu: (Track) -> Unit, top: LazyListScope.() -> Unit) {
     Endless(state, feed)
-    Glow(state)
+    // Latar buram dari sampul pertama, seperti web YT Music.
+    val art = feed.items.firstOrNull()?.picks?.firstOrNull()?.let {
+        when (it) { is Pick.Song -> it.track.cover; is Pick.Of -> it.card.cover }
+    }.orEmpty()
+    Glow(state, art)
     PullToRefreshBox(feed.busy && feed.loaded, { feed.load(true) }, Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state, pad) {
             top()

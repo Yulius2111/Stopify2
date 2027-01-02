@@ -21,6 +21,43 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 366
+- ZIP hanya berisi file update, kumulatif dari 360 sampai 366.
+- Discovery: tombol back diturunkan ke bawah tab (seperti YT Music).
+- Discovery: warna header playlist diteruskan sampai atas layar, tidak lagi hitam.
+
+### 365
+- ZIP hanya berisi file update, kumulatif dari 360 sampai 365.
+- Geser YT Music, Discovery, dan Home diberi animasi tipis seperti Home ke Local. YT Music sekarang ikut jari.
+- Discovery (web) hanya mengecil, tidak memudar, supaya tidak berkedip.
+
+### 364
+- ZIP hanya berisi file update, kumulatif dari 360 sampai 364, dipasang di atas source 359 atau lebih baru.
+
+### 363
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+- YT Music: latar buram dari sampul di atas Home, dasar hitam.
+- Chip (Relax, Energize, dst.) sedikit tembus pandang.
+- Tombol profil menampilkan foto akun berbentuk bulat.
+
+### 362
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+- Profil YT Music muncul sebagai panel di atas: foto, nama, dan Sign out saja (Ganti akun dihapus). Belum login = langsung halaman login.
+
+### 361
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+- Tombol profil YT Music: kalau sudah login, tampil nama dan foto akun dengan tombol Ganti akun dan Keluar (sebelumnya layar hitam).
+- Halaman login menutup sendiri setelah berhasil.
+- Profil, cari, dan chip (Relax, Energize, dst.) jadi satu deret; profil dan cari tetap di kiri.
+
+### 360
+- ZIP berisi seluruh project (mencakup semua perubahan kumulatif).
+- Tab YouTube Music: efek darah menetes dihapus; percikan saat pindah Home/Explore tetap.
+- Discovery: percikan yang sama (hijau) saat pindah Home/Search.
+- Pengaturan: bagian "Pemutaran" dihapus.
+- Picture-in-picture dihapus.
+- Putar otomatis hanya mengikuti antrean. Playlist diputar sampai lagu terakhirnya lalu berhenti; tidak ada lagi tambahan lagu serupa, acak terus-menerus, atau pengganti acak saat offline.
+
 ### 333
 - Ketuk label ke Spotify tetapi tidak ketemu: lewati YouTube pilihan, cari YouTube 2 lalu YouTube 1. Pilihan tidak dihapus; putar otomatis tidak berubah.
 - ZIP berisi file update 328 sampai 333.

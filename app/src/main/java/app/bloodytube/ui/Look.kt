@@ -101,7 +101,7 @@ fun Tap(icon: ImageVector, says: String, modifier: Modifier = Modifier, size: Dp
 
 @Composable
 fun Chip(label: String, on: Boolean, onPress: () -> Unit) {
-    Box(Modifier.height(34.dp).clip(RoundedCornerShape(9.dp)).background(if (on) Ink.Text else Ink.Chip).clickable(role = Role.Tab, onClick = onPress).padding(horizontal = 13.dp), Alignment.Center) {
+    Box(Modifier.height(34.dp).clip(RoundedCornerShape(9.dp)).background(if (on) Ink.Text else Color.White.copy(alpha = 0.12f)).clickable(role = Role.Tab, onClick = onPress).padding(horizontal = 13.dp), Alignment.Center) {
         Text(label, style = Type.Label, color = if (on) Ink.Back else Ink.Text, maxLines = 1)
     }
 }

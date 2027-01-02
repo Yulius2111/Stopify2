@@ -169,6 +169,7 @@ private object Peta {
                 return@launch
             }
             PlaybackQueueStore.queue.clear()
+            PlaybackQueueStore.later.clear()
             PlaybackQueueStore.queue.addAll(tracks)
             SpotifyAudioPlayer.getInstance(context).clearPreloadedNext()
         }

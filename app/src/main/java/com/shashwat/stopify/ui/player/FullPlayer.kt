@@ -536,10 +536,6 @@ fun SimpFullPlayer(
 
     // Layar tetap menyala hanya di pemutar utama, tegak maupun landscape (tablet).
     val screen = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(videoMode) {
-        com.shashwat.stopify.data.PlayPrefs.videoOn = videoMode
-        onDispose { com.shashwat.stopify.data.PlayPrefs.videoOn = false }
-    }
     DisposableEffect(screen, videoMode) {
         if (!videoMode) screen.keepScreenOn = true
         onDispose { if (!videoMode) screen.keepScreenOn = false }

@@ -7,12 +7,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import app.bloodytube.data.Settings
-import app.bloodytube.data.Side
-import app.bloodytube.ui.Ink
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlin.math.PI
@@ -23,30 +22,30 @@ import kotlin.math.min
 private const val SPLASH = 520f
 private val BAR_EDGE = 4.dp
 
-/** The open page's place in the bar, a blood plate like [bloodPlate]. [middle] is where it lies and [wide] how wide its place is, both 0..1 of the bar. */
+/** Pil tab yang terbuka, dengan percikan saat pindah. [middle] dan [wide] bernilai 0..1 dari lebar bar. */
 @Composable
-internal fun BarBlood(middle: () -> Float, wide: Float, at: Int, modifier: Modifier) {
-    val blood = rememberBleeding(3f)
+internal fun BarSplash(middle: () -> Float, wide: Float, at: Int, pill: Color, drops: Color, modifier: Modifier) {
     val splash = remember { Animatable(SPLASH) }
     val known = remember { intArrayOf(at) }
     LaunchedEffect(at) {
         if (known[0] == at) return@LaunchedEffect
         known[0] = at
-        if (Settings.bloodEffects.value) { splash.snapTo(0f); splash.animateTo(SPLASH, tween(SPLASH.toInt(), easing = LinearEasing)) }
+        splash.snapTo(0f)
+        splash.animateTo(SPLASH, tween(SPLASH.toInt(), easing = LinearEasing))
     }
     Spacer(modifier.drawWithCache {
         val dp = density
         val top = BAR_EDGE.toPx()
-        val mark = MarkShape(Side.Tube, size.height - top * 2, fine = true, width = min(wide * size.width - 4f * dp, 84f * dp))
+        val broad = min(wide * size.width - 4f * dp, 84f * dp)
         onDrawBehind {
-            val left = middle() * size.width - mark.wide / 2
-            translate(left, top) { drawPlate(mark, blood) }
-            thrown(Offset(left + mark.wide / 2, size.height / 2), splash.value, SPLASH, 130f * dp, 2.2f * dp, 12)
+            val middleX = middle() * size.width
+            drawRoundRect(pill, Offset(middleX - broad / 2, top), Size(broad, size.height - top * 2), CornerRadius(12f * dp))
+            thrown(Offset(middleX, size.height / 2), splash.value, SPLASH, 130f * dp, 2.2f * dp, 12, drops)
         }
     })
 }
 
-internal fun DrawScope.thrown(from: Offset, age: Float, life: Float, reach: Float, bead: Float, count: Int, alpha: Float = 1f) {
+internal fun DrawScope.thrown(from: Offset, age: Float, life: Float, reach: Float, bead: Float, count: Int, color: Color, alpha: Float = 1f) {
     val q = age / life
     if (q <= 0f || q >= 1f) return
     val t = age / 1000f
@@ -58,7 +57,7 @@ internal fun DrawScope.thrown(from: Offset, age: Float, life: Float, reach: Floa
         val fall = reach * 3f
         val at = Offset(from.x + vx * t, from.y + vy * t + fall * t * t / 2)
         val r = bead * (1f - q * 0.7f) * (0.6f + 0.8f * chance(k, 4.3f))
-        drawLine(Ink.Bright, Offset(at.x - vx * 0.03f, at.y - (vy + fall * t) * 0.03f), at, r * 0.9f, StrokeCap.Round, alpha = alpha * (1f - q * q))
-        drawCircle(Ink.Bright, r, at, alpha * (1f - q * q))
+        drawLine(color, Offset(at.x - vx * 0.03f, at.y - (vy + fall * t) * 0.03f), at, r * 0.9f, StrokeCap.Round, alpha = alpha * (1f - q * q))
+        drawCircle(color, r, at, alpha * (1f - q * q))
     }
 }

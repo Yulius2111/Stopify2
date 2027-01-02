@@ -109,16 +109,16 @@ private val EXPLORE = ImageVector.Builder("Explore", 24.dp, 24.dp, 24f, 24f).add
 
 /**
  * Bar bawah yang sama untuk Discovery dan YT Music: dibagi rata, tipis, yang dipilih diberi pil berwarna.
- * [blood]: pilnya memakai gambar darah asli BloodyTube.
+ * Saat pindah tab, pilnya bergeser dan memercik.
  */
 @Composable
-private fun PillBar(items: List<Pair<String, ImageVector>>, selected: Int, color: Color, blood: Boolean, onPick: (Int) -> Unit) {
+private fun PillBar(items: List<Pair<String, ImageVector>>, selected: Int, color: Color, splash: Color, onPick: (Int) -> Unit) {
     val tall = com.shashwat.stopify.ui.screens.DiscoveryHost.NAV
     Box(Modifier.fillMaxWidth().background(Color(0xF2121212)).navigationBarsPadding().height(tall.dp)) {
-        if (blood) {
-            val place by animateFloatAsState(selected.toFloat(), tween(260), label = "blood")
-            app.bloodytube.ui.shell.BarBlood({ (place + 0.5f) / items.size }, 1f / items.size, selected, Modifier.matchParentSize())
-        }
+        val place by animateFloatAsState(selected.toFloat(), tween(260), label = "pill")
+        app.bloodytube.ui.shell.BarSplash(
+            { (place + 0.5f) / items.size }, 1f / items.size, selected, color, splash, Modifier.matchParentSize()
+        )
         Row(Modifier.fillMaxSize()) {
             items.forEachIndexed { i, (name, icon) ->
                 val on = selected == i
@@ -128,8 +128,7 @@ private fun PillBar(items: List<Pair<String, ImageVector>>, selected: Int, color
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
-                        Modifier.width(84.dp).height((tall - 8).dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (on && !blood) color else Color.Transparent),
+                        Modifier.width(84.dp).height((tall - 8).dp).clip(RoundedCornerShape(12.dp)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -147,7 +146,7 @@ private fun DiscoveryNav() {
     val host = com.shashwat.stopify.ui.screens.DiscoveryHost
     PillBar(
         listOf("Home" to Icons.Rounded.Home, "Search" to Icons.Rounded.Search),
-        if (host.searching) 1 else 0, Color(0xFF1DB954), blood = false
+        if (host.searching) 1 else 0, Color(0xFF1DB954), Color(0xFF1ED760)
     ) { host.tab(it == 1) }
 }
 
@@ -156,7 +155,7 @@ private fun YtmBar() {
     val nav = com.shashwat.stopify.ui.screens.YtmNav
     PillBar(
         listOf("Home" to Icons.Rounded.Home, "Explore" to EXPLORE),
-        if (nav.tab == "Home") 0 else 1, Color(0xFFE0122F), blood = true
+        if (nav.tab == "Home") 0 else 1, Color(0xFFE0122F), Color(0xFFFF3550)
     ) {
         nav.tab = if (it == 0) "Home" else "Explore"
         app.bloodytube.ui.Nav.reset()

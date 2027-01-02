@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.bloodytube.engine.Mood
@@ -20,15 +21,19 @@ fun MusicHome(pad: PaddingValues, header: @Composable () -> Unit) {
     val menu = songMenu()
     OnTabAgain { state.animateScrollToItem(0) }
     ShelfList(shown, state, pad, menu) {
-        item("header", "header") { header() }
-        item("moods", "moods") { Moods(home.moods, mood) { mood = if (mood == it) "" else it } }
+        // Satu deret: profil dan cari tetap di kiri, chip di kanannya bisa digeser.
+        item("header", "header") {
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                header()
+                Moods(home.moods, mood, Modifier.weight(1f)) { mood = if (mood == it) "" else it }
+            }
+        }
     }
 }
 
-/** Always one item tall, so the list keeps its place when the moods arrive. */
 @Composable
-private fun Moods(moods: List<Mood>, on: String, onPick: (String) -> Unit) {
-    LazyRow(Modifier.fillMaxWidth().padding(top = 8.dp).height(40.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Moods(moods: List<Mood>, on: String, modifier: Modifier, onPick: (String) -> Unit) {
+    LazyRow(modifier.padding(start = 4.dp), contentPadding = PaddingValues(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(moods, { i, it -> "$i ${it.name}" }) { _, it -> Chip(it.name, it.key == on) { onPick(it.key) } }
     }
 }

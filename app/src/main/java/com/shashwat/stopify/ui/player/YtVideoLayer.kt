@@ -600,9 +600,7 @@ internal fun YtVideoLayer(
     // Audio tetap jalan sambil video dimuat diam-diam, lalu suara dipindah.
     LaunchedEffect(videoId) {
         val id = videoId ?: return@LaunchedEffect
-        // Jendela kecil (picture-in-picture) dihitung masih tampil.
-        while (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false &&
-            activity?.isInPictureInPictureMode != true) delay(300)
+        while (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false) delay(300)
         if (fresh) {
             fresh = false
             player.setVolume(0f)
@@ -743,8 +741,6 @@ internal fun YtVideoLayer(
         LaunchedEffect(tick, videoId) { if (videoId != null && tick.id == videoId && tick.state == 1) started = true }
         // Cover berputar selama video lagu ini belum benar-benar jalan (saat dibuka maupun Next).
         if (!revealed || (!started && !seamless)) SpinningCover(track.coverUrl)
-        // Jendela kecil hanya berisi gambar, tanpa tombol.
-        if (com.shashwat.stopify.data.PlayPrefs.small.value) return@Box
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.
@@ -950,7 +946,7 @@ internal fun YtVideoLayer(
                     if (from in queue.indices && to in queue.indices) { queue.add(to, queue.removeAt(from)); changed() }
                 },
                 onRemove = { index -> if (index in queue.indices) { queue.removeAt(index); changed() } },
-                onClear = { queue.clear(); changed() },
+                onClear = { queue.clear(); com.shashwat.stopify.PlaybackQueueStore.later.clear(); changed() },
                 onToggleShuffle = {},
                 onToggleRepeat = { com.shashwat.stopify.QueueMix.toggleRepeat() },
                 modifier = Modifier.padding(start = 32.dp).fillMaxWidth(0.36f).fillMaxHeight(0.9f),

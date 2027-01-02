@@ -5,7 +5,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -37,7 +39,6 @@ import app.bloodytube.ui.music.MusicHome
 import app.bloodytube.ui.music.MusicSearch
 import app.bloodytube.ui.music.work
 import app.bloodytube.ui.shell.LocalTop
-import com.shashwat.stopify.data.PlayPrefs
 import com.shashwat.stopify.data.PlaylistStore
 import com.shashwat.stopify.data.SpotifyPlaylistSummary
 import com.shashwat.stopify.data.SpotifyTrack
@@ -84,13 +85,13 @@ private fun save(context: Context, card: Card) {
 }
 
 @Composable
-internal fun YtmNativeTab(backEnabled: Boolean, onLeave: () -> Unit) {
+internal fun YtmNativeTab(backEnabled: Boolean, onSwipe: (Float) -> Unit, onSwipeEnd: (Float) -> Unit) {
     val context = LocalContext.current
     var login by remember { mutableStateOf(false) }
 
     SideEffect {
         Nav.play = { songs, at -> play(songs, at) }
-        Nav.pick = { start(it, PlayPrefs.autoplay.value) }
+        Nav.pick = { start(it, false) }
         Nav.radio = { start(it, true) }
         Nav.playNext = { YtMusicLink.onPlayNext(it.app()) }
         Nav.addQueue = { YtMusicLink.onAddQueue(it.app()) }
@@ -115,10 +116,15 @@ internal fun YtmNativeTab(backEnabled: Boolean, onLeave: () -> Unit) {
 
     BackHandler(backEnabled && Nav.stack.isNotEmpty()) { Nav.back() }
 
+    val who by Account.who.collectAsState()
     val header: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tap(Icons.Rounded.AccountCircle, "Login", size = 34.dp, tint = if (Account.signedIn) Ink.Blood else Ink.Dim) { login = true }
-            Spacer(Modifier.weight(1f))
+        Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val me by produceState<app.bloodytube.engine.Profile?>(null, who) { value = if (Account.signedIn) ytmProfile() else null }
+            val photo = me?.photo.orEmpty()
+            if (photo.isEmpty()) Tap(Icons.Rounded.AccountCircle, "Login", size = 34.dp, tint = if (Account.signedIn) Ink.Blood else Ink.Dim) { login = true }
+            else androidx.compose.material3.IconButton({ login = true }, Modifier.size(48.dp)) {
+                app.bloodytube.ui.Face(photo, me?.name.orEmpty(), 34.dp)
+            }
             Tap(Icons.Rounded.Search, "Cari", size = 28.dp) { Nav.go(Spot.Search) }
         }
     }
@@ -127,18 +133,15 @@ internal fun YtmNativeTab(backEnabled: Boolean, onLeave: () -> Unit) {
     val pad = PaddingValues(top = top, bottom = 220.dp)
     val below = PaddingValues(bottom = 220.dp)
     val held = rememberSaveableStateHolder()
-    var dragged by remember { mutableFloatStateOf(0f) }
-    val who by Account.who.collectAsState()
 
     BloodTheme {
         Box(
-            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3D0C14), Color(0xFF0A0708))))
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragged = 0f },
-                        onDragEnd = { if (kotlin.math.abs(dragged) > 80.dp.toPx()) onLeave() }
-                    ) { _, by -> dragged += by }
-                }
+            Modifier.fillMaxSize().background(Color(0xFF030303))
+                // Halaman ikut jari, sama seperti geser Home ke Local.
+                .draggable(
+                    rememberDraggableState { onSwipe(-it) }, Orientation.Horizontal,
+                    onDragStopped = { onSwipeEnd(it) }
+                )
         ) {
             val spot = Nav.stack.lastOrNull()
             val place = spot?.toString() ?: YtmNav.tab
@@ -155,15 +158,5 @@ internal fun YtmNativeTab(backEnabled: Boolean, onLeave: () -> Unit) {
         }
     }
 
-    if (login) Dialog({ login = false; Account.changed() }, DialogProperties(usePlatformDefaultWidth = false)) {
-        AndroidView(modifier = Modifier.fillMaxSize(), onRelease = { it.destroy() }, factory = {
-            WebView(it).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
-                webViewClient = WebViewClient()
-                loadUrl("https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com/")
-            }
-        })
-    }
+    if (login) YtmProfile { login = false }
 }

@@ -1,5 +1,7 @@
 package app.bloodytube.ui.music
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -154,7 +156,7 @@ private fun DrawScope.bar(i: Int, tall: Float) {
 
 /** A dark red light behind the top of a list. It moves away with the list as a layer, so nothing is drawn again. */
 @Composable
-internal fun Glow(state: LazyListState) {
+internal fun Glow(state: LazyListState, art: String = "") {
     val heights = remember(state) { HashMap<Int, Int>() }
     fun scrolled(): Float {
         state.layoutInfo.visibleItemsInfo.forEach { heights[it.index] = it.size }
@@ -163,12 +165,21 @@ internal fun Glow(state: LazyListState) {
         return all.toFloat()
     }
     val top = LocalTop.current
-    Spacer(
-        // Starts at the top of the screen, so it also shines through the bar.
-        Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).offset(y = -top).height(340.dp + top).graphicsLayer {
-            val gone = scrolled()
-            alpha = if (gone < size.height) 1f else 0f
-            translationY = -gone.coerceAtMost(size.height)
-        }.background(Brush.verticalGradient(listOf(Ink.Dried.copy(alpha = 0.85f), Ink.Dried.copy(alpha = 0.32f), Color.Transparent))),
-    )
+    // Starts at the top of the screen, so it also shines through the bar.
+    val place = Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).offset(y = -top).height(420.dp + top).graphicsLayer {
+        val gone = scrolled()
+        alpha = if (gone < size.height) 1f else 0f
+        translationY = -gone.coerceAtMost(size.height)
+    }
+    if (art.isEmpty()) {
+        Spacer(place.background(Brush.verticalGradient(listOf(Ink.Dried.copy(alpha = 0.85f), Ink.Dried.copy(alpha = 0.32f), Color.Transparent))))
+    } else Box(place.clipToBounds()) {
+        // Gambar sangat kecil yang diperbesar sudah buram sendiri: ringan, dan jalan di Android lama.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        coil.compose.AsyncImage(
+            remember(art) { coil.request.ImageRequest.Builder(context).data(art).size(24).build() }, null,
+            Modifier.fillMaxSize().blur(40.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.6f
+        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x80030303), Color(0xFF030303)))))
+    }
 }

@@ -364,7 +364,8 @@ fun SimpLibraryScreen(
             state = pager,
             userScrollEnabled = !isSearchExpanded && pager.settledPage > LibraryFilter.PLAYLISTS.ordinal,
             // Dari Home, Discovery disiapkan lebih dulu supaya tidak berkedip saat dibuka.
-            beyondViewportPageCount = if (pager.settledPage == LibraryFilter.ALL.ordinal && !isSearchExpanded) 1 else 0,
+            beyondViewportPageCount = if ((pager.settledPage == LibraryFilter.ALL.ordinal ||
+                    pager.settledPage == LibraryFilter.YTMUSIC.ordinal) && !isSearchExpanded) 1 else 0,
             modifier = Modifier.fillMaxSize()) { page ->
             val selectedFilter = LibraryFilter.values()[page]
             // Filter and sort playlists & folders
@@ -411,23 +412,16 @@ fun SimpLibraryScreen(
                         clip = false
                         return@graphicsLayer
                     }
-                    // Discovery (web) hanya bergeser: tanpa mengecil atau memudar, supaya tidak berkedip.
-                    if (position < LibraryFilter.ALL.ordinal) {
-                        translationX = 0f
-                        alpha = 1f
-                        scaleX = 1f
-                        scaleY = 1f
-                        clip = false
-                        return@graphicsLayer
-                    }
                     val away = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                     val moving = (away * 5f).coerceAtMost(1f)
                     scaleX = 1f - 0.1f * moving
                     scaleY = scaleX
                     translationX = 0f
-                    alpha = 1f - 0.3f * away
-                    shape = RoundedCornerShape((28 * moving).dp)
-                    clip = moving > 0f
+                    // Discovery (web) hanya mengecil: tanpa memudar atau sudut bulat, supaya tidak berkedip.
+                    val web = page == LibraryFilter.PLAYLISTS.ordinal
+                    alpha = if (web) 1f else 1f - 0.3f * away
+                    shape = RoundedCornerShape(if (web) 0.dp else (28 * moving).dp)
+                    clip = !web && moving > 0f
                 }
             ) {
                 if (isSearchExpanded && searchOnline) {
@@ -435,9 +429,18 @@ fun SimpLibraryScreen(
                 } else if (selectedFilter == LibraryFilter.DEVICE || isSearchExpanded) {
                     DeviceMusicList({ top(selectedFilter) }, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.YTMUSIC) {
-                    YtmNativeTab(backEnabled && !isSearchExpanded && pager.settledPage == LibraryFilter.YTMUSIC.ordinal) {
-                        coroutineScope.launch { pager.animateScrollToPage(LibraryFilter.PLAYLISTS.ordinal) }
-                    }
+                    val fling = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
+                    YtmNativeTab(
+                        backEnabled && !isSearchExpanded && pager.settledPage == LibraryFilter.YTMUSIC.ordinal,
+                        onSwipe = { pager.dispatchRawDelta(it) },
+                        onSwipeEnd = { velocity ->
+                            val moved = pager.currentPage + pager.currentPageOffsetFraction - LibraryFilter.YTMUSIC.ordinal
+                            val next = velocity < -fling || (moved > 0.35f && velocity <= fling)
+                            coroutineScope.launch {
+                                pager.animateScrollToPage((if (next) LibraryFilter.PLAYLISTS else LibraryFilter.YTMUSIC).ordinal)
+                            }
+                        }
+                    )
                 } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
                     SpotifyDiscovery(client, pager, backEnabled && !isSearchExpanded)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {

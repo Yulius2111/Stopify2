@@ -617,6 +617,51 @@ object SpotifyLink {
             if (topGap) style.textContent += '.mainContent{padding-top:' + topGap + 'px !important}';
             var lowGap = StopifyLink.bottom();
             if (lowGap) style.textContent += '.mainContent{padding-bottom:' + lowGap + 'px !important}';
+            // Tombol back milik web diturunkan ke bawah tab, dan warna header diteruskan sampai atas layar.
+            function fitTop() {
+                if (!topGap) return;
+                var all = document.querySelectorAll('button, a[href], [role="button"]');
+                for (var i = 0; i < all.length; i++) {
+                    var b = all[i];
+                    if (b.dataset.stopifyBack || !b.querySelector('svg')) continue;
+                    var r = b.getBoundingClientRect();
+                    var named = /back|kembali/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-testid') || ''));
+                    var corner = r.left < 72 && r.width >= 20 && r.width <= 64 && !b.textContent.trim();
+                    if (!r.width || r.top < 0 || r.top > topGap - 30 || !(named || corner)) continue;
+                    b.dataset.stopifyBack = '1';
+                    b.style.setProperty('translate', '0px ' + (topGap + 8 - r.top) + 'px', 'important');
+                    b.style.setProperty('background-color', 'rgba(0,0,0,.45)', 'important');
+                    b.style.setProperty('border-radius', '50%', 'important');
+                    b.style.setProperty('color', '#fff', 'important');
+                }
+                var main = document.querySelector('.mainContent');
+                if (!main) return;
+                var page = main.getBoundingClientRect();
+                // Warna hanya dibaca saat halaman di posisi paling atas.
+                if (window.scrollY > 2 || page.top < -2 || main.scrollTop > 2) return;
+                var found = '', under = document.elementsFromPoint(6, topGap + 6);
+                for (var n = 0; n < under.length && !found; n++) {
+                    if (under[n] === main || !main.contains(under[n])) continue;
+                    var color = getComputedStyle(under[n]).backgroundColor, parts = color.match(/[0-9.]+/g);
+                    if (parts && (parts.length < 4 || Number(parts[3]) > 0.9)) found = color;
+                }
+                var paint = found ? 'linear-gradient(' + found + ',' + found + ')' : '';
+                if (main.dataset.stopifyPaint !== paint) {
+                    main.dataset.stopifyPaint = paint;
+                    main.style.backgroundImage = paint;
+                    main.style.backgroundSize = '100% ' + (topGap + 2) + 'px';
+                    main.style.backgroundRepeat = 'no-repeat';
+                }
+            }
+            var fitting = 0;
+            function fitSoon() {
+                if (!fitting) fitting = setTimeout(function() { fitting = 0; fitTop(); }, 150);
+            }
+            new MutationObserver(fitSoon).observe(document, { childList: true, subtree: true });
+            window.addEventListener('scroll', fitSoon, { capture: true, passive: true });
+            window.addEventListener('popstate', fitSoon);
+            // Warna header sering baru muncul sesudah sampul dimuat.
+            document.addEventListener('load', fitSoon, true);
             // Saat skrip jalan halaman bisa masih kosong, jadi gaya dipasang begitu elemennya ada.
             function addStyle() {
                 var parent = document.head || document.documentElement;
