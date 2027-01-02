@@ -275,27 +275,61 @@ private fun ownerOf(title: String, channel: String, songs: List<SpotifyTrack>): 
         ?: same.singleOrNull()?.takeIf { YtMatcher.normalize(it.name).contains(' ') }
 }
 
-/** Lampirkan cover lagunya, tulis pertanyaannya, kirim. */
+private fun clipPrompt(name: String) = listOf(
+    "INPUT_RAW_FILENAME = \"$name\"",
+    "INPUT_COVER_IMAGE = [ATTACHED_IMAGE]",
+    "MAX_LINKS = 5",
+    "",
+    "ROLE: Automated YouTube Official Music Video & Visual Matcher",
+    "EXECUTION_PIPELINE:",
+    "1. PARSE_METADATA & VISUALS:",
+    "   - Strip extensions (.mp3, .wav, .m4a, .flac), track numbers, bitrates (320kbps, 128k), URLs, and bracketed noise ([Official], (Live), etc.).",
+    "   - Fix obvious typos. Isolate <ARTIST> and <SONG_TITLE>.",
+    "   - Extract visual cues from INPUT_COVER_IMAGE (artist outfit, background scenery, color palette, text overlays, channel watermark/logo).",
+    "2. SEARCH:",
+    "   - Execute targeted YouTube searches using: \"<ARTIST>\" \"<SONG_TITLE>\" official music video, plus any detected visual text or label names.",
+    "3. FILTER (ALL REQUIRED):",
+    "   - Video title must contain core keywords of <SONG_TITLE>.",
+    "   - Performance must feature <ARTIST> (or match the exact release/collaboration shown in INPUT_COVER_IMAGE).",
+    "   - Exclude: karaoke, instrumental, minus one, tanpa vokal, reaction, tutorial, sped up, slowed.",
+    "4. RANKING & BACKUP FILL (PRIORITIZE ACTUAL VIDEO CLIPS):",
+    "   - Strictly sort results by Priority order (Priority 1 -> Priority 2 -> Priority 3 -> Priority 4).",
+    "   - Always rank videos with real moving footage (video clips / live performance videos) above static-image audio or lyric videos.",
+    "   - Priority 1 (Top Focus - Exact Video Clip Match): Official music video (with real video clip) whose thumbnail or video frames visually match INPUT_COVER_IMAGE, plus exact <ARTIST> and <SONG_TITLE>.",
+    "   - Priority 2 (Primary Video Clips): Official music video or live performance video clip from the primary label/artist channel featuring <ARTIST> and <SONG_TITLE>.",
+    "   - Priority 3 (Other Video Clips): Verified re-uploads or alternative live/music video clips matching <ARTIST> and <SONG_TITLE>.",
+    "   - Priority 4 (Static Backups - Fill Only If Needed): Official lyric video, static-cover official audio, or closest audio uploads ONLY to fill remaining slots if Priorities 1–3 return fewer than MAX_LINKS.",
+    "5. OUTPUT_STRICT:",
+    "   - Return best matches first, up to MAX_LINKS results.",
+    "   - Output ONLY raw, clickable URLs, one per line.",
+    "   - NO video titles, NO Markdown links, NO code blocks, NO bullet points, NO numbering, NO extra text, NO video cards.",
+    "   - Only use verified YouTube video IDs directly from search results."
+).joinToString("\n")
+
+/** Lampirkan cover lagunya (wajib), tulis prompt-nya, kirim. */
 private suspend fun askOne(context: Context, web: WebView, song: SpotifyTrack): Boolean {
     var tries = 0
     while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok") {
         if (++tries > 10) return false
         delay(1000)
     }
-    val cover = coverBase64(context, song.coverUrl)
+    val cover = coverBase64(context, song.coverUrl) ?: return false
+    val before = web.js(COUNT_IMAGES).toIntOrNull() ?: 0
+    web.js(attachScript(cover))
     var attached = false
-    if (cover != null) {
-        val before = web.js(COUNT_IMAGES).toIntOrNull() ?: 0
-        web.js(attachScript(cover))
-        for (i in 1..8) {
-            delay(1000)
-            if ((web.js(COUNT_IMAGES).toIntOrNull() ?: 0) > before) { attached = true; break }
-        }
-        if (attached) delay(2000) // tunggu unggahannya selesai
+    for (i in 1..24) {
+        delay(500)
+        if ((web.js(COUNT_IMAGES).toIntOrNull() ?: 0) > before) { attached = true; break }
     }
-    val note = if (attached) "Gambar terlampir adalah cover lagunya, cocokkan dengan itu. " else ""
-    return typeAndSend(web, "Cari video klip resmi di YouTube untuk lagu ini. ${note}Balas link saja:\n${song.name} - ${song.artist}")
+    if (!attached) return false
+    delay(2000) // tunggu unggahannya selesai
+    val artist = song.artist.takeUnless { it == "Artis tidak dikenal" || it == "Tanpa artis" }.orEmpty()
+    val name = if (artist.isBlank()) song.name else "$artist - ${song.name}"
+    return typeAndSend(web, clipPrompt(name), 500)
 }
+
+/** Judul video untuk kotak pilihan; kosong kalau tidak terbaca. */
+internal suspend fun aiClipTitle(videoId: String): String = videoInfo(videoId)?.first.orEmpty()
 
 /**
  * Mencari link video SATU lagu lewat AI Mode. [onDone] dipanggil sekali: id videonya,
@@ -321,10 +355,9 @@ internal fun AiVideoSeek(
     }
 
     LaunchedEffect(web, song.id) {
-        var result: String? = null
         web.awaitBox()
-        val checked = mutableSetOf<String>()
-        val triedTitles = mutableSetOf<String>()
+        val old = mutableSetOf<String>() // link yang sudah ada sebelum bertanya
+        var links = emptyList<String>()
         var waited = 0L
         var last = android.os.SystemClock.elapsedRealtime()
         var checking = false
@@ -332,8 +365,8 @@ internal fun AiVideoSeek(
         var sentText = ""
         var lastText = ""
         var still = 0L
-        while (result == null && waited < if (sent) 25_000L else 20_000L) {
-            delay(if (sent) 1000L else 300L)
+        while (waited < if (sent) 45_000L else 20_000L) {
+            delay(300L)
             val now = android.os.SystemClock.elapsedRealtime()
             val step = now - last
             if (!peeking && !checking) waited += step
@@ -343,13 +376,9 @@ internal fun AiVideoSeek(
             if (check && !checking) showPeek(true)
             if (!check && checking) showPeek(false)
             checking = check
-            if (check) continue
+            if (check || page == null) continue
             if (!sent) {
-                if (page == null) continue
-                delay(500)
-                checked += page.strings("ids")
-                triedTitles += page.strings("titles")
-                // Gagal mengetik / mengirim: langsung ke pencarian biasa.
+                old += page.strings("links")
                 if (!askOne(context, web, song)) break
                 sent = true
                 sentText = web.read()?.optString("text").orEmpty()
@@ -358,30 +387,17 @@ internal fun AiVideoSeek(
                 last = android.os.SystemClock.elapsedRealtime()
                 continue
             }
-            val text = page?.optString("text").orEmpty()
+            links = page.strings("links").filter { it !in old }
+            if (links.size >= 5) break
+            val text = page.optString("text")
             still = if (text == lastText) still + step else 0L
             lastText = text
-            var unknown = false
-            for (id in page.strings("ids").filter { it !in checked }.take(8)) {
-                val info = videoInfo(id)
-                if (info == null) { unknown = true; continue }
-                checked += id
-                if (ownerOf(info.first, info.second, listOf(song)) != null) { result = id; break }
-            }
-            val answered = text != sentText && still >= 6_000L
-            if (result == null && answered) {
-                // Ada kartu berjudul lagunya tapi tanpa alamat: cari judul itu di YouTube.
-                for (title in page.strings("titles").filter { it !in triedTitles }) {
-                    triedTitles += title
-                    if (ownerOf(title, "", listOf(song)) == null) continue
-                    result = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull()
-                    if (result != null) break
-                }
-                if (result == null && !unknown && page.strings("ids").all { it in checked }) break
-            }
+            if (text != sentText && still >= (if (links.isEmpty()) 6_000L else 2_000L)) break
         }
         showPeek(false)
-        done(result)
+        links = links.take(5)
+        if (links.isNotEmpty()) com.shashwat.stopify.data.VideoPick.setAi(context, song, links)
+        done(links.firstOrNull()) // link teratas langsung dipakai
     }
 
     if (peek) AiPeek(context, web) { onPeek(false); onDismissPeek() }

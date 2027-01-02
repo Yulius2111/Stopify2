@@ -29,6 +29,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -481,10 +483,16 @@ internal fun YtVideoLayer(
         late && nextNamed != null && nextNamed.id !in karaokeFound -> nextNamed
         else -> null
     }
-    wanted?.let { song -> key(song.id) { AiKaraokeSeek(song) {
-        karaokeFound[song.id] = it
-        if (it.isEmpty()) onNoKaraoke(song.id)
-    } } }
+    wanted?.let { song -> key(song.id) {
+        val saved = remember { VideoPick.karaoke(context, song) }
+        // Sudah pernah dicari: langsung dipakai, AI tidak ditanya lagi.
+        if (saved.isNotEmpty()) LaunchedEffect(Unit) { karaokeFound[song.id] = saved.map { KaraokeClip(it) } }
+        else AiKaraokeSeek(song) {
+            if (it.isNotEmpty()) VideoPick.setKaraoke(context, song, it.map { c -> c.id })
+            karaokeFound[song.id] = it
+            if (it.isEmpty()) onNoKaraoke(song.id)
+        }
+    } }
     LaunchedEffect(track.id, karaokeOn, karaokeFound[track.id]) {
         val found = karaokeFound[track.id] ?: return@LaunchedEffect
         if (!karaokeOn) return@LaunchedEffect
@@ -825,7 +833,18 @@ internal fun YtVideoLayer(
             }
             androidx.compose.animation.AnimatedVisibility(showControls || searching || redo, enter = fadeIn(), exit = fadeOut()) {
                 FindMoreButton(searching || redo, {
-                    if (!karaokeOn) searching = true
+                    val saved = if (karaokeOn) VideoPick.karaoke(context, named) else VideoPick.ai(context, named)
+                    if (!karaokeOn || saved.isNotEmpty()) {
+                        if (saved.isEmpty()) searching = true
+                        else {
+                            // Link AI sudah ada: langsung tampil, judulnya menyusul.
+                            clips = saved.map { VideoPick.Clip(it, "", "", 0, 0) }
+                            scope.launch {
+                                val titles = saved.map { id -> async { id to aiClipTitle(id) } }.awaitAll().toMap()
+                                clips = clips?.map { c -> c.copy(title = titles[c.id] ?: c.title) }
+                            }
+                        }
+                    }
                     else if (!redo && track.id in karaokeFound) {
                         askNow = false
                         notice = null
@@ -922,7 +941,17 @@ internal fun YtVideoLayer(
         clips?.let { found ->
             // Tombol kembali hanya ada kalau lagu ini memang punya pilihan sendiri.
             val picked = VideoPick.saved(context, track) != null
-            ClipGrid(found, videoId, ::choose, if (picked) ::reset else null)
+            val pick: (VideoPick.Clip) -> Unit = { clip ->
+                if (karaokeOn) {
+                    clips = null
+                    // Pilihan terakhir ditaruh paling depan: dipakai otomatis lain kali.
+                    val order = (listOf(clip.id) + VideoPick.karaoke(context, named)).distinct()
+                    VideoPick.setKaraoke(context, named, order)
+                    karaokeFound[track.id] = order.map { KaraokeClip(it) }
+                    playKaraoke(KaraokeClip(clip.id))
+                } else choose(clip)
+            }
+            ClipGrid(found, videoId, pick, if (picked && !karaokeOn) ::reset else null)
         }
         missingSong?.let { song ->
             val now = song.id == track.id
