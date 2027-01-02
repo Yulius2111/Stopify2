@@ -46,6 +46,8 @@ var box=document.querySelectorAll('[data-subtree=aimc] a[href]');
 var from=document.querySelector('[data-subtree=aimc]')?Array.prototype.map.call(box,function(a){return a.href}).join('\n')
 :text+'\n'+anchors.map(function(a){return a.href||''}).join('\n');
 var links=[],s=plain(from),m;re.lastIndex=0;while(m=re.exec(s))if(links.indexOf(m[1])<0)links.push(m[1]);
+if(!links.length){s=plain(Array.prototype.map.call(document.querySelectorAll('[data-subtree=aimc]'),function(e){return e.innerHTML}).join(' '));
+re.lastIndex=0;while(m=re.exec(s))if(links.indexOf(m[1])<0)links.push(m[1]);}
 return JSON.stringify({check:check,text:text,ids:ids,links:links,titles:titles})})()"""
 
 private fun JSONObject?.strings(key: String): List<String> =
@@ -392,7 +394,7 @@ internal fun AiVideoSeek(
             val text = page.optString("text")
             still = if (text == lastText) still + step else 0L
             lastText = text
-            if (text != sentText && still >= (if (links.isEmpty()) 6_000L else 2_000L)) break
+            if (text != sentText && still >= (if (links.isEmpty()) 20_000L else 2_000L)) break
         }
         showPeek(false)
         links = links.take(5)
@@ -460,7 +462,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
         val artist = song.artist.takeUnless { it == "Artis tidak dikenal" || it == "Tanpa artis" }.orEmpty()
         val name = "$artist ${song.name}".trim() // seadanya, dirapikan oleh AI
 
-        while (waited < if (sent) 120 else 20) {
+        while (waited < if (sent) 150 else 20) {
             delay(300L)
             val page = web.read()
             // Captcha: ditampilkan, waktunya tidak dihitung.
@@ -485,7 +487,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
             still = if (text == lastText) still + 1 else 0
             lastText = text
             // AI memberi kurang dari yang diminta: selesai setelah jawabannya diam.
-            if (text != sentText && still >= (if (links.isEmpty()) 20 else 7)) break
+            if (text != sentText && still >= (if (links.isEmpty()) 67 else 7)) break
         }
         peek = false
         done(links.take(max).map { KaraokeClip(it) }) // urutan dan isinya persis dari AI

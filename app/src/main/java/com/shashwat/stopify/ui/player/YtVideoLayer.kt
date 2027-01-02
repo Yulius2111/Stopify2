@@ -210,6 +210,8 @@ internal fun YtVideoLayer(
     val videoId = ids?.getOrNull(candidate)
     var searching by remember(track.id) { mutableStateOf(false) }
     var clips by remember(track.id) { mutableStateOf<List<VideoPick.Clip>?>(null) }
+    var askAi by remember(track.id) { mutableStateOf(false) } // tombol putar: minta link ke AI Mode
+    var askAiPeek by remember(track.id) { mutableStateOf(false) }
     var notice by remember(track.id) { mutableStateOf<String?>(null) }
 
     // WebView hidup lintas lagu, jadi penanganan error harus selalu memakai state lagu sekarang.
@@ -408,7 +410,7 @@ internal fun YtVideoLayer(
 
     // Pencarian berjalan di belakang; lagu / video tetap diputar.
     LaunchedEffect(track.id, searching) {
-        if (!searching) return@LaunchedEffect
+        if (!searching || askAi) return@LaunchedEffect
         notice = null
         try {
             val found = VideoPick.search(named)
@@ -442,6 +444,26 @@ internal fun YtVideoLayer(
         candidate = 0
         ids = (listOf(id) + rest).distinct()
     }
+
+    /** Link AI langsung tampil, judulnya menyusul. */
+    fun showAi(saved: List<String>) {
+        clips = saved.map { VideoPick.Clip(it, "", "", 0, 0) }
+        scope.launch {
+            val titles = saved.map { id -> async { id to aiClipTitle(id) } }.awaitAll().toMap()
+            clips = clips?.map { c -> c.copy(title = titles[c.id] ?: c.title) }
+        }
+    }
+
+    if (askAi) AiVideoSeek(
+        named, peek = askAiPeek, onPeek = { askAiPeek = it },
+        onDismissPeek = { askAiPeek = false; askAi = false; searching = false },
+        onDone = {
+            askAi = false
+            val saved = VideoPick.ai(context, named)
+            searching = false
+            if (saved.isEmpty()) notice = "AI Mode tidak memberi link" else showAi(saved)
+        }
+    )
 
     fun choose(clip: VideoPick.Clip) {
         VideoPick.save(context, track, clip.id)
@@ -535,7 +557,7 @@ internal fun YtVideoLayer(
         askNow = false
         redo = false
         notice = null
-        if (on) { searching = false; clips = null }
+        if (on) { searching = false; askAi = false; clips = null }
         else {
             carried = false // dinyalakan lagi: mulai seperti pertama, pilih dari pop-up
             dismissedNext = false
@@ -834,17 +856,11 @@ internal fun YtVideoLayer(
             androidx.compose.animation.AnimatedVisibility(showControls || searching || redo, enter = fadeIn(), exit = fadeOut()) {
                 FindMoreButton(searching || redo, {
                     val saved = if (karaokeOn) VideoPick.karaoke(context, named) else VideoPick.ai(context, named)
-                    if (!karaokeOn || saved.isNotEmpty()) {
-                        if (saved.isEmpty()) searching = true
-                        else {
-                            // Link AI sudah ada: langsung tampil, judulnya menyusul.
-                            clips = saved.map { VideoPick.Clip(it, "", "", 0, 0) }
-                            scope.launch {
-                                val titles = saved.map { id -> async { id to aiClipTitle(id) } }.awaitAll().toMap()
-                                clips = clips?.map { c -> c.copy(title = titles[c.id] ?: c.title) }
-                            }
-                        }
+                    if (!karaokeOn && saved.isEmpty()) {
+                        searching = true
+                        askAi = true
                     }
+                    else if (saved.isNotEmpty()) showAi(saved)
                     else if (!redo && track.id in karaokeFound) {
                         askNow = false
                         notice = null
