@@ -34,9 +34,33 @@ class PlaybackService : MediaSessionService() {
     private val prefs by lazy { getSharedPreferences("stopify_prefs", Context.MODE_PRIVATE) }
     private var closing = false
 
+    // Layar mati atau terkunci: dipakai untuk pengaturan "Show media on lock screen".
+    private var screenLocked = false
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            screenLocked = when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> true
+                Intent.ACTION_USER_PRESENT -> false
+                else -> getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            }
+            refreshNotification()
+        }
+    }
+
+    private fun refreshNotification() {
+        val session = mediaSession ?: return
+        val player = session.player
+        onUpdateNotification(
+            session,
+            player.playWhenReady && player.playbackState != Player.STATE_IDLE &&
+                player.playbackState != Player.STATE_ENDED
+        )
+    }
+
     // Love ditekan di dalam aplikasi: ikon di notifikasi ikut berubah.
     private val favoritesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (com.shashwat.stopify.data.Liked.affects(key)) refreshButtons()
+        if (key == LockScreenMedia.KEY) refreshNotification()
     }
     private val trackListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshButtons()
@@ -135,6 +159,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun releaseAll() {
         prefs.unregisterOnSharedPreferenceChangeListener(favoritesListener)
+        runCatching { unregisterReceiver(screenReceiver) }
         SpotifyAudioPlayer.activeMediaSession = null
         mediaSession?.run {
             release()
@@ -146,6 +171,19 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     override fun onCreate() {
         super.onCreate()
+        screenLocked = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+            !getSystemService(android.os.PowerManager::class.java).isInteractive
+        setMediaNotificationProvider(LockScreenProvider(this) { screenLocked })
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         val audioPlayer = SpotifyAudioPlayer.getInstance(this)
         val basePlayer = audioPlayer.getOrCreatePlayer()
 

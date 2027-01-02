@@ -229,6 +229,40 @@ fun SimpSettingsScreen(
                 }
             }
 
+            SettingsSectionHeader("Sleep timer")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
+                val timer = com.shashwat.stopify.player.SleepTimer
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sleep timer", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            when {
+                                timer.choice == timer.OFF -> "Mati"
+                                timer.choice == timer.END_OF_SONG -> "Berhenti setelah lagu ini"
+                                else -> "Berhenti dalam ${timer.minutesLeft} menit"
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = timer.choice != timer.OFF, onCheckedChange = {
+                        timer.set(context, if (it) 30 else timer.OFF)
+                    })
+                }
+                if (timer.choice != timer.OFF) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf(15, 30, 60, timer.END_OF_SONG).forEach { value ->
+                            TextButton(onClick = { timer.set(context, value) }) {
+                                Text(
+                                    if (value == timer.END_OF_SONG) "Habis lagu" else "$value mnt",
+                                    color = if (timer.choice == value) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             SettingsSectionHeader("Local")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
                 ExcludedFoldersItem()
@@ -298,6 +332,24 @@ fun SimpSettingsScreen(
                     Switch(checked = wifiOnly, onCheckedChange = {
                         wifiOnly = it
                         com.shashwat.stopify.data.WifiGate.setEnabled(it)
+                    })
+                }
+            }
+
+            SettingsSectionHeader("Lock screen")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
+                var lockMedia by remember { mutableStateOf(com.shashwat.stopify.player.LockScreenMedia.isEnabled(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Show media on lock screen", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Tampilkan pemutar di layar kunci",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = lockMedia, onCheckedChange = {
+                        lockMedia = it
+                        prefs.edit().putBoolean(com.shashwat.stopify.player.LockScreenMedia.KEY, it).apply()
                     })
                 }
             }

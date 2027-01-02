@@ -275,6 +275,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         mainHandler.post {
             val player = exoPlayer ?: return@post
             val cur = _playbackState.value.currentTrack ?: return@post
+            if (SleepTimer.choice == SleepTimer.END_OF_SONG) return@post
             if (cur.id == track.id || pendingNext != null || player.mediaItemCount != 1) return@post
             if (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE) return@post
             try {
@@ -401,7 +402,9 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
                             isBuffering = false,
                             currentPositionMs = 0L
                         )
-                        _playbackState.value.currentTrack?.let { onTrackCompleted?.invoke(it) }
+                        if (!SleepTimer.consumeEndOfSong()) {
+                            _playbackState.value.currentTrack?.let { onTrackCompleted?.invoke(it) }
+                        }
                     }
                     Player.STATE_IDLE -> {
                         Log.d(TAG, "ExoPlayer state idle")

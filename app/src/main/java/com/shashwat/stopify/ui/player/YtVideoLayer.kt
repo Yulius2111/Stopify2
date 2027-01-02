@@ -698,6 +698,13 @@ internal fun YtVideoLayer(
         }
     }
 
+    // Sleep timer habis: video yang sedang bersuara ikut dijeda.
+    val sleepFired = com.shashwat.stopify.player.SleepTimer.fired
+    val sleepSeen = remember { sleepFired }
+    LaunchedEffect(sleepFired) {
+        if (sleepFired != sleepSeen && handed) { paused = true; js("p.pauseVideo()") }
+    }
+
     // Cegah suara dobel kalau audio dinyalakan dari notifikasi.
     LaunchedEffect(audio.isPlaying, handed) { if (handed && audio.isPlaying) player.pause() }
 
@@ -717,7 +724,7 @@ internal fun YtVideoLayer(
             // Audio lama dibisukan dan dihentikan supaya tidak sempat terdengar lagi.
             player.setVolume(0f)
             player.pause()
-            onNext()
+            if (com.shashwat.stopify.player.SleepTimer.consumeEndOfSong()) paused = true else onNext()
         }
     }
     // Lagunya ternyata tidak pindah (mis. ulang satu lagu): suara audio dikembalikan.
