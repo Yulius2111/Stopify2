@@ -76,14 +76,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Halaman AI Mode disiapkan 15 detik setelah dibuka, supaya yang utama jalan dulu.
-        lifecycleScope.launch {
-            delay(15_000)
-            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                warmAi(this@MainActivity)
-                try { kotlinx.coroutines.awaitCancellation() } finally { coolAi() }
-            }
-        }
         com.shashwat.stopify.data.DiscoveryCache.dir = java.io.File(filesDir, "discovery_playlists")
         enableEdgeToEdge()
         com.shashwat.stopify.player.PlayLog.init(this)
