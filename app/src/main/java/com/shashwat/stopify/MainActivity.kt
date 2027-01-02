@@ -850,7 +850,10 @@ fun SimpMusicApp(
             // YouTube tetap bunyi selama dicari; baru diganti kalau Spotify ketemu.
             android.widget.Toast.makeText(appContext, "Mencari di Spotify...", android.widget.Toast.LENGTH_SHORT).show()
             statusLog = "Mencari '${track.name}' di Spotify..."
-            val url = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            val verdict = com.shashwat.stopify.data.AiMatch.verdict(appContext)
+            var viaAi: com.shashwat.stopify.data.AiMatchRules.Answer? = null
+            // Lebih lama dari dulu: AI Mode baru ditanya kalau pencarian biasa gagal.
+            val url = kotlinx.coroutines.withTimeoutOrNull(75_000L) {
                 val uri = if (track.uri.startsWith("spotify:")) track.uri else {
                     fun keyOf(t: SpotifyTrack) = com.shashwat.stopify.data.SongKey.tidy(t)
                         .let { com.shashwat.stopify.data.ListenBrainz.key(it.name, it.artist) }
@@ -864,6 +867,32 @@ fun SimpMusicApp(
                                 (wanted.durationMs <= 0 || kotlin.math.abs(it.durationMs - wanted.durationMs) <= 7_000)
                         }?.uri
                         if (match != null) break
+                    }
+                    if (match == null && !verdict.isRejected(track.id) &&
+                        !com.shashwat.stopify.data.AiMatchRules.isKaraoke(track.name)
+                    ) {
+                        val answer = verdict.saved(track.id) ?: com.shashwat.stopify.ui.player.askAiSong(
+                            context,
+                            com.shashwat.stopify.data.AiMatchRules.prompt(
+                                track.name,
+                                track.artist.takeUnless { it == "Artis tidak dikenal" }.orEmpty(),
+                                track.durationMs / 1000
+                            ),
+                            // Thumbnail video yang sedang diputar; tidak ada: sampul lagu.
+                            (com.shashwat.stopify.data.YtDefault.get(appContext, track.id)?.id
+                                ?: com.shashwat.stopify.ui.screens.YtMusicLink.videoOf(track)?.id
+                                ?: com.shashwat.stopify.data.VideoPick.lastUsed(appContext, track))
+                                ?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" } ?: track.coverUrl
+                        )
+                        // Artis kosong = AI tidak yakin: tidak dicari.
+                        if (answer != null && answer.artist.isNotBlank()) {
+                            val wanted = track.copy(name = answer.title, artist = answer.artist)
+                            match = client.searchTracks("${answer.title} ${answer.artist}").getOrNull()?.firstOrNull {
+                                it.uri.startsWith("spotify:") && keyOf(it) == keyOf(wanted) &&
+                                    (track.durationMs <= 0 || kotlin.math.abs(it.durationMs - track.durationMs) <= 7_000)
+                            }?.uri
+                            if (match != null) viaAi = answer
+                        }
                     }
                     match
                 }
@@ -899,7 +928,9 @@ fun SimpMusicApp(
                 return@launch
             }
             // Default YouTube dilepas supaya lain kali tetap Spotify; link lamanya masih diingat VideoPick.
-            com.shashwat.stopify.data.YtDefault.clear(appContext, track.id)
+            // Hasil AI Mode: default YouTube baru dilepas setelah hasilnya diterima.
+            val ai = viaAi
+            if (ai == null) com.shashwat.stopify.data.YtDefault.clear(appContext, track.id)
             val token = client.getAccessToken().getOrElse { SpotifyWebClient.FALLBACK_BEARER_TOKEN }
             player.setFallback(track.id, false)
             statusLog = "Playing '${track.name}'"
@@ -908,6 +939,26 @@ fun SimpMusicApp(
             playAttempt++
             player.playTrack(track, url, token, client.customClientToken)
             if (at > 0L) player.seekTo(at)
+            if (ai != null) {
+                verdict.offer(track.id, ai)
+                // Job terpisah: pencarian lain tidak membatalkan penilaian ini.
+                coroutineScope.launch {
+                    val need = com.shashwat.stopify.data.AiMatchRules.listenNeededMs(track.durationMs, at)
+                    var heard = 0L
+                    while (verdict.isPending(track.id)) {
+                        delay(1_000L)
+                        val state = player.playbackState.value
+                        if (state.currentTrack?.id != track.id || player.sourceLabel(track)?.startsWith("YouTube") == true) {
+                            verdict.drop(track.id)
+                        } else if (state.isPlaying && !state.isBuffering) {
+                            heard += 1_000L
+                            if (heard >= need && verdict.accept(track.id)) {
+                                com.shashwat.stopify.data.YtDefault.clear(appContext, track.id)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2158,7 +2209,11 @@ fun SimpMusicApp(
                     onToggleSource = { t, label ->
                         player.updateProgress()
                         val at = player.playbackState.value.currentPositionMs.takeIf { it < t.durationMs - 5_000L } ?: 0L
-                        if (label.startsWith("YouTube")) playFromSpotify(t, at) else playFromYouTube(t, at)
+                        if (label.startsWith("YouTube")) playFromSpotify(t, at) else {
+                            // Dikembalikan ke YouTube = hasil AI Mode ditolak, tidak disimpan.
+                            com.shashwat.stopify.data.AiMatch.verdict(appContext).reject(t.id)
+                            playFromYouTube(t, at)
+                        }
                     },
                     onPlayOriginal = { t -> playTrackInternal(t, addToHistory = false, addToPrevious = false, userChosen = false) },
                     playbackQueue = playbackQueue,

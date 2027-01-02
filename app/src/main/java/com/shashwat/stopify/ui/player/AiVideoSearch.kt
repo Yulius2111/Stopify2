@@ -1,5 +1,6 @@
 package com.shashwat.stopify.ui.player
 
+import kotlinx.coroutines.coroutineScope
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -388,6 +389,51 @@ private suspend fun WebView.awaitBox() {
     }
     loadUrl(AI_URL)
     delay(2500)
+}
+
+private suspend fun attachImage(web: WebView, base64: String) {
+    val uploads = web.js(COUNT_UPLOADS).toIntOrNull() ?: 0
+    val before = web.js(COUNT_IMAGES).toIntOrNull() ?: 0
+    web.js(attachScript(base64))
+    for (i in 1..40) {
+        delay(150)
+        if ((web.js(COUNT_IMAGES).toIntOrNull() ?: 0) > before) break
+    }
+    for (i in 1..40) {
+        if ((web.js(COUNT_UPLOADS).toIntOrNull() ?: 0) > uploads) break
+        delay(100)
+    }
+    delay(300)
+}
+
+/** Cadangan pindah ke Spotify: tanya AI Mode judul dan artis asli. Null = gagal atau captcha. */
+internal suspend fun askAiSong(
+    context: Context, prompt: String, imageUrl: String?
+): com.shashwat.stopify.data.AiMatchRules.Answer? = coroutineScope {
+    // Gambar diambil sambil menunggu halaman siap, supaya tidak menambah waktu.
+    val image = async { coverBase64(context, imageUrl) }
+    val web = AiWeb.take(context)
+    try {
+        AiWeb.hide(context, web)
+        web.awaitBox()
+        // Gambar gagal dilampirkan: tetap ditanya dengan teks saja.
+        image.await()?.let { attachImage(web, it) }
+        if (!typeAndSend(web, prompt, 500)) return@coroutineScope null
+        var last: com.shashwat.stopify.data.AiMatchRules.Answer? = null
+        var still = 0
+        repeat(40) {
+            delay(700)
+            val page = web.read()
+            if (page?.optBoolean("check") == true) return@coroutineScope null
+            val now = com.shashwat.stopify.data.AiMatchRules.parse(page?.optString("text").orEmpty())
+            still = if (now != null && now == last) still + 1 else 0
+            last = now
+            if (still >= 2) return@coroutineScope now
+        }
+        last
+    } finally {
+        AiWeb.close(web)
+    }
 }
 
 /** Menampilkan WebView AI Mode yang biasanya tersembunyi. */
