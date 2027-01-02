@@ -74,11 +74,30 @@ class MainActivity : ComponentActivity() {
         if (asked) prefs.edit().putBoolean("asked_battery", true).apply()
     }
 
+    // Video yang sedang tampil mengecil jadi jendela kecil saat aplikasi ditinggalkan.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val wanted = com.shashwat.stopify.data.PlayPrefs.pip.value && com.shashwat.stopify.data.PlayPrefs.videoOn
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && wanted &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) runCatching {
+            enterPictureInPictureMode(
+                android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()
+            )
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        com.shashwat.stopify.data.PlayPrefs.small.value = isInPictureInPictureMode
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.shashwat.stopify.data.DiscoveryCache.dir = java.io.File(filesDir, "discovery_playlists")
         enableEdgeToEdge()
         com.shashwat.stopify.player.PlayLog.init(this)
+        com.shashwat.stopify.data.PlayPrefs.load(this)
         audioPlayer = SpotifyAudioPlayer.getInstance(this)
         // Dibuka lewat "Buka dengan". Tidak diulang saat activity dibuat ulang atau dibuka dari daftar aplikasi terbaru.
         if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
@@ -301,7 +320,7 @@ fun SimpMusicApp(
     val playbackHistory = remember {
         mutableStateListOf<SpotifyTrack>().apply { prefs?.let { addAll(SpotifyHistoryManager.loadLocal(it)) } }
     }
-    var isAutoQueueEnabled by remember { mutableStateOf(true) }
+    val isAutoQueueEnabled by com.shashwat.stopify.data.PlayPrefs.autoplay
     // Auto queue bookkeeping: which queue entries were picked by autoplay, and whether the song now
     // playing was chosen by the user (then autoplay starts fresh for it, unless it came from a group).
     val autoAdded = remember { mutableSetOf<String>() }
@@ -1395,6 +1414,10 @@ fun SimpMusicApp(
             isShuffle = false
             playContext(list, index, false)
         }
+        com.shashwat.stopify.ui.screens.YtMusicLink.onPlayNext = { playbackQueue.add(0, it) }
+        com.shashwat.stopify.ui.screens.YtMusicLink.onAddQueue = { playbackQueue.add(it) }
+        com.shashwat.stopify.ui.screens.YtMusicLink.isLiked = { isLiked(it) }
+        com.shashwat.stopify.ui.screens.YtMusicLink.onLike = onToggleFavoriteLambda
         com.shashwat.stopify.ui.screens.SpotifyLink.onPlay = { list, index ->
             isShuffle = false
             playContext(list, index, false)

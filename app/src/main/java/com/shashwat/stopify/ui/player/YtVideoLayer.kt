@@ -600,7 +600,9 @@ internal fun YtVideoLayer(
     // Audio tetap jalan sambil video dimuat diam-diam, lalu suara dipindah.
     LaunchedEffect(videoId) {
         val id = videoId ?: return@LaunchedEffect
-        while (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false) delay(300)
+        // Jendela kecil (picture-in-picture) dihitung masih tampil.
+        while (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false &&
+            activity?.isInPictureInPictureMode != true) delay(300)
         if (fresh) {
             fresh = false
             player.setVolume(0f)
@@ -741,6 +743,8 @@ internal fun YtVideoLayer(
         LaunchedEffect(tick, videoId) { if (videoId != null && tick.id == videoId && tick.state == 1) started = true }
         // Cover berputar selama video lagu ini belum benar-benar jalan (saat dibuka maupun Next).
         if (!revealed || (!started && !seamless)) SpinningCover(track.coverUrl)
+        // Jendela kecil hanya berisi gambar, tanpa tombol.
+        if (com.shashwat.stopify.data.PlayPrefs.small.value) return@Box
         // Lapisan sentuh: WebView tidak pernah menerima ketukan.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             // Geser atas/bawah di 20% sisi kiri = kecerahan.

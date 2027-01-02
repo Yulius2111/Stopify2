@@ -222,13 +222,7 @@ fun SimpFullPlayer(
 
     // Sumber suara yang sedang diputar, ditulis di piringan.
     val from = remember(track.id, playbackState.isBuffering, playbackState.isPlaying) {
-        when (com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceLabel(track)) {
-            "YouTube1" -> "YouTube 1"
-            "YouTube2" -> "YouTube 2"
-            "Spotitfy" -> "Spotify"
-            else -> if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
-                com.shashwat.stopify.data.Offline.active) "Local" else ""
-        }
+        com.shashwat.stopify.player.SpotifyAudioPlayer.getInstance(lyricsContext).sourceName(track)
     }
     val discText = discBase.copy(from = from)
 
@@ -542,6 +536,10 @@ fun SimpFullPlayer(
 
     // Layar tetap menyala hanya di pemutar utama, tegak maupun landscape (tablet).
     val screen = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(videoMode) {
+        com.shashwat.stopify.data.PlayPrefs.videoOn = videoMode
+        onDispose { com.shashwat.stopify.data.PlayPrefs.videoOn = false }
+    }
     DisposableEffect(screen, videoMode) {
         if (!videoMode) screen.keepScreenOn = true
         onDispose { if (!videoMode) screen.keepScreenOn = false }

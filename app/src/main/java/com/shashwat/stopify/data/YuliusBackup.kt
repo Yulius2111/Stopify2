@@ -89,7 +89,7 @@ object YuliusBackup {
                     out.outputStream().use { zip.copyTo(it) }
                 }
             }
-            require(File(temp, SONGS).exists()) { "Ini bukan file backup Stopitfy" }
+            require(File(temp, SONGS).exists()) { "Ini bukan file backup Spotitfy" }
             apply(context, temp)
         } finally {
             temp.deleteRecursively()

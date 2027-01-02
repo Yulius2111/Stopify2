@@ -8,6 +8,10 @@ import com.shashwat.stopify.data.YtDefault
 object YtMusicLink {
     const val OWNER = "YT Music"
     var onPlay: (List<SpotifyTrack>, Int) -> Unit = { _, _ -> }
+    var onPlayNext: (SpotifyTrack) -> Unit = {}
+    var onAddQueue: (SpotifyTrack) -> Unit = {}
+    var isLiked: (SpotifyTrack) -> Boolean = { false }
+    var onLike: (SpotifyTrack) -> Unit = {}
 
     /** Playlist yang diminta dibuka oleh Home aplikasi. */
     var wanted by mutableStateOf<String?>(null)

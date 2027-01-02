@@ -99,7 +99,7 @@ private fun DeviceRow(d: ConnectDevice, onClick: () -> Unit, onVolume: (Float) -
                 Text(
                     when {
                         d.isActive -> "Playing here"
-                        d.isSelf -> "Stopitfy"
+                        d.isSelf -> "Spotitfy"
                         else -> "Spotify Connect"
                     },
                     style = MaterialTheme.typography.bodySmall,

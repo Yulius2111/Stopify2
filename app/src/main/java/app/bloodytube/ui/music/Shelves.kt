@@ -28,6 +28,21 @@ import app.bloodytube.engine.*
 import app.bloodytube.ui.*
 
 /** Shelves as YouTube orders them, with [top] above, endless and pulled down to refresh. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ShelfList(feed: Feed<Shelf>, state: LazyListState, pad: PaddingValues, menu: (Track) -> Unit, top: LazyListScope.() -> Unit) {
+    Endless(state, feed)
+    Glow(state)
+    PullToRefreshBox(feed.busy && feed.loaded, { feed.load(true) }, Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state, pad) {
+            top()
+            firstPage(feed, "Nothing here yet", "Pull down to look again.")
+            itemsIndexed(feed.items, { i, it -> "shelf $i ${it.title}" }, { _, it -> it.shape }) { _, shelf -> ShelfView(shelf, menu) }
+            morePages(feed)
+        }
+    }
+}
+
 @Composable
 internal fun ShelfView(shelf: Shelf, menu: (Track) -> Unit) {
     Column(Modifier.fillMaxWidth()) {

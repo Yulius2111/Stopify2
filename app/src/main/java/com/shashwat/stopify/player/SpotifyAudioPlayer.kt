@@ -179,6 +179,15 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
         }
     }
 
+    /** Nama sumber untuk piringan dan notifikasi: YouTube 1, YouTube 2, Spotify, Local; kosong = tidak diketahui. */
+    fun sourceName(track: SpotifyTrack): String = when (sourceLabel(track)) {
+        "YouTube1" -> "YouTube 1"
+        "YouTube2" -> "YouTube 2"
+        "Spotitfy" -> "Spotify"
+        else -> if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
+            com.shashwat.stopify.data.Offline.active) "Local" else ""
+    }
+
     /** Bitrate lagu yang sedang diputar; null = belum diketahui. Panggil dari main thread. */
     fun bitrateKbps(trackId: String): Int? = runCatching {
         val player = exoPlayer ?: return null
@@ -219,17 +228,22 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             // lalu macet begitu bagian awal yang tidak terenkripsi (sekitar 10 detik) habis.
             .setMultiSession(true)
             .build()
-        // Diputar dari internet (bukan file di HP): beri tanda di notifikasi.
-        val isOnline = effectiveAudioUri.scheme.equals("http", true) || effectiveAudioUri.scheme.equals("https", true)
+        // Notifikasi menulis sumber suara yang sama dengan label di piringan.
+        val source = sourceName(track)
         val mediaMetadata = MediaMetadata.Builder()
             .setTitle(track.name)
-            // Notifikasi sistem tidak bisa mewarnai teks, jadi hijaunya dari titik; hurufnya pakai versi kecil.
+            // Notifikasi sistem tidak bisa mewarnai teks, jadi warna sumbernya dari titik.
             .setArtist(
-                if (!isOnline) track.artist
+                if (source.isEmpty()) track.artist
                 else {
-                    // Nama artis panjang dipotong supaya tanda online tidak ikut hilang.
-                    val artist = if (track.artist.length > 28) track.artist.take(27).trimEnd() + "…" else track.artist
-                    "$artist 🟢ᵒⁿˡⁱⁿᵉ"
+                    // Nama artis panjang dipotong supaya nama sumber tidak ikut hilang.
+                    val artist = if (track.artist.length > 24) track.artist.take(23).trimEnd() + "…" else track.artist
+                    val dot = when {
+                        source.startsWith("YouTube") -> "🔴"
+                        source == "Spotify" -> "🟢"
+                        else -> "⚪"
+                    }
+                    "$artist $dot $source"
                 }
             )
             .setAlbumTitle(track.album)

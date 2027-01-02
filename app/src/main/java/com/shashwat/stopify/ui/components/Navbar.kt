@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,37 +97,69 @@ fun SimpDock(
             }
         }
         if (com.shashwat.stopify.ui.screens.DiscoveryHost.nav) DiscoveryNav()
-        else if (com.shashwat.stopify.ui.screens.YtmNav.visible) com.shashwat.stopify.ui.screens.YtmBar()
+        else if (com.shashwat.stopify.ui.screens.YtmNav.visible) YtmBar()
         else Spacer(Modifier.navigationBarsPadding().height(2.dp))
     }
 }
 
-/** Bar bawah Discovery: hanya Home dan Search, dibagi rata. Mini player duduk di atasnya. */
+private val EXPLORE = ImageVector.Builder("Explore", 24.dp, 24.dp, 24f, 24f).addPath(
+    addPathNodes("M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM14.19,14.19L6,18l3.81,-8.19L18,6l-3.81,8.19zM12,10.9c-0.61,0 -1.1,0.49 -1.1,1.1s0.49,1.1 1.1,1.1 1.1,-0.49 1.1,-1.1 -0.49,-1.1 -1.1,-1.1z"),
+    fill = SolidColor(Color.White)
+).build()
+
+/**
+ * Bar bawah yang sama untuk Discovery dan YT Music: dibagi rata, tipis, yang dipilih diberi pil berwarna.
+ * [blood]: pilnya memakai gambar darah asli BloodyTube.
+ */
+@Composable
+private fun PillBar(items: List<Pair<String, ImageVector>>, selected: Int, color: Color, blood: Boolean, onPick: (Int) -> Unit) {
+    val tall = com.shashwat.stopify.ui.screens.DiscoveryHost.NAV
+    Box(Modifier.fillMaxWidth().background(Color(0xF2121212)).navigationBarsPadding().height(tall.dp)) {
+        if (blood) {
+            val place by animateFloatAsState(selected.toFloat(), tween(260), label = "blood")
+            app.bloodytube.ui.shell.BarBlood({ (place + 0.5f) / items.size }, 1f / items.size, selected, Modifier.matchParentSize())
+        }
+        Row(Modifier.fillMaxSize()) {
+            items.forEachIndexed { i, (name, icon) ->
+                val on = selected == i
+                val tint = if (on) Color.White else Color(0xFFB3B3B3)
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().selectable(selected = on, role = Role.Tab) { onPick(i) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        Modifier.width(84.dp).height((tall - 8).dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (on && !blood) color else Color.Transparent),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                        Text(name, style = MaterialTheme.typography.labelSmall, color = tint)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DiscoveryNav() {
     val host = com.shashwat.stopify.ui.screens.DiscoveryHost
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Color(0xF2121212))
-            .navigationBarsPadding()
-            .height(com.shashwat.stopify.ui.screens.DiscoveryHost.NAV.dp)
+    PillBar(
+        listOf("Home" to Icons.Rounded.Home, "Search" to Icons.Rounded.Search),
+        if (host.searching) 1 else 0, Color(0xFF1DB954), blood = false
+    ) { host.tab(it == 1) }
+}
+
+@Composable
+private fun YtmBar() {
+    val nav = com.shashwat.stopify.ui.screens.YtmNav
+    PillBar(
+        listOf("Home" to Icons.Rounded.Home, "Explore" to EXPLORE),
+        if (nav.tab == "Home") 0 else 1, Color(0xFFE0122F), blood = true
     ) {
-        listOf(false, true).forEach { search ->
-            val tint = if (host.searching == search) Color.White else Color(0xFFB3B3B3)
-            Column(
-                Modifier.weight(1f).fillMaxHeight()
-                    .selectable(selected = host.searching == search, role = Role.Tab) { host.tab(search) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    if (search) Icons.Rounded.Search else Icons.Rounded.Home,
-                    contentDescription = null, tint = tint, modifier = Modifier.size(26.dp)
-                )
-                Text(if (search) "Search" else "Home", style = MaterialTheme.typography.labelSmall, color = tint)
-            }
-        }
+        nav.tab = if (it == 0) "Home" else "Explore"
+        app.bloodytube.ui.Nav.reset()
     }
 }
 

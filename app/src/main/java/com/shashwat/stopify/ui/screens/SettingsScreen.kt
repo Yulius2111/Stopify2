@@ -229,6 +229,25 @@ fun SimpSettingsScreen(
                 }
             }
 
+            SettingsSectionHeader("Pemutaran")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(16.dp)) {
+                val playContext = androidx.compose.ui.platform.LocalContext.current
+                val play = com.shashwat.stopify.data.PlayPrefs
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Autoplay")
+                        Text("Lanjut dengan lagu serupa saat antrean habis (Spotify dan YouTube Music)", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = play.autoplay.value, onCheckedChange = { play.setAutoplay(playContext, it) })
+                }
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Picture-in-picture")
+                        Text("Video mengecil jadi jendela kecil saat aplikasi ditinggalkan", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = play.pip.value, onCheckedChange = { play.setPip(playContext, it) })
+                }
+            }
             SettingsSectionHeader("Local")
             Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
                 ExcludedFoldersItem()

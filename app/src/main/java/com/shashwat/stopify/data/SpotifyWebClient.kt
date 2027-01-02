@@ -2617,7 +2617,7 @@ class SpotifyWebClient {
                     put("device_type", "computer")
                     put("metadata", JSONObject())
                     put("model", "web_player")
-                    put("name", "Stopitfy Player")
+                    put("name", "Spotitfy Player")
                     put("platform_identifier", "web_player osx 10.15.7;chrome 155.0.0.0;desktop")
                     put("is_group", false)
                     put("is_public", true)

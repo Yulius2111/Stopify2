@@ -207,7 +207,7 @@ class DiscoveryHost(context: Context, private val web: WebView) : FrameLayout(co
         private var kept: DiscoveryHost? = null
 
         /** Tinggi bar Home/Search milik aplikasi (dp). */
-        const val NAV = 56
+        const val NAV = 50
         /** true selama tab Discovery tampil tanpa halaman lain di atasnya. */
         var nav by mutableStateOf(false)
         /** true selama web berada di halaman Search. */

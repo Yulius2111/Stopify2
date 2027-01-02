@@ -1,3 +1,3 @@
 package app.bloodytube.data
 
-enum class Side { Music, Video }
+enum class Side { Tube, Music }
