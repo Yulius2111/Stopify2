@@ -42,7 +42,11 @@ var titles=anchors.map(function(a){return (a.innerText||a.getAttribute('aria-lab
 .filter(function(t){return t.length>7&&t.length<150});
 var check=location.pathname.indexOf('/sorry')==0||location.hostname.indexOf('consent.')==0||
 /just a moment/i.test(document.title)||!!document.querySelector('#captcha-form,iframe[src*="challenges.cloudflare.com"]');
-return JSON.stringify({check:check,text:text,ids:ids,titles:titles})})()"""
+var box=document.querySelectorAll('[data-subtree=aimc] a[href]');
+var from=document.querySelector('[data-subtree=aimc]')?Array.prototype.map.call(box,function(a){return a.href}).join('\n')
+:text+'\n'+anchors.map(function(a){return a.href||''}).join('\n');
+var links=[],s=plain(from),m;re.lastIndex=0;while(m=re.exec(s))if(links.indexOf(m[1])<0)links.push(m[1]);
+return JSON.stringify({check:check,text:text,ids:ids,links:links,titles:titles})})()"""
 
 private fun JSONObject?.strings(key: String): List<String> =
     this?.optJSONArray(key)?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
@@ -112,14 +116,14 @@ else box.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',key
 return 'tried'})()"""
 
 /** Menunggu kotak tanya, mengisinya, lalu menekan kirim. */
-private suspend fun typeAndSend(web: WebView, prompt: String): Boolean {
+private suspend fun typeAndSend(web: WebView, prompt: String, gap: Long = 1200): Boolean {
     var tries = 0
     while (web.js(typeScript(prompt)) != "ok") {
         if (++tries > 10) return false
         delay(1000)
     }
     repeat(4) {
-        delay(1200)
+        delay(gap)
         if (web.js(SEND) == "sent") return true
     }
     return false
@@ -383,19 +387,33 @@ internal fun AiVideoSeek(
     if (peek) AiPeek(context, web) { onPeek(false); onDismissPeek() }
 }
 
-private val KARAOKE_WORDS = listOf("karaoke", "instrumental", "minus one", "tanpa vokal", "no vocal")
-
-/** Urutan pilihan: karaoke dengan video klip, lalu karaoke teks berjalan, baru sisanya. */
-private fun karaokeRank(clip: KaraokeClip): Int {
-    val title = " " + YtMatcher.normalize(clip.title) + " "
-    fun has(vararg words: String) = words.any { title.contains(" $it ") }
-    return when {
-        has("video clip", "video klip", "videoclip", "videoklip", "original clip", "clip asli", "klip asli", "music video", "official video", "mv") -> 0
-        has("lirik", "lyric", "lyrics", "teks berjalan") -> 1
-        has("live", "acoustic", "akustik", "cover", "instrumental") -> 2
-        else -> 1 // video karaoke biasa: teksnya berjalan
-    }
-}
+private fun karaokePrompt(name: String, max: Int) = listOf(
+    "INPUT_RAW_FILENAME = \"[$name]\"",
+    "MAX_LINKS = $max",
+    "",
+    "ROLE: Automated YouTube Karaoke Search & Metadata Parser",
+    "EXECUTION_PIPELINE:",
+    "1. PARSE_METADATA:",
+    "   - Strip extensions (.mp3, .wav, .m4a, .flac), track numbers, bitrates (320kbps, 128k), URLs, and bracketed noise ([Official], (Audio), etc.).",
+    "   - Isolate <ARTIST> and <SONG_TITLE>.",
+    "2. SEARCH:",
+    "   - Search YouTube for: \"<ARTIST>\" \"<SONG_TITLE>\" karaoke.",
+    "3. FILTER (ALL REQUIRED):",
+    "   - Title contains core keywords of <SONG_TITLE>.",
+    "   - Title contains at least one: [karaoke | instrumental | minus one | tanpa vokal | no vocal].",
+    "   - Must match <ARTIST>'s exact song.",
+    "4. RANKING:",
+    "   - Priority 1: Karaoke with original official music video.",
+    "   - Priority 2: Scrolling lyrics karaoke.",
+    "   - backup only: Live, acoustic, cover, or instrumental.",
+    "   - Tie-breaker: Title contains \"<ARTIST> <SONG_TITLE>\", ",
+    "5. OUTPUT_STRICT:",
+    "   - Return up to MAX_LINKS results (fewer if less match).",
+    "   - Output ONLY the raw, clickable URLs, one per line: link",
+    "   - DO NOT use Markdown link syntax [Title](URL) and DO NOT display video titles.",
+    "   - NO code blocks, NO bullet points, NO numbering, NO extra text, NO video cards.",
+    "   - Only use verified video IDs from search results.."
+).joinToString("\n")
 
 /**
  * Mencari video karaoke lewat halaman AI Mode baru. Captcha ditampilkan supaya diklik sendiri;
@@ -415,27 +433,19 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
 
     LaunchedEffect(web) {
         val max = KaraokeCount.get(context)
-        val found = LinkedHashMap<String, KaraokeClip>()
         web.awaitBox()
-        val checked = mutableSetOf<String>()
-        val triedTitles = mutableSetOf<String>()
+        val old = mutableSetOf<String>() // link yang sudah ada sebelum bertanya
+        var links = emptyList<String>()
         var waited = 0
         var sent = false
         var sentText = ""
         var lastText = ""
         var still = 0
+        val artist = song.artist.takeUnless { it == "Artis tidak dikenal" || it == "Tanpa artis" }.orEmpty()
+        val name = "$artist ${song.name}".trim() // seadanya, dirapikan oleh AI
 
-        suspend fun add(id: String): Boolean {
-            val info = videoInfo(id) ?: return false
-            val title = " " + YtMatcher.normalize(info.first) + " "
-            if (titleHas(info.first, song.name) && KARAOKE_WORDS.any { title.contains(" $it ") }) {
-                found[id] = KaraokeClip(id, info.first, info.second)
-            }
-            return true
-        }
-
-        while (waited < if (sent) 35 else 20) {
-            delay(if (sent) 1000L else 300L)
+        while (waited < if (sent) 120 else 20) {
+            delay(300L)
             val page = web.read()
             // Captcha: ditampilkan, waktunya tidak dihitung.
             peek = page?.optBoolean("check") == true
@@ -443,49 +453,26 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
             waited++
             if (page == null) continue
             if (!sent) {
-                delay(500)
-                checked += page.strings("ids")
-                triedTitles += page.strings("titles")
+                old += page.strings("links")
                 var tries = 0
                 while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok" && tries < 10) { tries++; delay(1000) }
-                val prompt = "Cari video karaoke di YouTube untuk lagu ini, $max pilihan terbaik. " +
-                    "Urutan prioritas: 1) karaoke yang memakai video klip asli, 2) karaoke dengan teks berjalan, 3) sisanya. " +
-                    "Yang paling akurat (judul dan penyanyinya cocok) taruh pertama. " +
-                    "Balas cuma link saja, jangan pakai code block atau format lain:\n${song.name} - ${song.artist}"
-                if (!typeAndSend(web, prompt)) break
+                if (!typeAndSend(web, karaokePrompt(name, max), 500)) break
                 sent = true
                 sentText = web.read()?.optString("text").orEmpty()
                 lastText = sentText
                 waited = 0
                 continue
             }
+            links = page.strings("links").filter { it !in old }
+            if (links.size >= max) break // sudah cukup: tidak menunggu apa pun lagi
             val text = page.optString("text")
             still = if (text == lastText) still + 1 else 0
             lastText = text
-            for (id in page.strings("ids").filter { it !in checked }.take(8)) {
-                if (add(id)) checked += id
-            }
-            if (text != sentText && still >= 6) {
-                // Kartu video tanpa alamat: judulnya dicari di YouTube.
-                for (title in page.strings("titles").filter { it !in triedTitles }) {
-                    if (found.size >= max) break
-                    triedTitles += title
-                    if (!titleHas(title, song.name)) continue
-                    val id = runCatching { com.shashwat.stopify.data.VideoPick.byTitle(title) }.getOrNull() ?: continue
-                    if (id !in checked && add(id)) checked += id
-                }
-                break
-            }
+            // AI memberi kurang dari yang diminta: selesai setelah jawabannya diam.
+            if (text != sentText && still >= (if (links.isEmpty()) 20 else 7)) break
         }
         peek = false
-        val artist = YtMatcher.normalize(song.artist.substringBefore(",")).replace(" ", "")
-        // Peringkat sama: yang menyebut nama artisnya didahulukan, lalu yang official.
-        done(found.values.sortedWith(compareBy<KaraokeClip> { karaokeRank(it) }.thenByDescending {
-            artist.isNotEmpty() && YtMatcher.normalize("${it.title} ${it.channel}").replace(" ", "").contains(artist)
-        }.thenByDescending {
-            val title = " " + YtMatcher.normalize(it.title) + " "
-            title.contains(" official ") || title.contains(" resmi ")
-        }).take(max))
+        done(links.take(max).map { KaraokeClip(it) }) // urutan dan isinya persis dari AI
     }
 
     if (peek) AiPeek(context, web) { peek = false; done(emptyList()) }

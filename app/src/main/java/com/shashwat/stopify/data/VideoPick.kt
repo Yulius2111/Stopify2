@@ -87,7 +87,7 @@ object VideoPick {
     }
 
     /**
-     * Sampai 18 video yang judulnya memuat judul lagu. Yang "official" (dan artisnya cocok) di depan,
+     * Sampai 9 video yang judulnya memuat judul lagu. Yang "official" (dan artisnya cocok) di depan,
      * sisanya tetap ditampilkan. [track] sebaiknya sudah memakai judul / artis dari database.
      */
     suspend fun search(track: SpotifyTrack): List<Clip> = withContext(Dispatchers.IO) {
@@ -121,7 +121,7 @@ object VideoPick {
         }
         found.distinctBy { it.id }
             .sortedWith(compareByDescending<Clip> { rank(it) }.thenByDescending { it.score + near(it) })
-            .take(18)
+            .take(9)
     }
 
     /** Video yang judulnya sama dengan [title] (judul kartu link dari AI Mode). */

@@ -33,7 +33,7 @@ import coil.compose.AsyncImage
 import com.shashwat.stopify.R
 
 /** Satu pilihan video karaoke. Tidak pernah disimpan. */
-internal data class KaraokeClip(val id: String, val title: String, val channel: String) {
+internal data class KaraokeClip(val id: String) {
     val thumbnail get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 }
 
@@ -102,22 +102,16 @@ internal fun KaraokePopup(clips: List<KaraokeClip>?, title: String?, onPick: (Ka
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 shown.forEachIndexed { index, clip ->
-                    Column(
+                    AsyncImage(
+                        clip.thumbnail, "Karaoke ${index + 1}",
                         (if (shown.size > 3) Modifier.width(150.dp) else Modifier.weight(1f, fill = false).widthIn(max = 160.dp))
+                            .aspectRatio(16f / 9f)
                             .clip(RoundedCornerShape(14.dp)).background(Color(0xFF1E1E1E))
                             // Bingkai putih: pilihan pertama, yang dipakai otomatis.
                             .then(if (index == 0) Modifier.border(3.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
-                            .clickable { onPick(clip) }
-                    ) {
-                        AsyncImage(
-                            clip.thumbnail, clip.title, Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                            contentScale = ContentScale.Crop
-                        )
-                        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                            Text(clip.title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(clip.channel, color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                            .clickable { onPick(clip) },
+                        contentScale = ContentScale.Crop
+                    )
                 }
             }
             }
