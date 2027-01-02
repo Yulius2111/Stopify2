@@ -159,6 +159,13 @@ private const val AI_URL = "https://www.google.com/search?udm=50"
 /** Halaman cadangan dianggap basi setelah ini, lalu diganti yang baru. */
 private const val SPARE_MAX_AGE = 5 * 60_000L
 
+/** Jendela AI Mode melayang, untuk memeriksa. Diatur di Pengaturan > Dev; bawaan mati. */
+internal object AiWindow {
+    private fun prefs(context: Context) = context.getSharedPreferences("dev", Context.MODE_PRIVATE)
+    fun enabled(context: Context) = prefs(context).getBoolean("ai_window", false)
+    fun setEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean("ai_window", on).apply()
+}
+
 /** Setiap pencarian memakai "tab" AI Mode baru, yang ditutup begitu selesai. */
 @SuppressLint("SetJavaScriptEnabled")
 private object AiWeb {
@@ -170,7 +177,7 @@ private object AiWeb {
 
     /** Halaman pencarian yang sedang jalan dipasang di jendela melayang. */
     fun show(context: Context, view: WebView) {
-        if (standbyContext == null) return hide(context, view)
+        if (standbyContext == null || !AiWindow.enabled(context)) return hide(context, view)
         val old = shown
         shown = view
         if (old != null && old !== view) { if (finished) destroy(old) else hide(context, old) }
@@ -259,6 +266,7 @@ private object AiWeb {
 
     // Mode video / karaoke: satu halaman AI Mode kosong sudah dimuat sebelum dibutuhkan.
     private var standbyContext: Context? = null
+    private var warm: Context? = null // aplikasi tampil di layar: cadangan disiapkan dari awal
     private var spare: WebView? = null
     private var spareAt = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -277,9 +285,11 @@ private object AiWeb {
     fun stop() {
         standbyContext = null
         main.removeCallbacks(refill)
-        main.removeCallbacks(expire)
-        spare?.let { close(it) }
-        spare = null
+        if (warm == null) {
+            main.removeCallbacks(expire)
+            spare?.let { close(it) }
+            spare = null
+        }
         shown?.let { view ->
             removeFloat()
             shown = null
@@ -287,8 +297,37 @@ private object AiWeb {
         }
     }
 
+    fun warmUp(context: Context) {
+        warm = context
+        val old = spare
+        if (old == null) prepare()
+        else {
+            val left = SPARE_MAX_AGE - (android.os.SystemClock.elapsedRealtime() - spareAt)
+            main.removeCallbacks(expire)
+            main.postDelayed(expire, left.coerceAtLeast(0L))
+        }
+    }
+
+    /** Aplikasi tidak tampil: halamannya tetap di memori, tapi tidak disegarkan terus. */
+    fun cool() {
+        warm = null
+        if (standbyContext == null) {
+            main.removeCallbacks(refill)
+            main.removeCallbacks(expire)
+        }
+    }
+
+    fun release(context: Context) {
+        if (warm === context) warm = null
+        spare?.takeIf { it.context === context }?.let {
+            main.removeCallbacks(expire)
+            close(it)
+            spare = null
+        }
+    }
+
     private fun prepare() {
-        val context = standbyContext ?: return
+        val context = standbyContext ?: warm ?: return
         if (spare != null || !com.shashwat.stopify.data.WifiGate.allowed) return
         val view = open(context)
         spare = view
@@ -305,7 +344,7 @@ private object AiWeb {
         if (ready == null) spare?.let { close(it) }
         spare = null
         main.removeCallbacks(expire)
-        if (standbyContext != null) {
+        if (standbyContext != null || warm != null) {
             main.removeCallbacks(refill)
             main.postDelayed(refill, 2000L) // tidak berebut dengan pencarian yang sedang jalan
         }
@@ -329,6 +368,11 @@ private object AiWeb {
 /** Dipanggil saat mode video (termasuk karaoke) dibuka dan ditutup. */
 internal fun startAiStandby(context: Context) = AiWeb.start(context)
 internal fun stopAiStandby() = AiWeb.stop()
+
+/** Dipanggil MainActivity: halaman AI Mode disiapkan selagi aplikasi tampil. */
+internal fun warmAi(context: Context) = AiWeb.warmUp(context)
+internal fun coolAi() = AiWeb.cool()
+internal fun releaseAi(context: Context) = AiWeb.release(context)
 
 /** Menunggu kotak tanya muncul. Kalau tidak muncul juga (mis. gagal dimuat), halamannya dimuat ulang. */
 private suspend fun WebView.awaitBox() {

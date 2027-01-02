@@ -318,6 +318,25 @@ fun SimpSettingsScreen(
                 }
             }
 
+            SettingsSectionHeader("Dev")
+            Column(modifier = Modifier.fillMaxWidth().pane(PaneShape).padding(vertical = 4.dp)) {
+                val devContext = androidx.compose.ui.platform.LocalContext.current
+                var aiWindow by remember { mutableStateOf(com.shashwat.stopify.ui.player.AiWindow.enabled(devContext)) }
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tampilkan jendela AI Mode", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Jendela kecil di atas saat mencari video, untuk diperiksa",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = aiWindow, onCheckedChange = {
+                        aiWindow = it
+                        com.shashwat.stopify.ui.player.AiWindow.setEnabled(devContext, it)
+                    })
+                }
+            }
+
         }
         // Bayangan tipis supaya jam tetap terbaca, sama seperti tab Home.
         Box(

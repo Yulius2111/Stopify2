@@ -38,6 +38,8 @@ import com.shashwat.stopify.ui.screens.*
 import com.shashwat.stopify.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,6 +76,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Halaman AI Mode disiapkan 15 detik setelah dibuka, supaya yang utama jalan dulu.
+        lifecycleScope.launch {
+            delay(15_000)
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                warmAi(this@MainActivity)
+                try { kotlinx.coroutines.awaitCancellation() } finally { coolAi() }
+            }
+        }
         com.shashwat.stopify.data.DiscoveryCache.dir = java.io.File(filesDir, "discovery_playlists")
         enableEdgeToEdge()
         com.shashwat.stopify.player.PlayLog.init(this)
@@ -244,6 +254,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        releaseAi(this)
         super.onDestroy()
         controllerFuture?.let {
             androidx.media3.session.MediaController.releaseFuture(it)
