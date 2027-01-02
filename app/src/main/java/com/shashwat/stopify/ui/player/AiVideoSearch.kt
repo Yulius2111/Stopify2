@@ -41,7 +41,12 @@ var ids=[],re=/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^\s"'<>]*?&)?v=|shor
 var s=plain(part),m;re.lastIndex=0;while(m=re.exec(s))if(ids.indexOf(m[1])<0)ids.push(m[1])});
 var titles=anchors.map(function(a){return (a.innerText||a.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim()})
 .filter(function(t){return t.length>7&&t.length<150});
-var check=location.pathname.indexOf('/sorry')==0||location.hostname.indexOf('consent.')==0||
+var cap=Array.prototype.some.call(document.querySelectorAll('iframe[src*="recaptcha"]'),function(f){
+var r=f.getBoundingClientRect();
+return f.src.indexOf('size=invisible')<0&&r.width>200&&r.height>60&&getComputedStyle(f).visibility!='hidden'});
+var robot=!document.querySelector('textarea,[data-subtree=aimc]')&&!!document.body&&
+/unusual traffic|lalu lintas yang tidak biasa|not a robot|bukan robot/i.test(document.body.innerText);
+var check=cap||robot||location.pathname.indexOf('/sorry')==0||location.hostname.indexOf('consent.')==0||
 /just a moment/i.test(document.title)||!!document.querySelector('#captcha-form,iframe[src*="challenges.cloudflare.com"]');
 var box=document.querySelectorAll('[data-subtree=aimc] a[href]');
 var from=document.querySelector('[data-subtree=aimc]')?Array.prototype.map.call(box,function(a){return a.href}).join('\n')
