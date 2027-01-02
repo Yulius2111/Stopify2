@@ -21,6 +21,7 @@ import com.shashwat.stopify.data.SpotifyWebClient
 import com.shashwat.stopify.data.YtMatcher
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -48,7 +49,17 @@ var from=document.querySelector('[data-subtree=aimc]')?Array.prototype.map.call(
 var links=[],s=plain(from),m;re.lastIndex=0;while(m=re.exec(s))if(links.indexOf(m[1])<0)links.push(m[1]);
 if(!links.length){s=plain(Array.prototype.map.call(document.querySelectorAll('[data-subtree=aimc]'),function(e){return e.innerHTML}).join(' '));
 re.lastIndex=0;while(m=re.exec(s))if(links.indexOf(m[1])<0)links.push(m[1]);}
-return JSON.stringify({check:check,text:text,ids:ids,links:links,titles:titles})})()"""
+var done=Array.prototype.some.call(document.querySelectorAll('button[aria-label],[role=button][aria-label]'),
+function(b){return /^(copy text|salin teks)$/i.test(b.getAttribute('aria-label'))});
+var raw=[];s=plain(window.__ai||'');re.lastIndex=0;while(m=re.exec(s))if(raw.indexOf(m[1])<0)raw.push(m[1]);
+var boxes=document.querySelectorAll('[data-subtree=aimc]'),last=boxes[boxes.length-1];
+var answer=last?last.innerText.replace(/\s+/g,' ').trim().slice(0,90):'';
+return JSON.stringify({raw:raw,answer:answer,done:done,check:check,text:text,ids:ids,links:links,titles:titles})})()"""
+
+private const val CATCH_ANSWER = """(function(){var f=window.fetch;if(!f)return;
+window.fetch=function(){var a=arguments[0],u=String(a&&a.url||a),p=f.apply(this,arguments);
+if(u.indexOf('/async/folif')>=0){window.__ai='';p.then(function(r){return r.clone().text()}).then(function(t){window.__ai=t}).catch(function(){})}
+return p}})()"""
 
 private fun JSONObject?.strings(key: String): List<String> =
     this?.optJSONArray(key)?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
@@ -104,6 +115,10 @@ return 'ok'})()"""
 private const val COUNT_IMAGES =
     "document.querySelectorAll('img[src^=\"blob:\"],img[src^=\"data:\"]').length"
 
+/** Unggahan cover yang sudah dijawab server Google. */
+private const val COUNT_UPLOADS =
+    "performance.getEntriesByType('resource').filter(function(e){return e.name.indexOf('/crupload')>0}).length"
+
 private fun typeScript(prompt: String) = """(function(){$BOX if(!box)return 'wait';
 box.focus();
 Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,${JSONObject.quote(prompt)});
@@ -124,8 +139,8 @@ private suspend fun typeAndSend(web: WebView, prompt: String, gap: Long = 1200):
         if (++tries > 10) return false
         delay(1000)
     }
-    repeat(4) {
-        delay(gap)
+    repeat(16) {
+        delay(if (it == 0) 200L else gap)
         if (web.js(SEND) == "sent") return true
     }
     return false
@@ -147,8 +162,81 @@ private const val SPARE_MAX_AGE = 5 * 60_000L
 /** Setiap pencarian memakai "tab" AI Mode baru, yang ditutup begitu selesai. */
 @SuppressLint("SetJavaScriptEnabled")
 private object AiWeb {
+    // Jendela kecil melayang di atas, untuk memeriksa AI Mode. Hanya di mode video / karaoke.
+    private var float: android.widget.LinearLayout? = null
+    private var shown: WebView? = null
+    private var finished = false // pencarian di jendela sudah selesai; dibiarkan tampil untuk diperiksa
+    private var big = false
+
+    /** Halaman pencarian yang sedang jalan dipasang di jendela melayang. */
+    fun show(context: Context, view: WebView) {
+        if (standbyContext == null) return hide(context, view)
+        val old = shown
+        shown = view
+        if (old != null && old !== view) { if (finished) destroy(old) else hide(context, old) }
+        finished = false
+        hide(context, view)
+    }
+
+    private fun attach(activity: Activity, view: WebView) {
+        removeFloat()
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.alpha = 1f
+        val metrics = activity.resources.displayMetrics
+        val width = (metrics.widthPixels * if (big) 0.7f else 0.34f).toInt()
+        val height = (metrics.heightPixels * if (big) 0.8f else 0.46f).toInt()
+        fun button(label: String, action: () -> Unit) = android.widget.TextView(activity).apply {
+            text = label
+            textSize = 13f
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(24, 10, 24, 10)
+            setOnClickListener { action() }
+        }
+        val bar = android.widget.LinearLayout(activity).apply {
+            setBackgroundColor(0xFF333333.toInt())
+            addView(button(if (big) "AI Mode (kecilkan)" else "AI Mode (besarkan)") { big = !big; attach(activity, view) },
+                android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            addView(button("✕") { dismiss(activity) })
+        }
+        // Halaman dibuat dua kali lebih besar lalu diperkecil, supaya tata letaknya tetap normal.
+        val page = android.widget.FrameLayout(activity).apply {
+            view.pivotX = 0f
+            view.pivotY = 0f
+            view.scaleX = 0.5f
+            view.scaleY = 0.5f
+            addView(view, android.widget.FrameLayout.LayoutParams(width * 2, height * 2))
+        }
+        val box = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(bar, android.widget.LinearLayout.LayoutParams(-1, -2))
+            addView(page, android.widget.LinearLayout.LayoutParams(width, height))
+        }
+        float = box
+        activity.findViewById<ViewGroup>(android.R.id.content).addView(
+            box, android.widget.FrameLayout.LayoutParams(width, -2, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL)
+        )
+    }
+
+    private fun removeFloat() {
+        val box = float ?: return
+        float = null
+        shown?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        (box.parent as? ViewGroup)?.removeView(box)
+    }
+
+    /** Tombol ✕: pencarian yang masih jalan tetap berjalan tersembunyi. */
+    private fun dismiss(context: Context) {
+        val view = shown ?: return
+        removeFloat()
+        shown = null
+        if (finished) destroy(view) else hide(context, view)
+    }
+
     fun hide(context: Context, view: WebView) {
         if (view.tag == "closed") return
+        view.scaleX = 1f
+        view.scaleY = 1f
+        if (view === shown && context is Activity) return attach(context, view)
         (view.parent as? ViewGroup)?.removeView(view)
         view.alpha = 0.01f
         // Paling bawah: tertutup tampilan aplikasi, tapi halamannya tetap berjalan.
@@ -162,6 +250,11 @@ private object AiWeb {
         settings.domStorageEnabled = true
         webViewClient = WebViewClient()
         webChromeClient = WebChromeClient()
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                this, CATCH_ANSWER, setOf("https://www.google.com", "https://www.google.co.id")
+            )
+        }
     }
 
     // Mode video / karaoke: satu halaman AI Mode kosong sudah dimuat sebelum dibutuhkan.
@@ -170,6 +263,11 @@ private object AiWeb {
     private var spareAt = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val refill = Runnable { prepare() }
+    private val expire = Runnable {
+        spare?.let { close(it) }
+        spare = null
+        prepare()
+    }
 
     fun start(context: Context) {
         standbyContext = context
@@ -179,8 +277,14 @@ private object AiWeb {
     fun stop() {
         standbyContext = null
         main.removeCallbacks(refill)
+        main.removeCallbacks(expire)
         spare?.let { close(it) }
         spare = null
+        shown?.let { view ->
+            removeFloat()
+            shown = null
+            if (finished) destroy(view)
+        }
     }
 
     private fun prepare() {
@@ -191,6 +295,8 @@ private object AiWeb {
         spareAt = android.os.SystemClock.elapsedRealtime()
         hide(context, view)
         view.loadUrl(AI_URL)
+        main.removeCallbacks(expire)
+        main.postDelayed(expire, SPARE_MAX_AGE)
     }
 
     /** Halaman untuk satu pencarian: cadangan yang sudah siap, atau yang baru. Cadangan lalu diisi lagi. */
@@ -198,6 +304,7 @@ private object AiWeb {
         val ready = spare?.takeIf { android.os.SystemClock.elapsedRealtime() - spareAt < SPARE_MAX_AGE }
         if (ready == null) spare?.let { close(it) }
         spare = null
+        main.removeCallbacks(expire)
         if (standbyContext != null) {
             main.removeCallbacks(refill)
             main.postDelayed(refill, 2000L) // tidak berebut dengan pencarian yang sedang jalan
@@ -206,6 +313,13 @@ private object AiWeb {
     }
 
     fun close(view: WebView) {
+        // Yang sedang tampil di jendela dibiarkan dulu; dibuang saat pencarian berikutnya.
+        if (view === shown && standbyContext != null) { finished = true; return }
+        if (view === shown) { removeFloat(); shown = null }
+        destroy(view)
+    }
+
+    private fun destroy(view: WebView) {
         view.tag = "closed"
         (view.parent as? ViewGroup)?.removeView(view)
         view.destroy()
@@ -309,29 +423,37 @@ private fun clipPrompt(name: String) = listOf(
 ).joinToString("\n")
 
 /** Lampirkan cover lagunya (wajib), tulis prompt-nya, kirim. */
-private suspend fun askOne(context: Context, web: WebView, song: SpotifyTrack): Boolean {
+private suspend fun askOne(web: WebView, song: SpotifyTrack, cover: String, fail: (String) -> Unit): Boolean {
     var tries = 0
     while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok") {
-        if (++tries > 10) return false
+        if (++tries > 10) { fail("kotak tanya tidak muncul"); return false }
         delay(1000)
     }
-    val cover = coverBase64(context, song.coverUrl) ?: return false
+    val uploads = web.js(COUNT_UPLOADS).toIntOrNull() ?: 0
     val before = web.js(COUNT_IMAGES).toIntOrNull() ?: 0
     web.js(attachScript(cover))
     var attached = false
-    for (i in 1..24) {
-        delay(500)
+    for (i in 1..60) {
+        delay(200)
         if ((web.js(COUNT_IMAGES).toIntOrNull() ?: 0) > before) { attached = true; break }
     }
-    if (!attached) return false
-    delay(2000) // tunggu unggahannya selesai
+    if (!attached) { fail("cover gagal dilampirkan"); return false }
+    // Lanjut begitu unggahannya selesai; paling lama 4 detik.
+    for (i in 1..40) {
+        if ((web.js(COUNT_UPLOADS).toIntOrNull() ?: 0) > uploads) break
+        delay(100)
+    }
+    delay(300)
     val artist = song.artist.takeUnless { it == "Artis tidak dikenal" || it == "Tanpa artis" }.orEmpty()
     val name = if (artist.isBlank()) song.name else "$artist - ${song.name}"
-    return typeAndSend(web, clipPrompt(name), 500)
+    val sent = typeAndSend(web, clipPrompt(name), 500)
+    if (!sent) fail("tombol kirim tidak jalan")
+    return sent
 }
 
-/** Judul video untuk kotak pilihan; kosong kalau tidak terbaca. */
-internal suspend fun aiClipTitle(videoId: String): String = videoInfo(videoId)?.first.orEmpty()
+/** Menyebut di tahap mana pencarian gagal. */
+private fun tellWhy(context: Context, why: String) =
+    android.widget.Toast.makeText(context, "AI Mode: $why", android.widget.Toast.LENGTH_LONG).show()
 
 /**
  * Mencari link video SATU lagu lewat AI Mode. [onDone] dipanggil sekali: id videonya,
@@ -349,14 +471,17 @@ internal fun AiVideoSeek(
     val done by rememberUpdatedState(onDone)
     val showPeek by rememberUpdatedState(onPeek)
     val peeking by rememberUpdatedState(peek)
-    val web = remember(context, song.id) { AiWeb.take(context) }
+    var attempt by remember(song.id) { mutableStateOf(0) } // gagal sekali: diulang di halaman baru
+    val web = remember(context, song.id, attempt) { AiWeb.take(context) }
 
     DisposableEffect(web) {
-        AiWeb.hide(context, web)
+        AiWeb.show(context, web)
         onDispose { AiWeb.close(web) }
     }
 
     LaunchedEffect(web, song.id) {
+        // Cover diambil selagi halamannya disiapkan.
+        val cover = async { coverBase64(context, song.coverUrl) }
         web.awaitBox()
         val old = mutableSetOf<String>() // link yang sudah ada sebelum bertanya
         var links = emptyList<String>()
@@ -367,6 +492,9 @@ internal fun AiVideoSeek(
         var sentText = ""
         var lastText = ""
         var still = 0L
+        var raw = emptyList<String>() // dari jawaban mentah, cadangan kalau di halaman tidak terbaca
+        var answer = ""
+        var why = "halaman tidak siap"
         while (waited < if (sent) 45_000L else 20_000L) {
             delay(300L)
             val now = android.os.SystemClock.elapsedRealtime()
@@ -381,7 +509,8 @@ internal fun AiVideoSeek(
             if (check || page == null) continue
             if (!sent) {
                 old += page.strings("links")
-                if (!askOne(context, web, song)) break
+                val image = cover.await() ?: run { why = "cover lagu tidak terbaca"; null } ?: break
+                if (!askOne(web, song, image) { why = it }) break
                 sent = true
                 sentText = web.read()?.optString("text").orEmpty()
                 lastText = sentText
@@ -390,14 +519,27 @@ internal fun AiVideoSeek(
                 continue
             }
             links = page.strings("links").filter { it !in old }
+            raw = page.strings("raw").filter { it !in old }
+            answer = page.optString("answer")
             if (links.size >= 5) break
             val text = page.optString("text")
             still = if (text == lastText) still + step else 0L
             lastText = text
-            if (text != sentText && still >= (if (links.isEmpty()) 20_000L else 2_000L)) break
+            val done = page.optBoolean("done")
+            val patience = if (links.isEmpty()) { if (done) 4_000L else 20_000L } else { if (done) 600L else 2_000L }
+            if (text != sentText && still >= patience) break
         }
         showPeek(false)
-        links = links.take(5)
+        cover.cancel()
+        links = links.ifEmpty { raw }.take(5)
+        // Diulang hanya kalau gagalnya cepat, supaya tidak menunggu dua kali.
+        if (links.isEmpty() && attempt == 0 && (!sent || waited < 15_000L)) {
+            attempt = 1
+            return@LaunchedEffect
+        }
+        if (links.isEmpty()) tellWhy(
+            context, if (!sent) why else if (answer.isBlank()) "terkirim, tapi tidak ada jawaban" else "jawaban tanpa link: $answer"
+        )
         if (links.isNotEmpty()) com.shashwat.stopify.data.VideoPick.setAi(context, song, links)
         done(links.firstOrNull()) // link teratas langsung dipakai
     }
@@ -442,10 +584,11 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
     val context = LocalContext.current
     val done by rememberUpdatedState(onDone)
     var peek by remember { mutableStateOf(false) }
-    val web = remember { AiWeb.take(context) }
+    var attempt by remember { mutableStateOf(0) } // gagal sekali: diulang di halaman baru
+    val web = remember(attempt) { AiWeb.take(context) }
 
     DisposableEffect(web) {
-        AiWeb.hide(context, web)
+        AiWeb.show(context, web)
         onDispose { AiWeb.close(web) }
     }
 
@@ -459,6 +602,9 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
         var sentText = ""
         var lastText = ""
         var still = 0
+        var raw = emptyList<String>()
+        var answer = ""
+        var why = "halaman tidak siap"
         val artist = song.artist.takeUnless { it == "Artis tidak dikenal" || it == "Tanpa artis" }.orEmpty()
         val name = "$artist ${song.name}".trim() // seadanya, dirapikan oleh AI
 
@@ -474,7 +620,7 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
                 old += page.strings("links")
                 var tries = 0
                 while (web.js("(function(){$BOX return box?'ok':'wait'})()") != "ok" && tries < 10) { tries++; delay(1000) }
-                if (!typeAndSend(web, karaokePrompt(name, max), 500)) break
+                if (!typeAndSend(web, karaokePrompt(name, max), 500)) { why = "tombol kirim tidak jalan"; break }
                 sent = true
                 sentText = web.read()?.optString("text").orEmpty()
                 lastText = sentText
@@ -482,14 +628,26 @@ internal fun AiKaraokeSeek(song: SpotifyTrack, onDone: (List<KaraokeClip>) -> Un
                 continue
             }
             links = page.strings("links").filter { it !in old }
+            raw = page.strings("raw").filter { it !in old }
+            answer = page.optString("answer")
             if (links.size >= max) break // sudah cukup: tidak menunggu apa pun lagi
             val text = page.optString("text")
             still = if (text == lastText) still + 1 else 0
             lastText = text
             // AI memberi kurang dari yang diminta: selesai setelah jawabannya diam.
-            if (text != sentText && still >= (if (links.isEmpty()) 67 else 7)) break
+            val ready = page.optBoolean("done")
+            val patience = if (links.isEmpty()) { if (ready) 13 else 67 } else { if (ready) 2 else 7 }
+            if (text != sentText && still >= patience) break
         }
         peek = false
+        if (links.isEmpty() && attempt == 0 && (!sent || waited < 50)) {
+            attempt = 1
+            return@LaunchedEffect
+        }
+        links = links.ifEmpty { raw }
+        if (links.isEmpty()) tellWhy(
+            context, if (!sent) why else if (answer.isBlank()) "terkirim, tapi tidak ada jawaban" else "jawaban tanpa link: $answer"
+        )
         done(links.take(max).map { KaraokeClip(it) }) // urutan dan isinya persis dari AI
     }
 

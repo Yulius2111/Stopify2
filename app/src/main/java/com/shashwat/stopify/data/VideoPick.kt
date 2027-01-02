@@ -62,37 +62,37 @@ object VideoPick {
 
     /** Link yang sudah terbukti benar (ditonton lebih dari separuh): dipakai lagi tanpa membuka AI Mode. */
     fun proven(context: Context, track: SpotifyTrack): String? =
-        prefs(context).getString("valid:" + key(track), null) ?: SongDb.video(context, track)
+        prefs(context).getString("valid2:" + key(track), null)
 
     fun prove(context: Context, track: SpotifyTrack, videoId: String) {
-        prefs(context).edit().putString("valid:" + key(track), videoId).apply()
+        prefs(context).edit().putString("valid2:" + key(track), videoId).apply()
     }
 
     fun save(context: Context, track: SpotifyTrack, videoId: String) {
-        prefs(context).edit().putString("pick:" + key(track), videoId).remove("valid:" + key(track)).apply()
+        prefs(context).edit().putString("pick:" + key(track), videoId).remove("valid2:" + key(track)).apply()
         setLast(context, track, videoId)
     }
 
     /** Hapus pilihan manual: kembali ke video otomatis. */
     fun clear(context: Context, track: SpotifyTrack) {
-        prefs(context).edit().remove("pick:" + key(track)).remove("last:" + key(track)).remove("valid:" + key(track)).apply()
+        prefs(context).edit().remove("pick:" + key(track)).remove("last:" + key(track)).remove("valid2:" + key(track)).apply()
     }
 
     /** Link dari AI Mode untuk lagu ini, urutannya persis dari AI. */
     fun setAi(context: Context, track: SpotifyTrack, ids: List<String>) {
-        prefs(context).edit().putString("ai:" + track.uri, ids.joinToString(",")).apply()
+        prefs(context).edit().putString("ai2:" + track.uri, ids.joinToString(",")).apply()
     }
 
     fun ai(context: Context, track: SpotifyTrack): List<String> =
-        prefs(context).getString("ai:" + track.uri, null)?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+        prefs(context).getString("ai2:" + track.uri, null)?.split(",")?.filter { it.isNotBlank() }.orEmpty()
 
     /** Link karaoke dari AI Mode, disimpan supaya tidak ditanyakan lagi. */
     fun setKaraoke(context: Context, track: SpotifyTrack, ids: List<String>) {
-        prefs(context).edit().putString("karaoke:" + track.uri, ids.joinToString(",")).apply()
+        prefs(context).edit().putString("karaoke2:" + track.uri, ids.joinToString(",")).apply()
     }
 
     fun karaoke(context: Context, track: SpotifyTrack): List<String> =
-        prefs(context).getString("karaoke:" + track.uri, null)?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+        prefs(context).getString("karaoke2:" + track.uri, null)?.split(",")?.filter { it.isNotBlank() }.orEmpty()
 
     /** Video terakhir yang dipakai untuk lagu ini (diputar atau dipilih), dipakai juga untuk unduhan. */
     fun lastUsed(context: Context, track: SpotifyTrack): String? =

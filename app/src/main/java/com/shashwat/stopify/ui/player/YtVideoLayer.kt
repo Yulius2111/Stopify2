@@ -212,6 +212,7 @@ internal fun YtVideoLayer(
     var clips by remember(track.id) { mutableStateOf<List<VideoPick.Clip>?>(null) }
     var askAi by remember(track.id) { mutableStateOf(false) } // tombol putar: minta link ke AI Mode
     var askAiPeek by remember(track.id) { mutableStateOf(false) }
+    var againKaraoke by remember(track.id) { mutableStateOf(false) } // "Cari ulang" karaoke
     var notice by remember(track.id) { mutableStateOf<String?>(null) }
 
     // WebView hidup lintas lagu, jadi penanganan error harus selalu memakai state lagu sekarang.
@@ -408,20 +409,6 @@ internal fun YtVideoLayer(
         }
     }
 
-    // Pencarian berjalan di belakang; lagu / video tetap diputar.
-    LaunchedEffect(track.id, searching) {
-        if (!searching || askAi) return@LaunchedEffect
-        notice = null
-        try {
-            val found = VideoPick.search(named)
-            if (found.isEmpty()) notice = "Video klip tidak ditemukan" else clips = found
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            notice = "Pencarian gagal, cek internet"
-        }
-        searching = false
-    }
     LaunchedEffect(notice) { if (notice != null) { delay(3000); notice = null } }
 
     /** Ganti ke video lain tanpa memutus lagu. [seconds] = panjang klipnya, 0 kalau belum diketahui. */
@@ -445,25 +432,36 @@ internal fun YtVideoLayer(
         ids = (listOf(id) + rest).distinct()
     }
 
-    /** Link AI langsung tampil, judulnya menyusul. */
+    /** Link AI langsung tampil. Tombol dan garis waktu disembunyikan supaya tidak tertumpuk. */
     fun showAi(saved: List<String>) {
+        showControls = false
         clips = saved.map { VideoPick.Clip(it, "", "", 0, 0) }
-        scope.launch {
-            val titles = saved.map { id -> async { id to aiClipTitle(id) } }.awaitAll().toMap()
-            clips = clips?.map { c -> c.copy(title = titles[c.id] ?: c.title) }
-        }
     }
 
     if (askAi) AiVideoSeek(
         named, peek = askAiPeek, onPeek = { askAiPeek = it },
         onDismissPeek = { askAiPeek = false; askAi = false; searching = false },
-        onDone = {
+        onDone = { first ->
             askAi = false
-            val saved = VideoPick.ai(context, named)
             searching = false
-            if (saved.isEmpty()) notice = "AI Mode tidak memberi link" else showAi(saved)
+            // Gagal: daftar dan link lama tetap ada. Berhasil: yang baru menggantikan.
+            if (first == null) notice = "AI Mode tidak memberi link"
+            else {
+                // Link yang sudah diingat diganti dengan yang baru.
+                if (VideoPick.proven(context, track) != null) VideoPick.prove(context, track, first)
+                showAi(VideoPick.ai(context, named))
+            }
         }
     )
+    if (againKaraoke) AiKaraokeSeek(named) { found ->
+        againKaraoke = false
+        if (found.isEmpty()) notice = "Karaoke tidak ketemu, daftar lama tetap dipakai"
+        else {
+            VideoPick.setKaraoke(context, named, found.map { it.id })
+            karaokeFound[track.id] = found
+            askNow = true
+        }
+    }
 
     fun choose(clip: VideoPick.Clip) {
         VideoPick.save(context, track, clip.id)
@@ -556,6 +554,7 @@ internal fun YtVideoLayer(
         karaokeChosen.clear()
         askNow = false
         redo = false
+        againKaraoke = false
         notice = null
         if (on) { searching = false; askAi = false; clips = null }
         else {
@@ -853,8 +852,8 @@ internal fun YtVideoLayer(
                     )
                 }
             }
-            androidx.compose.animation.AnimatedVisibility(showControls || searching || redo, enter = fadeIn(), exit = fadeOut()) {
-                FindMoreButton(searching || redo, {
+            androidx.compose.animation.AnimatedVisibility(showControls || searching || redo || againKaraoke, enter = fadeIn(), exit = fadeOut()) {
+                FindMoreButton(searching || redo || againKaraoke, {
                     val saved = if (karaokeOn) VideoPick.karaoke(context, named) else VideoPick.ai(context, named)
                     if (!karaokeOn && saved.isEmpty()) {
                         searching = true
@@ -967,7 +966,17 @@ internal fun YtVideoLayer(
                     playKaraoke(KaraokeClip(clip.id))
                 } else choose(clip)
             }
-            ClipGrid(found, videoId, pick, if (picked && !karaokeOn) ::reset else null)
+            // Tanya AI lagi; video yang sedang jalan tetap diputar.
+            val again: () -> Unit = {
+                clips = null
+                notice = null
+                if (karaokeOn) againKaraoke = true
+                else {
+                    searching = true
+                    askAi = true
+                }
+            }
+            ClipStrip(found, videoId, pick, { clips = null }, if (picked && !karaokeOn) ::reset else null, again)
         }
         missingSong?.let { song ->
             val now = song.id == track.id
@@ -986,7 +995,7 @@ internal fun YtVideoLayer(
             )
         }
         KaraokePopup(
-            if (askNow) karaokeFound[track.id] else if (offerNext) nextClips else null,
+            if (clips != null) null else if (askNow) karaokeFound[track.id] else if (offerNext) nextClips else null,
             if (!askNow && offerNext) "Lagu berikutnya: ${nextNamed?.name.orEmpty()}" else null,
             { clip ->
                 if (askNow) playKaraoke(clip) else nextTrack?.let { karaokeChosen[it.id] = clip }
