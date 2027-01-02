@@ -196,6 +196,7 @@ internal fun YtVideoLayer(
     // Judul dan artis yang sudah dibersihkan database, khusus untuk mencari video.
     val named = remember(track.id, info) { track.copy(name = info.title, artist = info.artist) }
     var candidate by remember(track.id) { mutableIntStateOf(0) }
+    var searched by remember(track.id) { mutableStateOf(false) } // pencarian cadangan sudah dijalankan
     var handed by remember(track.id) { mutableStateOf(false) } // suara sudah pindah ke video
     var paused by remember(track.id) { mutableStateOf(false) }
     var ended by remember(track.id) { mutableStateOf(false) }
@@ -387,15 +388,25 @@ internal fun YtVideoLayer(
     LaunchedEffect(track.id, preferred, karaokeOn, noKaraoke) {
         // Karaoke aktif: video biasa hanya dipakai kalau karaokenya tidak ada.
         if ((karaokeOn && !noKaraoke) || ids != null) return@LaunchedEffect
-        // Video pilihan sendiri selalu didahulukan; hasil otomatis jadi cadangan.
+        // Link yang sudah ada dipakai langsung; pencarian baru jalan kalau link itu gagal.
         val mine = VideoPick.saved(context, track) ?: preferred?.ifEmpty { null }
         if (mine == null && preferred == null) return@LaunchedEffect // masih dicari
-        if (mine != null) ids = listOf(mine)
-        val list = if (mine != null) (listOf(mine) + YtDownload.videoIds(named)).distinct() else autoIds(named)
+        if (mine == null) searched = true
+        val list = if (mine != null) listOf(mine) else autoIds(named)
         if (karaokeId == null) ids = list // karaoke yang sudah dipilih tidak ditimpa
     }
     LaunchedEffect(ids, videoId) {
         if (ids != null && videoId == null) {
+            // Link gagal: baru sekarang cari cadangan, cukup sekali per lagu.
+            if (!searched && !karaokeOn) {
+                val tried = ids.orEmpty()
+                val more = autoIds(named).filter { it !in tried }
+                searched = true
+                if (more.isNotEmpty()) {
+                    ids = tried + more
+                    return@LaunchedEffect
+                }
+            }
             // Sudah di layar video: tetap di sini, lagunya berbunyi dari audio. Tidak balik ke pemutar.
             if (!revealed) onClose()
             else {
@@ -694,7 +705,6 @@ internal fun YtVideoLayer(
         if (!handed || tick.id != videoId || tick.length <= 0f) return@LaunchedEffect
         val left = tick.length - tick.time
         if (!karaokeOn && tick.length > 0f && tick.time >= tick.length * 0.6f) onNearEnd()
-        if (!karaokeOn && left < 20f) nextTrack?.let { YtDownload.videoIds(it) } // siapkan link berikutnya
     }
     // Pindah sedikit sebelum habis supaya layar rekomendasi YouTube tidak muncul.
     // Menjelang habis: suara video memudar lalu berhenti sebelum ujungnya.

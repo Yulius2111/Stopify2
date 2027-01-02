@@ -49,12 +49,19 @@ object YtAudio {
      * Alamat audio untuk lagu ini, atau null kalau tidak ketemu / YouTube menolak.
      * [only] diisi kalau video tertentu yang diminta; kalau kosong, dicari sendiri.
      */
-    suspend fun find(track: SpotifyTrack, client: SpotifyWebClient?, only: String? = null): Found? {
+    suspend fun find(track: SpotifyTrack, client: SpotifyWebClient?, only: String? = null, blood: Boolean = true): Found? {
         val ids = if (only != null) listOf(only) else buildList {
             runCatching { YtDownload.findId(track, client) }.getOrNull()?.let { add(it) }
             addAll(YtDownload.videoIds(track))
         }.distinct().take(3)
         for (id in ids) {
+            // Blood dulu; NewPipe hanya kalau Blood gagal.
+            if (blood) YtBlood.find(id)?.let {
+                return Found(
+                    it.url, YtDefault.Saved(id, track.name, track.artist),
+                    if (it.mime == "audio/mp4") "m4a" else "webm", it.mime
+                )
+            }
             try {
                 val found = runInterruptible(Dispatchers.IO) {
                     init

@@ -365,8 +365,8 @@ class StopifyDownloadManager private constructor(private val appContext: Context
     /** Audio saja. Diambil per potongan karena YouTube melambatkan unduhan sekali tarik. */
     private suspend fun fetchFromYouTube(track: SpotifyTrack, client: SpotifyWebClient, out: File, onPart: (Float) -> Unit): YtAudio.Found {
         val saved = YtDownload.linkFor(appContext, track)
-        val found = saved?.let { YtAudio.find(track, client, it) }
-            ?: YtAudio.find(track, client)
+        val found = saved?.let { YtAudio.find(track, client, it, blood = false) }
+            ?: YtAudio.find(track, client, blood = false)
             ?: throw Exception("Audio tidak ketemu di YouTube")
         val chunk = 1_000_000L
         var done = 0L

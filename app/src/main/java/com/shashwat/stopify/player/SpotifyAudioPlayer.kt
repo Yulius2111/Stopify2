@@ -169,7 +169,11 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     fun sourceLabel(track: SpotifyTrack): String? {
         val uri = audioUsed[track.id] ?: return null
         val spotifyFile = com.shashwat.stopify.data.StopifyDownloadManager.getInstance(appContext).getDownloadedAudioFile(track.id)
+        val ytMusic = track.uri.startsWith("youtube:")
         return when {
+            // Lagu dari YT Music cukup ditulis "YouTube".
+            ytMusic && (uri.host?.endsWith("googlevideo.com") == true ||
+                uri == com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id)) -> "YouTube"
             uri.host?.endsWith("googlevideo.com") == true -> if (track.id in stallFallback) "YouTube2" else "YouTube1"
             uri == com.shashwat.stopify.data.YtFiles.uriFor(appContext, track.id) -> "YouTube2"
             spotifyFile != null && uri == Uri.fromFile(spotifyFile) -> "Spotitfy"
@@ -183,6 +187,7 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
     fun sourceName(track: SpotifyTrack): String = when (sourceLabel(track)) {
         "YouTube1" -> "YouTube 1"
         "YouTube2" -> "YouTube 2"
+        "YouTube" -> "YouTube"
         "Spotitfy" -> "Spotify"
         else -> if (com.shashwat.stopify.data.LocalMusic.isLocal(track.uri) ||
             com.shashwat.stopify.data.Offline.active) "Local" else ""
@@ -324,17 +329,21 @@ class SpotifyAudioPlayer private constructor(private val appContext: Context) {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
-            .setUserAgent(SpotifyWebClient.USER_AGENT)
 
         // Header Spotify hanya untuk Spotify; server audio YouTube bisa menolaknya.
         val withHeaders = androidx.media3.datasource.ResolvingDataSource.Factory(httpDataSourceFactory) { spec ->
-            if (spec.uri.host?.endsWith("googlevideo.com") == true) spec
+            // User-Agent dipasang di sini karena alamat dari Blood punya User-Agent sendiri.
+            if (spec.uri.host?.endsWith("googlevideo.com") == true) spec.withAdditionalHeaders(
+                mapOf("User-Agent" to (com.shashwat.stopify.data.YtBlood.agent(spec.uri.toString()) ?: SpotifyWebClient.USER_AGENT))
+            )
             else spec.withAdditionalHeaders(
-                mapOf("Origin" to "https://open.spotify.com", "Referer" to "https://open.spotify.com/")
+                mapOf("User-Agent" to SpotifyWebClient.USER_AGENT, "Origin" to "https://open.spotify.com", "Referer" to "https://open.spotify.com/")
             )
         }
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, withHeaders))
+        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext) {
+            com.shashwat.stopify.data.YtBlood.Pipe(withHeaders.createDataSource())
+        })
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(

@@ -21,6 +21,16 @@ Yang wajib dicek setiap mengubah tampilan atau pemutar:
 
 ## Catatan update (kumulatif)
 
+### 369
+- Putar audio YouTube: mesin Blood jadi yang utama, NewPipe cadangan (tanpa toast). Download tetap NewPipe.
+
+### 368
+- Mode video: pencarian YouTube tidak lagi selalu dijalankan. Baru jalan kalau AI Mode tidak menemukan video atau link yang ada gagal diputar.
+
+### 367
+- ZIP hanya berisi file update, dipasang di atas source 366.
+- Lagu dari YT Music diberi label "YouTube" (bukan "YouTube 2"). Cara putar tidak berubah.
+
 ### 366
 - ZIP hanya berisi file update, kumulatif dari 360 sampai 366.
 - Discovery: tombol back diturunkan ke bawah tab (seperti YT Music).
