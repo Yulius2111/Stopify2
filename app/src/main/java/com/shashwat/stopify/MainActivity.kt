@@ -1380,7 +1380,6 @@ fun SimpMusicApp(
     }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(4_000L)
-        runCatching { com.shashwat.stopify.ui.screens.YtMusicLink.warm(warmContext) }
     }
 
     // Play dan love dari web player Spotify diteruskan ke pemutar aplikasi.

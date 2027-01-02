@@ -43,3 +43,6 @@
 -dontwarn jdk.dynalink.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.re2j.**
+
+# Engine BloodyTube: nama dipakai jembatan JNI
+-keep class app.bloodytube.engine.Native { *; }

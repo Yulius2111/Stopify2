@@ -435,7 +435,7 @@ fun SimpLibraryScreen(
                     DeviceMusicList({ top(selectedFilter) }, rescan, onPlayLocal)
                 } else if (selectedFilter == LibraryFilter.YTMUSIC) {
                     val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
-                    YtMusicTab(
+                    YtmNativeTab(
                         backEnabled && !isSearchExpanded && pager.settledPage == LibraryFilter.YTMUSIC.ordinal,
                         onSwipe = { pager.dispatchRawDelta(it) },
                         onSwipeEnd = { velocity ->
@@ -443,7 +443,7 @@ fun SimpLibraryScreen(
                             val next = if (velocity < -edge || (moved > 0.35f && velocity <= edge)) 1 else 0
                             coroutineScope.launch { pager.animateScrollToPage(next) }
                         }
-                    )
+                    ) { top(selectedFilter) }
                 } else if (selectedFilter == LibraryFilter.PLAYLISTS) {
                     SpotifyDiscovery(client, pager, backEnabled && !isSearchExpanded)
                 } else if (selectedFilter == LibraryFilter.ARTISTS) {
